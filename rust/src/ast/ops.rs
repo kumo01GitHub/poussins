@@ -1,7 +1,9 @@
 //! Pure iterative expression and universe level operations with Copy-on-Write sharing.
 //!
-//! Public operations (`shift`, `instantiate_bvar`, `instantiate_univ_level`, `bind`)
-//! are exposed as pure Rust functions so tactics and kernel modules can share them.
+//! Public operations (`shift`, `instantiate_bvar`, `instantiate_univ_level`, `bind`,
+//! `collect_univ_level_params`, `collect_univ_level_params_into`,
+//! `collect_univ_level_params_from_level`) are exposed as pure Rust functions so
+//! tactics, elaborators, and kernel modules can share them.
 //! Python/PyO3 bindings (if exposed to Python) should live in outer boundary modules
 //! rather than inside `ops.rs`.
 
@@ -352,8 +354,107 @@ pub fn bind(expr: &Expr, name: &str) -> Expr {
 }
 
 // ---------------------------------------------------------------------------
-// Variable / Metavariable collection helpers
+// Variable / Metavariable / Universe parameter collection helpers
 // ---------------------------------------------------------------------------
+
+/// Push unique universe level parameter (`UnivLevel::Param`) names occurring in
+/// `level` into `ordered` and `seen` in left-to-right pre-order.
+fn push_level_params(
+    level: &UnivLevel,
+    ordered: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+) {
+    let mut stack = vec![level];
+    while let Some(cur) = stack.pop() {
+        match cur {
+            UnivLevel::Zero(_) => {}
+            UnivLevel::Param(p) => {
+                if seen.insert(p.name.clone()) {
+                    ordered.push(p.name.clone());
+                }
+            }
+            UnivLevel::Succ(s) => {
+                stack.push(&s.pred);
+            }
+            UnivLevel::Max(m) => {
+                stack.push(&m.right);
+                stack.push(&m.left);
+            }
+            UnivLevel::IMax(im) => {
+                stack.push(&im.right);
+                stack.push(&im.left);
+            }
+        }
+    }
+}
+
+/// Collect unique universe level parameter (`UnivLevel::Param`) names occurring
+/// in `level`, preserving `initial` order and appending newly discovered names
+/// in left-to-right pre-order.
+pub fn collect_univ_level_params_from_level(
+    level: &UnivLevel,
+    initial: &[String],
+) -> Vec<String> {
+    let mut ordered: Vec<String> = initial.to_vec();
+    let mut seen: HashSet<String> = initial.iter().cloned().collect();
+    push_level_params(level, &mut ordered, &mut seen);
+    ordered
+}
+
+/// Collect unique universe level parameter (`UnivLevel::Param`) names occurring
+/// in `expr` (across `Expr::Sort` and `Expr::Const`), extending `initial` in
+/// left-to-right pre-order without duplicates.
+pub fn collect_univ_level_params_into(expr: &Expr, initial: &[String]) -> Vec<String> {
+    let mut ordered: Vec<String> = initial.to_vec();
+    let mut seen: HashSet<String> = initial.iter().cloned().collect();
+    let mut stack = vec![expr];
+
+    while let Some(cur) = stack.pop() {
+        match cur {
+            Expr::Sort(s) => {
+                push_level_params(&s.level, &mut ordered, &mut seen);
+            }
+            Expr::Const(c) => {
+                for lvl in &c.levels {
+                    push_level_params(lvl, &mut ordered, &mut seen);
+                }
+            }
+            Expr::App(app) => {
+                stack.push(&app.arg);
+                stack.push(&app.f);
+            }
+            Expr::Lam(lam) => {
+                stack.push(&lam.body);
+                stack.push(&lam.t);
+            }
+            Expr::Pi(pi) => {
+                stack.push(&pi.body);
+                stack.push(&pi.t);
+            }
+            Expr::Let(let_expr) => {
+                stack.push(&let_expr.body);
+                stack.push(&let_expr.value);
+                stack.push(&let_expr.t);
+            }
+            Expr::Lit(ELit {
+                lit: Literal::Array(items),
+            }) => {
+                for item in items.iter().rev() {
+                    stack.push(item);
+                }
+            }
+            Expr::BVar(_) | Expr::FVar(_) | Expr::MVar(_) | Expr::Lit(_) => {}
+        }
+    }
+
+    ordered
+}
+
+/// Collect unique universe level parameter (`UnivLevel::Param`) names occurring
+/// in `expr` in left-to-right pre-order.
+pub fn collect_univ_level_params(expr: &Expr) -> Vec<String> {
+    collect_univ_level_params_into(expr, &[])
+}
 
 /// Collect all free variable (`Expr::FVar`) names occurring in `expr`.
 pub(crate) fn collect_fvar_names(expr: &Expr) -> HashSet<String> {

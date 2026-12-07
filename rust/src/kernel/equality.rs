@@ -372,3 +372,20 @@ fn is_def_eq_literal(l1: &Literal, l2: &Literal, env: &Environment) -> bool {
         _ => false,
     }
 }
+
+/// Check whether universe level `l1` is less than or equal to `l2` (`l1 <= l2`)
+/// under all assignments to universe level parameters.
+///
+/// Uses the semilattice identity `l1 <= l2  <==>  max(l1, l2) == l2`.
+pub(crate) fn is_leq_univ_level(l1: &UnivLevel, l2: &UnivLevel) -> bool {
+    if l1 == l2 || matches!(l1, UnivLevel::Zero(_)) {
+        return true;
+    }
+    let max_level = UnivLevel::max(Arc::new(l1.clone()), Arc::new(l2.clone()));
+    is_def_eq_univ_level(&max_level, l2)
+}
+
+/// Check whether universe level `l` is definitionally equal to `0` (`Prop`).
+pub(crate) fn is_zero_univ_level(l: &UnivLevel) -> bool {
+    is_def_eq_univ_level(l, &UnivLevel::zero())
+}
