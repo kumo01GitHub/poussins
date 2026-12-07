@@ -42,6 +42,11 @@ impl Environment {
     pub fn insert(&mut self, name: String, declaration: Declaration) {
         self.declarations.insert(name, declaration);
     }
+
+    /// Remove a declaration by name (used for crate-internal transactional rollback).
+    pub(crate) fn remove(&mut self, name: &str) {
+        self.declarations.remove(name);
+    }
 }
 
 /// Python-facing shared handle to a single [`Environment`] instance.

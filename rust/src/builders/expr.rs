@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
 use crate::ast::expr::Expr;
-use crate::ast::ops::bind;
+use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
 use crate::builders::univ_level::{try_build_univ_level, UnivLevelInput};
 
 /// Input wrapper accepting either an `Expr` or a `str` (coerced into `Expr::FVar`).
@@ -21,30 +21,6 @@ impl<'a, 'py> FromPyObject<'a, 'py> for ExprInput {
             ob.extract::<Expr>().map(Self)
         }
     }
-}
-
-fn fold_binders<F>(
-    binders: impl IntoIterator<Item = (String, ExprInput)>,
-    body: ExprInput,
-    constructor: F,
-) -> Expr
-where
-    F: Fn(String, Arc<Expr>, Arc<Expr>) -> Expr,
-{
-    let mut result = body.0;
-    let binders_vec: Vec<(String, Expr)> = binders
-        .into_iter()
-        .map(|(name, ty)| (name, ty.0))
-        .collect();
-    for (var_name, domain) in binders_vec.into_iter().rev() {
-        let abstracted = if var_name == "_" {
-            result
-        } else {
-            bind(&result, &var_name)
-        };
-        result = constructor(var_name, Arc::new(domain), Arc::new(abstracted));
-    }
-    result
 }
 
 /// Build a Sort expression from a universe level.
@@ -70,15 +46,14 @@ pub fn var(name: String) -> Expr {
 #[pyfunction]
 #[pyo3(signature = (r#fn, *args))]
 pub fn app(r#fn: ExprInput, args: Vec<ExprInput>) -> Expr {
-    args.into_iter().fold(r#fn.0, |acc, arg| {
-        Expr::app(Arc::new(acc), Arc::new(arg.0))
-    })
+    build_app(r#fn.0, args.into_iter().map(|a| a.0))
 }
 
 /// Build nested lambda abstractions from binders and a body.
 #[pyfunction]
 pub fn lam(binders: Vec<(String, ExprInput)>, body: ExprInput) -> Expr {
-    fold_binders(binders, body, Expr::lam)
+    let resolved: Vec<(String, Expr)> = binders.into_iter().map(|(n, ty)| (n, ty.0)).collect();
+    abstract_lam_telescope(&resolved, body.0)
 }
 
 /// Build a let-binding expression with a single variable.
@@ -100,7 +75,8 @@ pub fn let_(var_name: String, var_type: ExprInput, value: ExprInput, body: ExprI
 /// Build nested Pi (dependent function) types from binders and a body.
 #[pyfunction]
 pub fn pi(binders: Vec<(String, ExprInput)>, body: ExprInput) -> Expr {
-    fold_binders(binders, body, Expr::pi)
+    let resolved: Vec<(String, Expr)> = binders.into_iter().map(|(n, ty)| (n, ty.0)).collect();
+    abstract_pi_telescope(&resolved, body.0)
 }
 
 /// Create an `Expr::Const` expression for a declaration in the environment.

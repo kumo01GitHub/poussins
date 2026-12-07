@@ -1,16 +1,15 @@
 //! Crate-internal kernel validation and atomic declaration registration into [`Environment`].
 //!
 //! Only `register_*` entry points are exposed (`pub(crate)`). Every registration validates
-//! all type-theoretic invariants on a cloned staging environment and commits atomically.
+//! all type-theoretic invariants and commits atomically without cloning the environment.
 
 use std::collections::HashSet;
-use std::sync::Arc;
-
 use uuid::Uuid;
 
 use crate::ast::expr::Expr;
 use crate::ast::ops::{
-    bind, collect_fvar_names, collect_mvar_ids, collect_univ_level_params, instantiate_bvar,
+    abstract_pi_telescope, build_app, collect_fvar_names, collect_mvar_ids,
+    collect_univ_level_params, decompose_app, instantiate_bvar, occurs_in_const, subst_fvars,
 };
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::{
@@ -19,7 +18,7 @@ use crate::environment::declaration::{
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::{is_def_eq, is_leq_univ_level, is_zero_univ_level};
-use crate::kernel::inference::infer;
+use crate::kernel::inference::{infer_sort_level, open_pi_telescope};
 use crate::kernel::reduction::whnf;
 use crate::kernel::type_checker::{check, check_is_type};
 
@@ -84,7 +83,6 @@ fn check_level_params<'a>(
             });
         }
     }
-
     for expr in exprs {
         for used in collect_univ_level_params(expr) {
             if !declared.contains(used.as_str()) {
@@ -100,118 +98,10 @@ fn check_level_params<'a>(
     Ok(())
 }
 
-/// Infer the type of `ty` under `(env, ctx)`, ensure it reduces in WHNF to `Sort(u)`,
-/// and return the universe level `u`.
-fn check_type_sort(
-    ty: &Expr,
-    env: &Environment,
-    ctx: &[(String, Expr)],
-) -> Result<UnivLevel, KernelError> {
-    let inferred = infer(ty, env, ctx)?;
-    let reduced = whnf(&inferred, env);
-    match reduced {
-        Expr::Sort(ref s) => Ok(s.level.clone()),
-        other => Err(KernelError::NotASort {
-            expr: ty.clone(),
-            inferred_type: other,
-        }),
-    }
-}
-
 /// Generate a collision-free fresh free variable name for kernel binder opening.
 #[inline]
 fn fresh_kernel_fvar(prefix: &str) -> String {
     format!("#k.{prefix}.{}", Uuid::new_v4())
-}
-
-/// Open all leading `Pi` binders of `ty` into fresh `FVar`s, returning
-/// `(opened_binders, body_in_whnf)`.
-fn open_pi_telescope(ty: &Expr, env: &Environment) -> (Vec<(String, Expr)>, Expr) {
-    let mut binders = Vec::new();
-    let mut cur = whnf(ty, env);
-    while let Expr::Pi(ref pi) = cur {
-        let fvar_name = fresh_kernel_fvar(&pi.var);
-        let fvar = Expr::fvar(fvar_name.clone());
-        binders.push((fvar_name, (*pi.t).clone()));
-        cur = whnf(&instantiate_bvar(&pi.body, &fvar), env);
-    }
-    (binders, cur)
-}
-
-/// Wrap `body` in dependent `Pi` binders from right to left, binding each `FVar(name)`
-/// to the corresponding de Bruijn variable.
-fn abstract_pi_telescope(binders: &[(String, Expr)], mut body: Expr) -> Expr {
-    for (name, dom) in binders.iter().rev() {
-        let bound_body = bind(&body, name);
-        body = Expr::pi(name.clone(), Arc::new(dom.clone()), Arc::new(bound_body));
-    }
-    body
-}
-
-/// Decompose a left-nested application `f a1 a2 ... an` into `(head, args)`.
-fn decompose_app(expr: &Expr) -> (&Expr, Vec<&Expr>) {
-    let mut args = Vec::new();
-    let mut cur = expr;
-    while let Expr::App(app) = cur {
-        args.push(app.arg.as_ref());
-        cur = app.f.as_ref();
-    }
-    args.reverse();
-    (cur, args)
-}
-
-/// Build left-nested application `head args[0] args[1] ...`.
-fn build_app(mut head: Expr, args: impl IntoIterator<Item = Expr>) -> Expr {
-    for arg in args {
-        head = Expr::app(Arc::new(head), Arc::new(arg));
-    }
-    head
-}
-
-/// Check whether constant `target_name` occurs anywhere inside `expr`.
-fn occurs_in(target_name: &str, expr: &Expr) -> bool {
-    let mut stack = vec![expr];
-    while let Some(cur) = stack.pop() {
-        match cur {
-            Expr::Const(c) if c.name == target_name => return true,
-            Expr::App(app) => {
-                stack.push(&app.arg);
-                stack.push(&app.f);
-            }
-            Expr::Lam(lam) => {
-                stack.push(&lam.body);
-                stack.push(&lam.t);
-            }
-            Expr::Pi(pi) => {
-                stack.push(&pi.body);
-                stack.push(&pi.t);
-            }
-            Expr::Let(let_expr) => {
-                stack.push(&let_expr.body);
-                stack.push(&let_expr.value);
-                stack.push(&let_expr.t);
-            }
-            Expr::Lit(lit) => {
-                if let crate::ast::expr::Literal::Array(items) = &lit.lit {
-                    for item in items.iter().rev() {
-                        stack.push(item);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-/// Apply a sequence of `FVar` replacements.
-fn subst_fvars(expr: &Expr, subst: &[(String, Expr)]) -> Expr {
-    let mut cur = expr.clone();
-    for (name, replacement) in subst {
-        let bound = bind(&cur, name);
-        cur = instantiate_bvar(&bound, replacement);
-    }
-    cur
 }
 
 // ---------------------------------------------------------------------------
@@ -287,9 +177,8 @@ fn check_strict_positivity(
 ) -> Result<(), KernelError> {
     let mut local_ctx = ctx.to_vec();
     let mut cur = whnf(ty, env);
-
     while let Expr::Pi(ref pi) = cur {
-        if occurs_in(ind_name, &pi.t) {
+        if occurs_in_const(ind_name, &pi.t) {
             return Err(KernelError::InvalidValue {
                 message: format!(
                     "Strict positivity violated: '{ind_name}' occurs in negative (Pi domain) \
@@ -304,7 +193,6 @@ fn check_strict_positivity(
         local_ctx.push((fvar_name, (*pi.t).clone()));
         cur = whnf(&instantiate_bvar(&pi.body, &fvar), env);
     }
-
     check_positive_occurrence(env, ind_name, num_params, &cur, &local_ctx)
 }
 
@@ -318,7 +206,7 @@ fn check_positive_occurrence(
     target: &Expr,
     ctx: &[(String, Expr)],
 ) -> Result<(), KernelError> {
-    if !occurs_in(ind_name, target) {
+    if !occurs_in_const(ind_name, target) {
         return Ok(());
     }
 
@@ -342,7 +230,7 @@ fn check_positive_occurrence(
             });
         }
         for idx_arg in &args[num_params..] {
-            if occurs_in(ind_name, idx_arg) {
+            if occurs_in_const(ind_name, idx_arg) {
                 return Err(KernelError::InvalidValue {
                     message: format!(
                         "Strict positivity violated: '{ind_name}' occurs inside index argument \
@@ -359,7 +247,7 @@ fn check_positive_occurrence(
         return Err(KernelError::InvalidValue {
             message: format!(
                 "Strict positivity violated: '{ind_name}' occurs inside non-inductive constant \
-                 '{}': {target:?}",
+                '{}': {target:?}",
                 head_const.name
             ),
             expr: Some(target.clone()),
@@ -376,7 +264,7 @@ fn check_positive_occurrence(
         .unwrap_or(0);
 
     for (arg_idx, arg) in args.iter().enumerate() {
-        if !occurs_in(ind_name, arg) {
+        if !occurs_in_const(ind_name, arg) {
             continue;
         }
         if arg_idx >= other_num_params {
@@ -389,6 +277,7 @@ fn check_positive_occurrence(
                 expr: Some(target.clone()),
             });
         }
+
         for ctor_name in &other_ind.constructor_names {
             let Some(Declaration::Constructor(other_ctor)) = env.get(ctor_name) else {
                 return Err(KernelError::UnknownConstant {
@@ -410,6 +299,7 @@ fn check_positive_occurrence(
                 check_param_positivity_in_type(env, param_fvar_name, field_dom)?;
             }
         }
+
         check_positive_occurrence(env, ind_name, num_params, arg, ctx)?;
     }
 
@@ -487,7 +377,8 @@ fn check_constructor(
     // 1. Check leading parameter binders match `ind_params` up to definitional equality.
     let mut param_rename: Vec<(String, Expr)> = Vec::with_capacity(num_params);
     let mut local_ctx: Vec<(String, Expr)> = Vec::with_capacity(ctor_binders.len());
-    for ((c_var, c_dom), (i_var, i_dom)) in ctor_binders[..num_params].iter().zip(ind_params.iter())
+    for ((c_var, c_dom), (i_var, i_dom)) in
+        ctor_binders[..num_params].iter().zip(ind_params.iter())
     {
         let expected_dom = subst_fvars(i_dom, &param_rename);
         if !is_def_eq(c_dom, &expected_dom, env) {
@@ -504,7 +395,7 @@ fn check_constructor(
     let ind_is_prop = is_zero_univ_level(ind_univ);
     for (f_var, f_dom) in &ctor_binders[num_params..] {
         check_strict_positivity(env, &ind.name, num_params, f_dom, &local_ctx)?;
-        let field_univ = check_type_sort(f_dom, env, &local_ctx)?;
+        let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !ind_is_prop && !is_leq_univ_level(&field_univ, ind_univ) {
             return Err(KernelError::UniverseMismatch {
                 lhs: field_univ,
@@ -584,12 +475,10 @@ fn check_large_elimination(
     if !is_zero_univ_level(ind_univ) {
         return Ok(());
     }
-
     let has_extra_elim_level = rec.level_params.len() > ind.level_params.len();
     if !has_extra_elim_level || ctors.is_empty() {
         return Ok(());
     }
-
     if ctors.len() > 1 {
         return Err(KernelError::InvalidValue {
             message: format!(
@@ -615,7 +504,7 @@ fn check_large_elimination(
 
     let mut local_ctx: Vec<(String, Expr)> = ctor_binders[..rec.num_params].to_vec();
     for (f_var, f_dom) in &ctor_binders[rec.num_params..] {
-        let field_univ = check_type_sort(f_dom, env, &local_ctx)?;
+        let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !is_zero_univ_level(&field_univ) && !index_vars.contains(f_var) {
             return Err(KernelError::InvalidValue {
                 message: format!(
@@ -644,7 +533,6 @@ fn build_expected_minor_type(
 ) -> Expr {
     let num_params = param_binders.len();
     let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env);
-
     let param_subst: Vec<(String, Expr)> = ctor_binders[..num_params]
         .iter()
         .zip(param_binders.iter())
@@ -666,8 +554,7 @@ fn build_expected_minor_type(
         // whenever the field is recursive (direct or higher-order ending in `ind_name`).
         let (field_pi_binders, field_ret) = open_pi_telescope(&field_dom, env);
         let (ret_head, ret_args) = decompose_app(&field_ret);
-        if matches!(ret_head, Expr::Const(c) if c.name == ind_name) && ret_args.len() >= num_params
-        {
+        if matches!(ret_head, Expr::Const(c) if c.name == ind_name) && ret_args.len() >= num_params {
             let ih_name = fresh_kernel_fvar(&format!("ih_{f_var}"));
             let mut ih_motive_args: Vec<Expr> = ret_args[num_params..]
                 .iter()
@@ -759,8 +646,7 @@ fn check_recursor_header(
         });
     };
 
-    let expected_binders =
-        rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices + 1;
+    let expected_binders = rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices + 1;
     let (binders, tail) = open_pi_telescope(&rec.ty, env);
     if binders.len() != expected_binders {
         return Err(KernelError::InvalidValue {
@@ -892,7 +778,6 @@ fn check_recursor_header(
         .collect();
     expected_tail_args.push(Expr::fvar(major_var.clone()));
     let expected_tail = build_app(Expr::fvar(motive_var.clone()), expected_tail_args);
-
     if !is_def_eq(&tail, &expected_tail, env) {
         return Err(KernelError::DefEqMismatch {
             lhs: tail,
@@ -928,7 +813,6 @@ fn check_recursor_rules(
     let prefix_binders = &rec_binders[..prefix_count];
     let param_binders = &rec_binders[..rec.num_params];
     let motive_var = &rec_binders[rec.num_params].0;
-
     let ind_levels: Vec<UnivLevel> = ind
         .level_params
         .iter()
@@ -987,7 +871,6 @@ fn check_recursor_rules(
             .iter()
             .map(|idx_arg| subst_fvars(idx_arg, &param_subst))
             .collect();
-
         let mut ctor_all_args: Vec<Expr> = param_binders
             .iter()
             .map(|(v, _)| Expr::fvar(v.clone()))
@@ -998,8 +881,8 @@ fn check_recursor_rules(
             ctor_all_args,
         );
         motive_args.push(ctor_term);
-
         let expected_rhs_ty = build_app(Expr::fvar(motive_var.clone()), motive_args);
+
         check(&applied_rhs, &expected_rhs_ty, env, &rule_ctx)?;
     }
 
@@ -1019,8 +902,9 @@ fn check_recursor(
     check_recursor_rules(env, ind, ctors, rec)
 }
 
-/// Validate against a cloned staging environment and commit atomically on `Ok`.
-fn validate_and_commit<F>(
+/// Insert a batch of fresh declarations into `env` for mutual validation and roll back
+/// every inserted name automatically if `check_fn` fails (zero `Environment::clone()`).
+fn with_transactional_inserts<F>(
     env: &mut Environment,
     inserts: Vec<(String, Declaration)>,
     check_fn: F,
@@ -1028,12 +912,17 @@ fn validate_and_commit<F>(
 where
     F: FnOnce(&Environment) -> Result<(), KernelError>,
 {
-    let mut staged = env.clone();
+    let mut inserted_names = Vec::with_capacity(inserts.len());
     for (name, decl) in inserts {
-        staged.insert(name, decl);
+        env.insert(name.clone(), decl);
+        inserted_names.push(name);
     }
-    check_fn(&staged)?;
-    *env = staged;
+    if let Err(err) = check_fn(env) {
+        for name in inserted_names.into_iter().rev() {
+            env.remove(&name);
+        }
+        return Err(err);
+    }
     Ok(())
 }
 
@@ -1095,56 +984,34 @@ pub(crate) fn register_inductive(
         check_fresh_name(env, name)?;
         if !batch_names.insert(name) {
             return Err(KernelError::InvalidValue {
-                message: format!("Duplicate declaration name '{name}' within inductive bundle."),
+                message: format!("Duplicate declaration name '{name}' within inductive batch."),
                 expr: None,
             });
         }
-    }
-
-    let ctor_names: Vec<String> = ctors.iter().map(|c| c.name.clone()).collect();
-    if decl.constructor_names != ctor_names {
-        return Err(KernelError::InvalidValue {
-            message: format!(
-                "Inductive '{}' constructor_names {:?} do not match provided constructors {:?}.",
-                decl.name, decl.constructor_names, ctor_names
-            ),
-            expr: None,
-        });
     }
 
     let (ind_binders, ind_univ) =
         check_inductive_signature(env, &decl, rec.num_params, rec.num_indices)?;
     let ind_params = &ind_binders[..rec.num_params];
 
-    let check_ind = decl.clone();
-    let check_ctors = ctors.clone();
-    let check_rec = rec.clone();
-
     let mut inserts = Vec::with_capacity(2 + ctors.len());
-    inserts.push((decl.name.clone(), Declaration::Inductive(decl)));
-    for ctor in ctors {
-        inserts.push((ctor.name.clone(), Declaration::Constructor(ctor)));
+    inserts.push((decl.name.clone(), Declaration::Inductive(decl.clone())));
+    for ctor in &ctors {
+        inserts.push((ctor.name.clone(), Declaration::Constructor(ctor.clone())));
     }
-    inserts.push((rec.name.clone(), Declaration::Recursor(rec)));
+    inserts.push((rec.name.clone(), Declaration::Recursor(rec.clone())));
 
-    validate_and_commit(env, inserts, |staging| {
-        for ctor in &check_ctors {
+    with_transactional_inserts(env, inserts, |check_env| {
+        for ctor in &ctors {
             check_constructor(
-                staging,
-                &check_ind,
+                check_env,
+                &decl,
                 ind_params,
                 &ind_univ,
-                check_rec.num_indices,
+                rec.num_indices,
                 ctor,
             )?;
         }
-        check_recursor(
-            staging,
-            &check_ind,
-            &check_ctors,
-            &ind_binders,
-            &ind_univ,
-            &check_rec,
-        )
+        check_recursor(check_env, &decl, &ctors, &ind_binders, &ind_univ, &rec)
     })
 }

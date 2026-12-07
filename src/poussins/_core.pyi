@@ -99,7 +99,7 @@ def univ_levels(levels: Sequence[int | str | UnivLevel]) -> tuple[UnivLevel, ...
 def univ_level_max(*levels: int | str | UnivLevel) -> UnivLevel: ...
 def univ_level_imax(
     left: int | str | UnivLevel,
-    right: int | str | UnivLevel
+    right: int | str | UnivLevel,
 ) -> UnivLevel: ...
 def sort(level: int | str | UnivLevel) -> ESort: ...
 def var(name: str) -> EFVar: ...
@@ -107,10 +107,7 @@ def free_var(name: str) -> EFVar: ...
 def app(fn: Expr | str, *args: Expr | str) -> Expr: ...
 def lam(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> ELam: ...
 def let_(
-    var_name: str,
-    var_type: Expr | str,
-    value: Expr | str,
-    body: Expr | str
+    var_name: str, var_type: Expr | str, value: Expr | str, body: Expr | str
 ) -> ELet: ...
 def pi(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> EPi: ...
 def const_(env: object, name: str) -> EConst: ...
@@ -189,7 +186,89 @@ class RecursorDecl:
     @property
     def rules(self) -> list[RecursorRule]: ...
 
-type Declaration = DefinitionDecl | AxiomDecl | InductiveDecl | ConstructorDecl | RecursorDecl
+type Declaration = (
+    DefinitionDecl
+    | AxiomDecl
+    | InductiveDecl 
+    | ConstructorDecl
+    | RecursorDecl
+)
+
+class AxiomSpec:
+    def __init__(
+        self,
+        name: str,
+        ty: Expr | str,
+        level_params: Sequence[str] | None = None,
+    ) -> None: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def ty(self) -> Expr: ...
+    @property
+    def level_params(self) -> list[str] | None: ...
+
+class DefinitionSpec:
+    def __init__(
+        self,
+        name: str,
+        ty: Expr | str,
+        value: Expr | str,
+        level_params: Sequence[str] | None = None,
+        is_opaque: bool = False,
+    ) -> None: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def ty(self) -> Expr: ...
+    @property
+    def value(self) -> Expr: ...
+    @property
+    def level_params(self) -> list[str] | None: ...
+    @property
+    def is_opaque(self) -> bool: ...
+
+class TheoremSpec:
+    def __init__(
+        self,
+        name: str,
+        ty: Expr | str,
+        value: Expr | str,
+        level_params: Sequence[str] | None = None,
+    ) -> None: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def ty(self) -> Expr: ...
+    @property
+    def value(self) -> Expr: ...
+    @property
+    def level_params(self) -> list[str] | None: ...
+
+class InductiveSpec:
+    def __init__(
+        self,
+        name: str,
+        ty: Expr | str,
+        constructors: Sequence[tuple[str, Expr | str]],
+        num_params: int = 0,
+        level_params: Sequence[str] | None = None,
+    ) -> None: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def ty(self) -> Expr: ...
+    @property
+    def constructors(self) -> list[tuple[str, Expr]]: ...
+    @property
+    def num_params(self) -> int: ...
+    @property
+    def level_params(self) -> list[str] | None: ...
+
+def declare_axiom(env: Environment, spec: AxiomSpec) -> None: ...
+def declare_definition(env: Environment, spec: DefinitionSpec) -> None: ...
+def declare_theorem(env: Environment, spec: TheoremSpec) -> None: ...
+def declare_inductive(env: Environment, spec: InductiveSpec) -> None: ...
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -280,6 +359,15 @@ __all__ = [
     "RecursorDecl",
     "Declaration",
     "Environment",
+    # Declaration Specs and Entry Points
+    "AxiomSpec",
+    "DefinitionSpec",
+    "TheoremSpec",
+    "InductiveSpec",
+    "declare_axiom",
+    "declare_definition",
+    "declare_theorem",
+    "declare_inductive",
     # ProofManager class
     "ProofManager",
 ]

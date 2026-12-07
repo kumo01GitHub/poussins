@@ -538,3 +538,101 @@ pub(crate) fn collect_mvar_ids(expr: &Expr) -> Vec<String> {
     }
     ordered
 }
+
+// ---------------------------------------------------------------------------
+// Structural AST helpers shared across builders / kernel / elaborator
+// ---------------------------------------------------------------------------
+
+/// Decompose a curried application `f a_1 a_2 ... a_n` into `(f, vec![a_1, a_2, ..., a_n])`.
+pub(crate) fn decompose_app(expr: &Expr) -> (&Expr, Vec<&Expr>) {
+    let mut args = Vec::new();
+    let mut cur = expr;
+    while let Expr::App(app) = cur {
+        args.push(app.arg.as_ref());
+        cur = app.f.as_ref();
+    }
+    args.reverse();
+    (cur, args)
+}
+
+/// Fold `head` with `args` into left-associative applications `((head a_1) a_2) ...`.
+pub(crate) fn build_app(mut head: Expr, args: impl IntoIterator<Item = Expr>) -> Expr {
+    for arg in args {
+        head = Expr::app(Arc::new(head), Arc::new(arg));
+    }
+    head
+}
+
+/// Wrap `body` in nested `Expr::Pi` binders from `binders`, abstracting each free variable
+/// name (except `"_"` wildcards) into a bound de Bruijn variable.
+pub(crate) fn abstract_pi_telescope(binders: &[(String, Expr)], mut body: Expr) -> Expr {
+    for (name, dom) in binders.iter().rev() {
+        let bound_body = if name == "_" {
+            body
+        } else {
+            bind(&body, name)
+        };
+        body = Expr::pi(name.clone(), Arc::new(dom.clone()), Arc::new(bound_body));
+    }
+    body
+}
+
+/// Wrap `body` in nested `Expr::Lam` binders from `binders`, abstracting each free variable
+/// name (except `"_"` wildcards) into a bound de Bruijn variable.
+pub(crate) fn abstract_lam_telescope(binders: &[(String, Expr)], mut body: Expr) -> Expr {
+    for (name, dom) in binders.iter().rev() {
+        let bound_body = if name == "_" {
+            body
+        } else {
+            bind(&body, name)
+        };
+        body = Expr::lam(name.clone(), Arc::new(dom.clone()), Arc::new(bound_body));
+    }
+    body
+}
+
+/// Check iteratively whether a constant named `const_name` occurs anywhere in `expr`.
+pub(crate) fn occurs_in_const(const_name: &str, expr: &Expr) -> bool {
+    let mut stack = vec![expr];
+    while let Some(cur) = stack.pop() {
+        match cur {
+            Expr::Const(c) if c.name == const_name => return true,
+            Expr::App(app) => {
+                stack.push(&app.arg);
+                stack.push(&app.f);
+            }
+            Expr::Lam(lam) => {
+                stack.push(&lam.body);
+                stack.push(&lam.t);
+            }
+            Expr::Pi(pi) => {
+                stack.push(&pi.body);
+                stack.push(&pi.t);
+            }
+            Expr::Let(let_expr) => {
+                stack.push(&let_expr.body);
+                stack.push(&let_expr.value);
+                stack.push(&let_expr.t);
+            }
+            Expr::Lit(ELit {
+                lit: Literal::Array(items),
+            }) => {
+                for item in items.iter().rev() {
+                    stack.push(item);
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Sequentially substitute `(fvar_name, replacement)` pairs in `expr`.
+pub(crate) fn subst_fvars(expr: &Expr, subst: &[(String, Expr)]) -> Expr {
+    let mut cur = expr.clone();
+    for (name, replacement) in subst {
+        let bound = bind(&cur, name);
+        cur = instantiate_bvar(&bound, replacement);
+    }
+    cur
+}

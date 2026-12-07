@@ -317,3 +317,47 @@ where
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Type & Sort Structure Queries (built on `infer` + `whnf`)
+// ---------------------------------------------------------------------------
+
+/// Infer the universe sort level of `ty` (verifying `infer(ty) ≡ Sort(u)`).
+pub(crate) fn infer_sort_level(
+    ty: &Expr,
+    env: &Environment,
+    local_context: &[(String, Expr)],
+) -> Result<UnivLevel, KernelError> {
+    let mut scope = InferScope::new(local_context);
+    let sort_ty = infer_arc(&Arc::new(ty.clone()), env, &mut scope)?;
+    let sort_whnf = whnf_arc(sort_ty, env);
+    match &*sort_whnf {
+        Expr::Sort(s) => Ok(s.level.clone()),
+        _ => Err(KernelError::NotASort {
+            expr: ty.clone(),
+            inferred_type: (*sort_whnf).clone(),
+        }),
+    }
+}
+
+/// Open all leading `Expr::Pi` binders of `ty` (reducing each head in WHNF) with
+/// collision-free fresh free variables (`#pi.<var>.<uuid>`), returning `(binders, body)`.
+pub(crate) fn open_pi_telescope(ty: &Expr, env: &Environment) -> (Vec<(String, Expr)>, Expr) {
+    let mut binders = Vec::new();
+    let mut cur = Arc::new(ty.clone());
+    loop {
+        let reduced = whnf_arc(cur, env);
+        match &*reduced {
+            Expr::Pi(pi) => {
+                let fvar_name = format!("#pi.{}.{}", pi.var, Uuid::new_v4());
+                let fvar = Expr::fvar(fvar_name.clone());
+                binders.push((fvar_name, (*pi.t).clone()));
+                cur = Arc::new(instantiate_bvar(&pi.body, &fvar));
+            }
+            _ => {
+                let body = Arc::try_unwrap(reduced).unwrap_or_else(|a| (*a).clone());
+                return (binders, body);
+            }
+        }
+    }
+}
