@@ -4,7 +4,7 @@
 //! all type-theoretic invariants and commits atomically without cloning the environment.
 
 use std::collections::HashSet;
-use uuid::Uuid;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ast::expr::Expr;
 use crate::ast::ops::{
@@ -19,13 +19,14 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::{is_def_eq, is_leq_univ_level, is_zero_univ_level};
 use crate::kernel::inference::{infer_sort_level, open_pi_telescope};
-use crate::kernel::reduction::whnf;
+use crate::kernel::reduction::whnf_checked;
 use crate::kernel::type_checker::{check, check_is_type};
 use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
 // 1. Common reusable validation primitives
 // ---------------------------------------------------------------------------
+static KERNEL_FVAR_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Ensure `name` is non-empty and not already registered in `env`.
 fn check_fresh_name(env: &Environment, name: &str) -> Result<(), KernelError> {
@@ -102,7 +103,8 @@ fn check_level_params<'a>(
 /// Generate a collision-free fresh free variable name for kernel binder opening.
 #[inline]
 fn fresh_kernel_fvar(prefix: &str) -> String {
-    format!("#k.{prefix}.{}", Uuid::new_v4())
+    let id = KERNEL_FVAR_ID.fetch_add(1, Ordering::Relaxed);
+    format!("#k.{prefix}.{id}")
 }
 
 // ---------------------------------------------------------------------------
@@ -141,7 +143,7 @@ fn check_inductive_signature(
     check_level_params(&ind.name, &ind.level_params, [&ind.ty])?;
     check_is_type(&ind.ty, env, &[])?;
 
-    let (binders, tail) = open_pi_telescope(&ind.ty, env);
+    let (binders, tail) = open_pi_telescope(&ind.ty, env)?;
     let expected_arity = num_params + num_indices;
     if binders.len() != expected_arity {
         return Err(KernelError::InvalidValue {
@@ -177,7 +179,7 @@ fn check_strict_positivity(
     ctx: &[LocalBinding],
 ) -> Result<(), KernelError> {
     let mut local_ctx = ctx.to_vec();
-    let mut cur = whnf(ty, env);
+    let mut cur = whnf_checked(ty, env)?;
     while let Expr::Pi(ref pi) = cur {
         if occurs_in_const(ind_name, &pi.t) {
             return Err(KernelError::InvalidValue {
@@ -192,7 +194,7 @@ fn check_strict_positivity(
         let fvar_name = fresh_kernel_fvar(&pi.var);
         let fvar = Expr::fvar(fvar_name.clone());
         local_ctx.push(LocalBinding::hypothesis(fvar_name, (*pi.t).clone()));
-        cur = whnf(&instantiate_bvar(&pi.body, &fvar), env);
+        cur = whnf_checked(&instantiate_bvar(&pi.body, &fvar), env)?;
     }
     check_positive_occurrence(env, ind_name, num_params, &cur, &local_ctx)
 }
@@ -285,7 +287,7 @@ fn check_positive_occurrence(
                     name: ctor_name.clone(),
                 });
             };
-            let (other_ctor_binders, _) = open_pi_telescope(&other_ctor.ty, env);
+            let (other_ctor_binders, _) = open_pi_telescope(&other_ctor.ty, env)?;
             if arg_idx >= other_ctor_binders.len() {
                 return Err(KernelError::InvalidValue {
                     message: format!(
@@ -313,7 +315,7 @@ fn check_param_positivity_in_type(
     param_var: &str,
     ty: &Expr,
 ) -> Result<(), KernelError> {
-    let mut cur = whnf(ty, env);
+    let mut cur = whnf_checked(ty, env)?;
     while let Expr::Pi(ref pi) = cur {
         if collect_fvar_names(&pi.t).contains(param_var) {
             return Err(KernelError::InvalidValue {
@@ -325,7 +327,7 @@ fn check_param_positivity_in_type(
             });
         }
         let fvar = Expr::fvar(fresh_kernel_fvar(&pi.var));
-        cur = whnf(&instantiate_bvar(&pi.body, &fvar), env);
+        cur = whnf_checked(&instantiate_bvar(&pi.body, &fvar), env)?;
     }
     Ok(())
 }
@@ -361,7 +363,7 @@ fn check_constructor(
     check_is_type(&ctor.ty, env, &[])?;
 
     let num_params = ind_params.len();
-    let (ctor_binders, target) = open_pi_telescope(&ctor.ty, env);
+    let (ctor_binders, target) = open_pi_telescope(&ctor.ty, env)?;
     if ctor_binders.len() < num_params {
         return Err(KernelError::InvalidValue {
             message: format!(
@@ -493,7 +495,7 @@ fn check_large_elimination(
 
     // Single constructor: verify singleton elimination condition.
     let ctor = &ctors[0];
-    let (ctor_binders, target) = open_pi_telescope(&ctor.ty, env);
+    let (ctor_binders, target) = open_pi_telescope(&ctor.ty, env)?;
     let (_, target_args) = decompose_app(&target);
     let index_vars: HashSet<String> = target_args[rec.num_params..]
         .iter()
@@ -532,9 +534,9 @@ fn build_expected_minor_type(
     param_binders: &[(String, Expr)],
     motive_var: &str,
     ctor: &ConstructorDecl,
-) -> Expr {
+) -> Result<Expr, KernelError> {
     let num_params = param_binders.len();
-    let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env);
+    let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env)?;
     let param_subst: Vec<(String, Expr)> = ctor_binders[..num_params]
         .iter()
         .zip(param_binders.iter())
@@ -554,7 +556,7 @@ fn build_expected_minor_type(
 
         // Add induction hypothesis `ih : Π (y_1 ... y_r), motive rec_idx_1 ... rec_idx_m (f y_1 ... y_r)`
         // whenever the field is recursive (direct or higher-order ending in `ind_name`).
-        let (field_pi_binders, field_ret) = open_pi_telescope(&field_dom, env);
+        let (field_pi_binders, field_ret) = open_pi_telescope(&field_dom, env)?;
         let (ret_head, ret_args) = decompose_app(&field_ret);
         if matches!(ret_head, Expr::Const(c) if c.name == ind_name) && ret_args.len() >= num_params {
             let ih_name = fresh_kernel_fvar(&format!("ih_{f_var}"));
@@ -585,7 +587,7 @@ fn build_expected_minor_type(
     conclusion_args.push(ctor_term);
     let conclusion = build_app(Expr::fvar(motive_var.to_string()), conclusion_args);
 
-    abstract_pi_telescope(&minor_binders, conclusion)
+    Ok(abstract_pi_telescope(&minor_binders, conclusion))
 }
 
 /// Validate the recursor header, arity counts, elimination universe, motive type,
@@ -649,7 +651,7 @@ fn check_recursor_header(
     };
 
     let expected_binders = rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices + 1;
-    let (binders, tail) = open_pi_telescope(&rec.ty, env);
+    let (binders, tail) = open_pi_telescope(&rec.ty, env)?;
     if binders.len() != expected_binders {
         return Err(KernelError::InvalidValue {
             message: format!(
@@ -728,7 +730,7 @@ fn check_recursor_header(
             param_binders,
             motive_var,
             ctor,
-        );
+        )?;
         if !is_def_eq(actual_minor_ty, &expected_minor_ty, env, &[]) {
             return Err(KernelError::DefEqMismatch {
                 lhs: actual_minor_ty.clone(),
@@ -810,7 +812,7 @@ fn check_recursor_rules(
         });
     }
 
-    let (rec_binders, _) = open_pi_telescope(&rec.ty, env);
+    let (rec_binders, _) = open_pi_telescope(&rec.ty, env)?;
     let prefix_count = rec.num_params + rec.num_motives + rec.num_minors;
     let prefix_binders = &rec_binders[..prefix_count];
     let param_binders = &rec_binders[..rec.num_params];
@@ -835,7 +837,7 @@ fn check_recursor_rules(
         check_closed_and_no_mvars(&rec.name, &rule.rhs)?;
         check_level_params(&rec.name, &rec.level_params, [&rule.rhs])?;
 
-        let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env);
+        let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env)?;
         let actual_num_fields = ctor_binders.len().saturating_sub(rec.num_params);
         if rule.num_fields != actual_num_fields {
             return Err(KernelError::InvalidValue {

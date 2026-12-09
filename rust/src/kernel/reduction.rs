@@ -17,6 +17,7 @@ use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal};
 use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
+use crate::error::KernelError;
 use crate::state::goal::LocalBinding;
 
 const MAX_WHNF_DEPTH: usize = 512;
@@ -93,22 +94,29 @@ pub(crate) fn delta(env: &Environment, c: &EConst) -> Option<Expr> {
 /// When `major` reduces in WHNF to `ctor params_ctor fields...` matching a `RecursorRule`,
 /// consumes `num_params + num_motives + num_minors + num_indices + 1` arguments from `spine`
 /// and returns `rhs[levels] params... motives... minors... fields...`.
-pub(crate) fn iota(env: &Environment, rec_const: &EConst, spine: &mut Vec<Arc<Expr>>) -> Option<Expr> {
-    let Declaration::Recursor(rec) = env.get(&rec_const.name)? else {
-        return None;
+pub(crate) fn iota(
+    env: &Environment,
+    rec_const: &EConst,
+    spine: &mut Vec<Arc<Expr>>,
+) -> Result<Option<Expr>, KernelError> {
+    let Some(decl) = env.get(&rec_const.name) else {
+        return Ok(None);
+    };
+    let Declaration::Recursor(rec) = decl else {
+        return Ok(None);
     };
     if rec.level_params.len() != rec_const.levels.len() {
-        return None;
+        return Ok(None);
     }
 
     let major_idx = rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices;
     if spine.len() <= major_idx {
-        return None;
+        return Ok(None);
     }
 
     // Access major premise at logical index `major_idx` without draining `spine` yet.
     let major_pos = spine.len() - 1 - major_idx;
-    let major_whnf = whnf_arc(Arc::clone(&spine[major_pos]), env);
+    let major_whnf = whnf_arc_checked(Arc::clone(&spine[major_pos]), env)?;
     let major_whnf = if let Expr::Lit(lit) = &*major_whnf {
         match &lit.lit {
             Literal::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),
@@ -132,23 +140,29 @@ pub(crate) fn iota(env: &Environment, rec_const: &EConst, spine: &mut Vec<Arc<Ex
     ctor_args.reverse();
 
     let Expr::Const(ref ctor_const) = *ctor_head else {
-        return None;
+        return Ok(None);
     };
-    let Declaration::Constructor(ctor_decl) = env.get(&ctor_const.name)? else {
-        return None;
+    let Some(ctor_decl_any) = env.get(&ctor_const.name) else {
+        return Ok(None);
+    };
+    let Declaration::Constructor(ctor_decl) = ctor_decl_any else {
+        return Ok(None);
     };
     if ctor_decl.level_params.len() != ctor_const.levels.len() {
-        return None;
+        return Ok(None);
     }
 
     let rule = rec
         .rules
         .iter()
-        .find(|r| r.constructor_name == ctor_const.name)?;
+        .find(|r| r.constructor_name == ctor_const.name);
+    let Some(rule) = rule else {
+        return Ok(None);
+    };
 
     // Constructor arguments consist of inductive parameters followed by constructor fields.
     if ctor_args.len() != rec.num_params + rule.num_fields {
-        return None;
+        return Ok(None);
     }
 
     // Instantiate universe level parameters on the rule's right-hand side.
@@ -174,25 +188,25 @@ pub(crate) fn iota(env: &Environment, rec_const: &EConst, spine: &mut Vec<Arc<Ex
         rhs = Arc::new(Expr::app(rhs, field));
     }
 
-    Some(Arc::try_unwrap(rhs).unwrap_or_else(|a| (*a).clone()))
+    Ok(Some(Arc::try_unwrap(rhs).unwrap_or_else(|a| (*a).clone())))
 }
 
 // ---------------------------------------------------------------------------
 // WHNF (Weak Head Normal Form) Engine
 // ---------------------------------------------------------------------------
 
-/// Reduce an expression to Weak Head Normal Form (WHNF) iteratively under `env`.
-///
-/// This evaluates the expression until its outermost constructor is a value
-/// (e.g. Sort, Lam, Pi, Lit) or a neutral head applied to arguments that cannot
-/// reduce further.
-///
-/// Deep application chains are flattened onto an explicit spine stack, avoiding
-/// call-stack recursion and eliminating intermediate `EApp` allocations.
-pub(crate) fn whnf(expr: &Expr, env: &Environment) -> Expr {
+/// Checked WHNF that returns `KernelError` on depth-limit overflow.
+pub(crate) fn whnf_checked(expr: &Expr, env: &Environment) -> Result<Expr, KernelError> {
     let _guard = match WhnfDepthGuard::enter() {
         Some(guard) => guard,
-        None => return expr.clone(),
+        None => {
+            return Err(KernelError::InvalidValue {
+                message: format!(
+                    "WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"
+                ),
+                expr: Some(expr.clone()),
+            });
+        }
     };
     // Fast path: atomic and canonical head forms cannot be reduced at the head.
     match expr {
@@ -203,20 +217,30 @@ pub(crate) fn whnf(expr: &Expr, env: &Environment) -> Expr {
         | Expr::Pi(_)
         | Expr::Lit(_)
         | Expr::MVar(_) => {
-            return expr.clone();
+            return Ok(expr.clone());
         }
         _ => {}
     }
 
-    let arc_res = whnf_core(Arc::new(expr.clone()), env, &[], &[]);
-    Arc::try_unwrap(arc_res).unwrap_or_else(|a| (*a).clone())
+    let arc_res = whnf_core_checked(Arc::new(expr.clone()), env, &[], &[])?;
+    Ok(Arc::try_unwrap(arc_res).unwrap_or_else(|a| (*a).clone()))
 }
 
-/// Reduce a shared `Arc<Expr>` to WHNF under `env`, preserving Arc identity when possible.
-pub(crate) fn whnf_arc(expr: Arc<Expr>, env: &Environment) -> Arc<Expr> {
+/// Checked `Arc<Expr>` WHNF that returns `KernelError` on depth-limit overflow.
+pub(crate) fn whnf_arc_checked(
+    expr: Arc<Expr>,
+    env: &Environment,
+) -> Result<Arc<Expr>, KernelError> {
     let _guard = match WhnfDepthGuard::enter() {
         Some(guard) => guard,
-        None => return expr,
+        None => {
+            return Err(KernelError::InvalidValue {
+                message: format!(
+                    "WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"
+                ),
+                expr: Some((*expr).clone()),
+            });
+        }
     };
     match *expr {
         Expr::Sort(_)
@@ -226,35 +250,42 @@ pub(crate) fn whnf_arc(expr: Arc<Expr>, env: &Environment) -> Arc<Expr> {
         | Expr::Pi(_)
         | Expr::Lit(_)
         | Expr::MVar(_) => {
-            return expr;
+            return Ok(expr);
         }
         _ => {}
     }
 
-    whnf_core(expr, env, &[], &[])
+    whnf_core_checked(expr, env, &[], &[])
 }
 
-/// Reduce to WHNF while expanding let bindings from a local context.
-pub(crate) fn whnf_arc_with_context(
+/// Checked context-aware WHNF that returns `KernelError` on depth-limit overflow.
+pub(crate) fn whnf_arc_with_context_checked(
     expr: Arc<Expr>,
     env: &Environment,
     outer: &[LocalBinding],
     inner: &[LocalBinding],
-) -> Arc<Expr> {
+) -> Result<Arc<Expr>, KernelError> {
     let _guard = match WhnfDepthGuard::enter() {
         Some(guard) => guard,
-        None => return expr,
+        None => {
+            return Err(KernelError::InvalidValue {
+                message: format!(
+                    "WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"
+                ),
+                expr: Some((*expr).clone()),
+            });
+        }
     };
-    whnf_core(expr, env, outer, inner)
+    whnf_core_checked(expr, env, outer, inner)
 }
 
 /// Core iterative WHNF evaluation loop.
-fn whnf_core(
+fn whnf_core_checked(
     mut curr: Arc<Expr>,
     env: &Environment,
     outer: &[LocalBinding],
     inner: &[LocalBinding],
-) -> Arc<Expr> {
+) -> Result<Arc<Expr>, KernelError> {
     // The spine stores argument Arcs in reverse order:
     // For `(((f a1) a2) a3)`, unwinding pushes `a3`, then `a2`, then `a1`.
     // Thus `spine.pop()` yields `a1` first.
@@ -310,7 +341,7 @@ fn whnf_core(
                 if let Some(unfolded) = delta(env, c) {
                     curr = Arc::new(unfolded);
                     reduced_any = true;
-                } else if let Some(reduced) = iota(env, c, &mut spine) {
+                } else if let Some(reduced) = iota(env, c, &mut spine)? {
                     curr = Arc::new(reduced);
                     reduced_any = true;
                 } else {
@@ -325,7 +356,7 @@ fn whnf_core(
     // Fast return: if no reduction was performed, return the original Arc directly.
     // This ensures neutral application chains (e.g. `(f a b)`) require zero reconstruction.
     if !reduced_any {
-        return orig;
+        return Ok(orig);
     }
 
     // 3. Reconstruct remaining application spine from left to right.
@@ -333,5 +364,5 @@ fn whnf_core(
     while let Some(arg) = spine.pop() {
         result = Arc::new(Expr::app(result, arg));
     }
-    result
+    Ok(result)
 }

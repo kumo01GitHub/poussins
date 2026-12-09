@@ -33,16 +33,19 @@ pub struct ProofManager {
 
 impl ProofManager {
     /// Internal Rust constructor from an already-constructed [`Session`] and shared [`Environment`].
+    #[allow(dead_code)]
     pub(crate) fn from_session(session: Session, env: Arc<RwLock<Environment>>) -> Self {
         Self { session, env }
     }
 
     /// Borrow the active [`Session`] (for internal Rust callers / tests).
+    #[allow(dead_code)]
     pub(crate) fn session(&self) -> &Session {
         &self.session
     }
 
     /// Return a cloned handle to the shared [`Environment`].
+    #[allow(dead_code)]
     pub(crate) fn shared_env(&self) -> Arc<RwLock<Environment>> {
         Arc::clone(&self.env)
     }

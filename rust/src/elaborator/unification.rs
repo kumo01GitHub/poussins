@@ -85,7 +85,7 @@ pub(crate) fn unify_arc(
                 .all(|(l1, l2)| is_def_eq_univ_level(l1, l2)))
         }
 
-        (Expr::Lit(l1), Expr::Lit(l2)) => unify_literal(&l1.lit, &l2.lit, env, snapshot),
+        (Expr::Lit(l1), Expr::Lit(l2)) => unify_literal(&l1.lit, &l2.lit),
 
         (Expr::App(a1), Expr::App(a2)) => {
             if !unify_arc(&a1.f, &a2.f, env, snapshot)? {
@@ -130,12 +130,7 @@ pub(crate) fn unify_arc(
     }
 }
 
-fn unify_literal(
-    l1: &Literal,
-    l2: &Literal,
-    env: &Environment,
-    snapshot: &mut Snapshot,
-) -> Result<bool, KernelError> {
+fn unify_literal(l1: &Literal, l2: &Literal) -> Result<bool, KernelError> {
     match (l1, l2) {
         (Literal::Nat(a), Literal::Nat(b)) => Ok(a == b),
         (Literal::String(a), Literal::String(b)) => Ok(a == b),

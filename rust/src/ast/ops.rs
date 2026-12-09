@@ -410,7 +410,6 @@ pub fn collect_univ_level_params_into(expr: &Expr, initial: &[String]) -> Vec<St
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::Lit(_) => {}
             Expr::BVar(_) | Expr::FVar(_) | Expr::MVar(_) | Expr::Lit(_) => {}
         }
     }
@@ -450,7 +449,6 @@ pub(crate) fn collect_fvar_names(expr: &Expr) -> HashSet<String> {
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::Lit(_) => {}
             Expr::BVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_) | Expr::Lit(_) => {}
         }
     }
@@ -488,7 +486,6 @@ pub(crate) fn collect_mvar_ids(expr: &Expr) -> Vec<String> {
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::Lit(_) => {}
             Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::Lit(_) => {}
         }
     }

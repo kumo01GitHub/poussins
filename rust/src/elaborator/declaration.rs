@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, RwLock, RwLockWriteGuard};
-use uuid::Uuid;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -35,9 +35,12 @@ use crate::state::goal::LocalBinding;
 // 1. Internal Recursor & Eliminator Synthesis Structures
 // ---------------------------------------------------------------------------
 
+static ELAB_FVAR_ID: AtomicU64 = AtomicU64::new(0);
+
 #[inline]
 fn fresh_elab_fvar(prefix: &str) -> String {
-    format!("#elab.{prefix}.{}", Uuid::new_v4())
+    let id = ELAB_FVAR_ID.fetch_add(1, Ordering::Relaxed);
+    format!("#elab.{prefix}.{id}")
 }
 
 /// Resolve explicit `level_params` if provided, otherwise infer them in deterministic
@@ -176,7 +179,7 @@ pub(crate) fn elaborate_inductive(
 
     // 1. Inspect inductive header on read-only `env`.
     check_is_type(&spec.ty, env, &[])?;
-    let (ind_binders, tail) = open_pi_telescope(&spec.ty, env);
+    let (ind_binders, tail) = open_pi_telescope(&spec.ty, env)?;
     if ind_binders.len() < spec.num_params {
         return Err(KernelError::InvalidValue {
             message: format!(
@@ -281,7 +284,7 @@ fn check_supports_large_elimination(
     }
 
     let (_, ctor_ty) = &constructors[0];
-    let (ctor_binders, target) = open_pi_telescope(ctor_ty, env);
+    let (ctor_binders, target) = open_pi_telescope(ctor_ty, env)?;
     if ctor_binders.len() < num_params {
         return Err(KernelError::InvalidValue {
             message: format!(
@@ -373,7 +376,7 @@ fn build_recursor_info(
 
     let mut ctor_infos: Vec<CtorInfo> = Vec::with_capacity(ctors.len());
     for ctor in ctors {
-        let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env);
+        let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env)?;
         if ctor_binders.len() < num_params {
             return Err(KernelError::InvalidValue {
                 message: format!(
@@ -411,7 +414,7 @@ fn build_recursor_info(
             ctor_app_args.push(Expr::fvar(f_var.clone()));
             ctor_subst.push((raw_f_var.clone(), Expr::fvar(f_var.clone())));
 
-            let (field_pi_binders, field_ret) = open_pi_telescope(&f_dom, env);
+            let (field_pi_binders, field_ret) = open_pi_telescope(&f_dom, env)?;
             let (ret_head, ret_args) = decompose_app(&field_ret);
             if matches!(ret_head, Expr::Const(c) if c.name == ind_name)
                 && ret_args.len() >= num_params

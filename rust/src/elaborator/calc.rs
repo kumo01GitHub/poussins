@@ -17,7 +17,7 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{infer_arc_with_mvar, InferScope};
-use crate::kernel::reduction::whnf_arc as kernel_whnf_arc;
+use crate::kernel::reduction::whnf_arc_checked as kernel_whnf_arc_checked;
 use crate::state::snapshot::Snapshot;
 use crate::state::goal::LocalBinding;
 
@@ -139,7 +139,7 @@ pub(crate) fn whnf_arc(
     snapshot: &Snapshot,
 ) -> Result<Arc<Expr>, KernelError> {
     let inst = instantiate_mvars_arc(expr, snapshot)?;
-    Ok(kernel_whnf_arc(inst, env))
+    kernel_whnf_arc_checked(inst, env)
 }
 
 /// Check definitional equality of `t` and `s` after instantiating solved metavariables.
