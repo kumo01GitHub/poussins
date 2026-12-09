@@ -1,14 +1,14 @@
-//! Elaborator for top-level declarations (`AxiomSpec`, `DefinitionSpec`, `TheoremSpec`,
-//! `InductiveSpec`) and PyO3 `declare_*` entry points.
+//! Elaborator for top-level declarations and PyO3 `declare_*` entry points.
 //!
 //! Pure elaboration functions (`elaborate_*`) operate strictly on a read-only `&Environment`
 //! without cloning or mutating environments, producing kernel `*Decl` structures that are
 //! atomically registered via `crate::kernel::declaration::register_*`.
 
 use std::collections::HashSet;
+use std::sync::{Arc, RwLock, RwLockWriteGuard};
 use uuid::Uuid;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use crate::ast::expr::Expr;
@@ -17,7 +17,7 @@ use crate::ast::ops::{
     decompose_app, instantiate_bvar, subst_fvars,
 };
 use crate::ast::univ_level::UnivLevel;
-use crate::builders::expr::ExprInput;
+use crate::elaborator::spec::{AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec};
 use crate::environment::declaration::{
     AxiomDecl, ConstructorDecl, DefinitionDecl, InductiveDecl, RecursorDecl, RecursorRule,
 };
@@ -29,148 +29,10 @@ use crate::kernel::declaration::{
 use crate::kernel::equality::is_zero_univ_level;
 use crate::kernel::inference::{infer_sort_level, open_pi_telescope};
 use crate::kernel::type_checker::check_is_type;
+use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
-// 1. PyO3 Specification Classes (`*Spec`)
-// ---------------------------------------------------------------------------
-
-/// Specification for declaring an axiom in an [`Environment`].
-#[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug)]
-pub struct AxiomSpec {
-    #[pyo3(get)]
-    pub name: String,
-    #[pyo3(get)]
-    pub ty: Expr,
-    #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
-}
-
-#[pymethods]
-impl AxiomSpec {
-    #[new]
-    #[pyo3(signature = (name, ty, level_params = None))]
-    fn new(name: String, ty: ExprInput, level_params: Option<Vec<String>>) -> Self {
-        Self {
-            name,
-            ty: ty.0,
-            level_params,
-        }
-    }
-}
-
-/// Specification for declaring a transparent or opaque definition in an [`Environment`].
-#[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug)]
-pub struct DefinitionSpec {
-    #[pyo3(get)]
-    pub name: String,
-    #[pyo3(get)]
-    pub ty: Expr,
-    #[pyo3(get)]
-    pub value: Expr,
-    #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
-    #[pyo3(get)]
-    pub is_opaque: bool,
-}
-
-#[pymethods]
-impl DefinitionSpec {
-    #[new]
-    #[pyo3(signature = (name, ty, value, level_params = None, is_opaque = false))]
-    fn new(
-        name: String,
-        ty: ExprInput,
-        value: ExprInput,
-        level_params: Option<Vec<String>>,
-        is_opaque: bool,
-    ) -> Self {
-        Self {
-            name,
-            ty: ty.0,
-            value: value.0,
-            level_params,
-            is_opaque,
-        }
-    }
-}
-
-/// Specification for declaring an opaque theorem in an [`Environment`].
-#[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug)]
-pub struct TheoremSpec {
-    #[pyo3(get)]
-    pub name: String,
-    #[pyo3(get)]
-    pub ty: Expr,
-    #[pyo3(get)]
-    pub value: Expr,
-    #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
-}
-
-#[pymethods]
-impl TheoremSpec {
-    #[new]
-    #[pyo3(signature = (name, ty, value, level_params = None))]
-    fn new(
-        name: String,
-        ty: ExprInput,
-        value: ExprInput,
-        level_params: Option<Vec<String>>,
-    ) -> Self {
-        Self {
-            name,
-            ty: ty.0,
-            value: value.0,
-            level_params,
-        }
-    }
-}
-
-/// Specification for declaring an inductive type and its constructors in an [`Environment`].
-#[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug)]
-pub struct InductiveSpec {
-    #[pyo3(get)]
-    pub name: String,
-    #[pyo3(get)]
-    pub ty: Expr,
-    #[pyo3(get)]
-    pub constructors: Vec<(String, Expr)>,
-    #[pyo3(get)]
-    pub num_params: usize,
-    #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
-}
-
-#[pymethods]
-impl InductiveSpec {
-    #[new]
-    #[pyo3(signature = (name, ty, constructors, num_params = 0, level_params = None))]
-    fn new(
-        name: String,
-        ty: ExprInput,
-        constructors: Vec<(String, ExprInput)>,
-        num_params: usize,
-        level_params: Option<Vec<String>>,
-    ) -> Self {
-        Self {
-            name,
-            ty: ty.0,
-            constructors: constructors
-                .into_iter()
-                .map(|(cname, cty)| (cname, cty.0))
-                .collect(),
-            num_params,
-            level_params,
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// 2. Internal Recursor & Eliminator Synthesis Structures
+// 1. Internal Recursor & Eliminator Synthesis Structures
 // ---------------------------------------------------------------------------
 
 #[inline]
@@ -251,7 +113,7 @@ struct RecursorInfo {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Pure Elaboration Functions (`&Environment` read-only)
+// 2. Pure Elaboration Functions (`&Environment` read-only)
 // ---------------------------------------------------------------------------
 
 /// Elaborate an [`AxiomSpec`] into a kernel [`AxiomDecl`].
@@ -442,13 +304,14 @@ fn check_supports_large_elimination(
         })
         .collect();
 
-    let mut local_ctx: Vec<(String, Expr)> = ctor_binders[..num_params].to_vec();
+    let mut local_ctx =
+        LocalBinding::from_hypotheses(&ctor_binders[..num_params]);
     for (f_var, f_dom) in &ctor_binders[num_params..] {
         let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !is_zero_univ_level(&field_univ) && !index_vars.contains(f_var) {
             return Ok(false);
         }
-        local_ctx.push((f_var.clone(), f_dom.clone()));
+        local_ctx.push(LocalBinding::hypothesis(f_var.clone(), f_dom.clone()));
     }
 
     Ok(true)
@@ -536,21 +399,17 @@ fn build_recursor_info(
             .iter()
             .map(|(v, _)| Expr::fvar(v.clone()))
             .collect();
+        let mut ctor_subst = param_subst;
 
         for (raw_f_var, raw_dom) in &ctor_binders[num_params..] {
             let f_var = fresh_elab_fvar(raw_f_var);
-            let mut field_subst = param_subst.clone();
-            for ((orig_prev, _), (fresh_prev, _)) in
-                ctor_binders[num_params..].iter().zip(fields.iter())
-            {
-                field_subst.push((orig_prev.clone(), Expr::fvar(fresh_prev.clone())));
-            }
-            let f_dom = subst_fvars(raw_dom, &field_subst);
+            let f_dom = subst_fvars(raw_dom, &ctor_subst);
 
             fields.push((f_var.clone(), f_dom.clone()));
             minor_binders.push((f_var.clone(), f_dom.clone()));
             minor_args.push(MinorArg::Field(f_var.clone()));
             ctor_app_args.push(Expr::fvar(f_var.clone()));
+            ctor_subst.push((raw_f_var.clone(), Expr::fvar(f_var.clone())));
 
             let (field_pi_binders, field_ret) = open_pi_telescope(&f_dom, env);
             let (ret_head, ret_args) = decompose_app(&field_ret);
@@ -578,16 +437,12 @@ fn build_recursor_info(
             }
         }
 
-        let mut full_ctor_subst = param_subst;
-        for ((orig_f, _), (fresh_f, _)) in ctor_binders[num_params..].iter().zip(fields.iter()) {
-            full_ctor_subst.push((orig_f.clone(), Expr::fvar(fresh_f.clone())));
-        }
         let (_, raw_target_args) = decompose_app(&ctor_target);
         let mut conclusion_args: Vec<Expr> = raw_target_args
             .get(num_params..)
             .unwrap_or(&[])
             .iter()
-            .map(|idx| subst_fvars(idx, &full_ctor_subst))
+            .map(|idx| subst_fvars(idx, &ctor_subst))
             .collect();
         conclusion_args.push(build_app(
             Expr::const_(ctor.name.clone(), ind_levels.clone()),
@@ -844,16 +699,19 @@ fn open_pi_telescope_syntactic(ty: &Expr) -> (Vec<(String, Expr)>, Expr) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. PyO3 Entry Points (`declare_*`)
+// 3. PyO3 Entry Points (`declare_*`)
 // ---------------------------------------------------------------------------
+
+fn write_env(env: &Arc<RwLock<Environment>>) -> PyResult<RwLockWriteGuard<'_, Environment>> {
+    env.write()
+        .map_err(|_| PyRuntimeError::new_err("Environment write lock poisoned"))
+}
 
 /// Elaborate, kernel-validate, and atomically register an axiom into `env`.
 #[pyfunction]
 pub fn declare_axiom(env: &PyEnvironment, spec: &AxiomSpec) -> PyResult<()> {
     let shared = env.shared();
-    let mut guard = shared
-        .write()
-        .map_err(|_| PyValueError::new_err("Environment write lock poisoned"))?;
+    let mut guard = write_env(&shared)?;
     let decl = elaborate_axiom(spec);
     register_axiom(&mut guard, decl)?;
     Ok(())
@@ -863,9 +721,7 @@ pub fn declare_axiom(env: &PyEnvironment, spec: &AxiomSpec) -> PyResult<()> {
 #[pyfunction]
 pub fn declare_definition(env: &PyEnvironment, spec: &DefinitionSpec) -> PyResult<()> {
     let shared = env.shared();
-    let mut guard = shared
-        .write()
-        .map_err(|_| PyValueError::new_err("Environment write lock poisoned"))?;
+    let mut guard = write_env(&shared)?;
     let decl = elaborate_definition(spec);
     if decl.is_opaque {
         register_theorem(&mut guard, decl)?;
@@ -879,9 +735,7 @@ pub fn declare_definition(env: &PyEnvironment, spec: &DefinitionSpec) -> PyResul
 #[pyfunction]
 pub fn declare_theorem(env: &PyEnvironment, spec: &TheoremSpec) -> PyResult<()> {
     let shared = env.shared();
-    let mut guard = shared
-        .write()
-        .map_err(|_| PyValueError::new_err("Environment write lock poisoned"))?;
+    let mut guard = write_env(&shared)?;
     let decl = elaborate_theorem(spec);
     register_theorem(&mut guard, decl)?;
     Ok(())
@@ -892,9 +746,7 @@ pub fn declare_theorem(env: &PyEnvironment, spec: &TheoremSpec) -> PyResult<()> 
 #[pyfunction]
 pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<()> {
     let shared = env.shared();
-    let mut guard = shared
-        .write()
-        .map_err(|_| PyValueError::new_err("Environment write lock poisoned"))?;
+    let mut guard = write_env(&shared)?;
     let (ind_decl, ctor_decls, rec_decl, aux_defs) = elaborate_inductive(&guard, spec)?;
     register_inductive(&mut guard, ind_decl, ctor_decls, rec_decl)?;
     for aux in aux_defs {
@@ -903,12 +755,8 @@ pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<
     Ok(())
 }
 
-/// Register declaration specs and `declare_*` functions into the `poussins._core` Python module.
+/// Register `declare_*` functions into the `poussins._core` Python module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<AxiomSpec>()?;
-    m.add_class::<DefinitionSpec>()?;
-    m.add_class::<TheoremSpec>()?;
-    m.add_class::<InductiveSpec>()?;
     m.add_function(wrap_pyfunction!(declare_axiom, m)?)?;
     m.add_function(wrap_pyfunction!(declare_definition, m)?)?;
     m.add_function(wrap_pyfunction!(declare_theorem, m)?)?;

@@ -21,6 +21,7 @@ use crate::kernel::equality::{is_def_eq, is_leq_univ_level, is_zero_univ_level};
 use crate::kernel::inference::{infer_sort_level, open_pi_telescope};
 use crate::kernel::reduction::whnf;
 use crate::kernel::type_checker::{check, check_is_type};
+use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
 // 1. Common reusable validation primitives
@@ -173,7 +174,7 @@ fn check_strict_positivity(
     ind_name: &str,
     num_params: usize,
     ty: &Expr,
-    ctx: &[(String, Expr)],
+    ctx: &[LocalBinding],
 ) -> Result<(), KernelError> {
     let mut local_ctx = ctx.to_vec();
     let mut cur = whnf(ty, env);
@@ -190,7 +191,7 @@ fn check_strict_positivity(
         }
         let fvar_name = fresh_kernel_fvar(&pi.var);
         let fvar = Expr::fvar(fvar_name.clone());
-        local_ctx.push((fvar_name, (*pi.t).clone()));
+        local_ctx.push(LocalBinding::hypothesis(fvar_name, (*pi.t).clone()));
         cur = whnf(&instantiate_bvar(&pi.body, &fvar), env);
     }
     check_positive_occurrence(env, ind_name, num_params, &cur, &local_ctx)
@@ -204,7 +205,7 @@ fn check_positive_occurrence(
     ind_name: &str,
     num_params: usize,
     target: &Expr,
-    ctx: &[(String, Expr)],
+    ctx: &[LocalBinding],
 ) -> Result<(), KernelError> {
     if !occurs_in_const(ind_name, target) {
         return Ok(());
@@ -376,19 +377,19 @@ fn check_constructor(
 
     // 1. Check leading parameter binders match `ind_params` up to definitional equality.
     let mut param_rename: Vec<(String, Expr)> = Vec::with_capacity(num_params);
-    let mut local_ctx: Vec<(String, Expr)> = Vec::with_capacity(ctor_binders.len());
+    let mut local_ctx: Vec<LocalBinding> = Vec::with_capacity(ctor_binders.len());
     for ((c_var, c_dom), (i_var, i_dom)) in
         ctor_binders[..num_params].iter().zip(ind_params.iter())
     {
         let expected_dom = subst_fvars(i_dom, &param_rename);
-        if !is_def_eq(c_dom, &expected_dom, env) {
+        if !is_def_eq(c_dom, &expected_dom, env, &[]) {
             return Err(KernelError::DefEqMismatch {
                 lhs: c_dom.clone(),
                 rhs: expected_dom,
             });
         }
         param_rename.push((i_var.clone(), Expr::fvar(c_var.clone())));
-        local_ctx.push((c_var.clone(), c_dom.clone()));
+        local_ctx.push(LocalBinding::hypothesis(c_var.clone(), c_dom.clone()));
     }
 
     // 2. Check non-parameter fields: strict positivity + universe level predicativity.
@@ -402,7 +403,7 @@ fn check_constructor(
                 rhs: ind_univ.clone(),
             });
         }
-        local_ctx.push((f_var.clone(), f_dom.clone()));
+        local_ctx.push(LocalBinding::hypothesis(f_var.clone(), f_dom.clone()));
     }
 
     // 3. Check target type `Ind.{levels} p_1 ... p_k idx_1 ... idx_m`.
@@ -502,7 +503,8 @@ fn check_large_elimination(
         })
         .collect();
 
-    let mut local_ctx: Vec<(String, Expr)> = ctor_binders[..rec.num_params].to_vec();
+    let mut local_ctx =
+        LocalBinding::from_hypotheses(&ctor_binders[..rec.num_params]);
     for (f_var, f_dom) in &ctor_binders[rec.num_params..] {
         let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !is_zero_univ_level(&field_univ) && !index_vars.contains(f_var) {
@@ -515,7 +517,7 @@ fn check_large_elimination(
                 expr: Some(f_dom.clone()),
             });
         }
-        local_ctx.push((f_var.clone(), f_dom.clone()));
+        local_ctx.push(LocalBinding::hypothesis(f_var.clone(), f_dom.clone()));
     }
 
     Ok(())
@@ -666,7 +668,7 @@ fn check_recursor_header(
         param_binders.iter().zip(ind_binders[..rec.num_params].iter())
     {
         let expected_dom = subst_fvars(i_dom, &param_rename);
-        if !is_def_eq(r_dom, &expected_dom, env) {
+        if !is_def_eq(r_dom, &expected_dom, env, &[]) {
             return Err(KernelError::DefEqMismatch {
                 lhs: r_dom.clone(),
                 rhs: expected_dom,
@@ -708,7 +710,7 @@ fn check_recursor_header(
     let expected_motive_ty = abstract_pi_telescope(&motive_telescope, Expr::sort(elim_univ));
 
     let (motive_var, actual_motive_ty) = &binders[rec.num_params];
-    if !is_def_eq(actual_motive_ty, &expected_motive_ty, env) {
+    if !is_def_eq(actual_motive_ty, &expected_motive_ty, env, &[]) {
         return Err(KernelError::DefEqMismatch {
             lhs: actual_motive_ty.clone(),
             rhs: expected_motive_ty,
@@ -727,7 +729,7 @@ fn check_recursor_header(
             motive_var,
             ctor,
         );
-        if !is_def_eq(actual_minor_ty, &expected_minor_ty, env) {
+        if !is_def_eq(actual_minor_ty, &expected_minor_ty, env, &[]) {
             return Err(KernelError::DefEqMismatch {
                 lhs: actual_minor_ty.clone(),
                 rhs: expected_minor_ty,
@@ -744,7 +746,7 @@ fn check_recursor_header(
         .zip(ind_binders[rec.num_params..].iter())
     {
         let expected_dom = subst_fvars(i_dom, &tail_rename);
-        if !is_def_eq(r_idx_dom, &expected_dom, env) {
+        if !is_def_eq(r_idx_dom, &expected_dom, env, &[]) {
             return Err(KernelError::DefEqMismatch {
                 lhs: r_idx_dom.clone(),
                 rhs: expected_dom,
@@ -765,7 +767,7 @@ fn check_recursor_header(
     );
     let expected_major_dom =
         build_app(Expr::const_(ind.name.clone(), ind_levels), expected_major_args);
-    if !is_def_eq(actual_major_dom, &expected_major_dom, env) {
+    if !is_def_eq(actual_major_dom, &expected_major_dom, env, &[]) {
         return Err(KernelError::DefEqMismatch {
             lhs: actual_major_dom.clone(),
             rhs: expected_major_dom,
@@ -778,7 +780,7 @@ fn check_recursor_header(
         .collect();
     expected_tail_args.push(Expr::fvar(major_var.clone()));
     let expected_tail = build_app(Expr::fvar(motive_var.clone()), expected_tail_args);
-    if !is_def_eq(&tail, &expected_tail, env) {
+    if !is_def_eq(&tail, &expected_tail, env, &[]) {
         return Err(KernelError::DefEqMismatch {
             lhs: tail,
             rhs: expected_tail,
@@ -851,11 +853,11 @@ fn check_recursor_rules(
             .map(|((c_var, _), (r_var, _))| (c_var.clone(), Expr::fvar(r_var.clone())))
             .collect();
 
-        let mut rule_ctx: Vec<(String, Expr)> = prefix_binders.to_vec();
+        let mut rule_ctx = LocalBinding::from_hypotheses(&prefix_binders);
         let mut field_exprs: Vec<Expr> = Vec::with_capacity(actual_num_fields);
         for (f_var, f_dom) in &ctor_binders[rec.num_params..] {
             let aligned_dom = subst_fvars(f_dom, &param_subst);
-            rule_ctx.push((f_var.clone(), aligned_dom));
+            rule_ctx.push(LocalBinding::hypothesis(f_var.clone(), aligned_dom));
             field_exprs.push(Expr::fvar(f_var.clone()));
         }
 

@@ -9,9 +9,92 @@
 use std::hash::{Hash, Hasher};
 
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 use uuid::Uuid;
 
 use crate::ast::expr::Expr;
+
+/// A declaration in a proof goal's ordered local context.
+///
+/// `value == None` represents a local hypothesis; `value == Some(_)` represents
+/// a local `let` binding with a definition value.
+#[pyclass(module = "poussins._core", eq, frozen, hash, get_all)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LocalBinding {
+    pub name: String,
+    pub ty: Expr,
+    pub value: Option<Expr>,
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for LocalBinding {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if let Ok(binding) = ob.extract::<PyRef<LocalBinding>>() {
+            return Ok(binding.clone());
+        }
+        if let Ok(tuple) = ob.cast::<PyTuple>() {
+            if tuple.len() < 2 || tuple.len() > 3 {
+                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                    "LocalBinding tuple must contain (name, ty) or (name, ty, value)",
+                ));
+            }
+            let name = tuple.get_item(0)?.extract::<String>()?;
+            let ty = tuple.get_item(1)?.extract::<Expr>()?;
+            let value = if tuple.len() == 3 {
+                Some(tuple.get_item(2)?.extract::<Expr>()?)
+            } else {
+                None
+            };
+            return Ok(Self { name, ty, value });
+        }
+        Err(PyErr::new::<pyo3::exceptions::PyTypeError, _>(
+            "Expected LocalBinding or (name, ty[, value]) tuple",
+        ))
+    }
+}
+
+#[pymethods]
+impl LocalBinding {
+    #[new]
+    #[pyo3(signature = (name, ty, value = None))]
+    fn new(name: String, ty: Expr, value: Option<Expr>) -> Self {
+        Self { name, ty, value }
+    }
+
+    pub fn is_let(&self) -> bool {
+        self.value.is_some()
+    }
+
+    pub fn is_hypothesis(&self) -> bool {
+        self.value.is_none()
+    }
+}
+
+impl LocalBinding {
+    pub fn hypothesis(name: impl Into<String>, ty: Expr) -> Self {
+        Self {
+            name: name.into(),
+            ty,
+            value: None,
+        }
+    }
+
+    pub fn let_binding(name: impl Into<String>, ty: Expr, value: Expr) -> Self {
+        Self {
+            name: name.into(),
+            ty,
+            value: Some(value),
+        }
+    }
+
+    pub fn from_hypotheses(bindings: &[(String, Expr)]) -> Vec<Self> {
+        bindings
+            .iter()
+            .map(|(name, ty)| Self::hypothesis(name.clone(), ty.clone()))
+            .collect()
+    }
+}
 
 /// A single proof goal, consisting of a target statement, an ordered local context
 /// of hypotheses and binders, and an optional proof-term assignment.
@@ -20,13 +103,13 @@ use crate::ast::expr::Expr;
 pub struct Goal {
     pub id: String,
     pub statement: Expr,
-    pub local_context: Vec<(String, Expr)>,
+    pub local_context: Vec<LocalBinding>,
     pub assignment: Option<Expr>,
 }
 
 impl Goal {
     /// Create a new unassigned goal with a generated unique ID.
-    pub fn new(statement: Expr, local_context: Vec<(String, Expr)>) -> Self {
+    pub fn new(statement: Expr, local_context: Vec<LocalBinding>) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             statement,
@@ -39,7 +122,7 @@ impl Goal {
     pub fn with_id(
         id: impl Into<String>,
         statement: Expr,
-        local_context: Vec<(String, Expr)>,
+        local_context: Vec<LocalBinding>,
     ) -> Self {
         Self {
             id: id.into(),
@@ -54,8 +137,8 @@ impl Goal {
         self.local_context
             .iter()
             .rev()
-            .find(|(n, _)| n == name)
-            .map(|(_, ty)| ty)
+            .find(|binding| binding.value.is_none() && binding.name == name)
+            .map(|binding| &binding.ty)
     }
 }
 
@@ -66,7 +149,9 @@ impl Goal {
     }
 
     pub fn has_local_hypothesis(&self, name: &str) -> bool {
-        self.local_context.iter().any(|(n, _)| n == name)
+        self.local_context
+            .iter()
+            .any(|binding| binding.value.is_none() && binding.name == name)
     }
 
     pub fn get_local_hypothesis(&self, name: &str) -> Option<Expr> {
@@ -86,4 +171,10 @@ impl Hash for Goal {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.id.hash(state);
     }
+}
+
+/// Register the `Goal` class into the `poussins._core` Python module.
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Goal>()?;
+    Ok(())
 }

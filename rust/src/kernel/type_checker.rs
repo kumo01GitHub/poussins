@@ -17,6 +17,7 @@ use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{infer_arc, InferScope};
 use crate::kernel::reduction::whnf_arc;
+use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
 // Expression Type Checking
@@ -28,7 +29,7 @@ pub(crate) fn check(
     expr: &Expr,
     expected_ty: &Expr,
     env: &Environment,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
 ) -> Result<(), KernelError> {
     check_arc(
         &Arc::new(expr.clone()),
@@ -43,11 +44,16 @@ pub(crate) fn check_arc(
     expr: &Arc<Expr>,
     expected_ty: &Arc<Expr>,
     env: &Environment,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
 ) -> Result<(), KernelError> {
     let mut scope = InferScope::new(local_context);
     let actual_ty = infer_arc(expr, env, &mut scope)?;
-    if !is_def_eq_arc(Arc::clone(&actual_ty), Arc::clone(expected_ty), env) {
+    if !is_def_eq_arc(
+        Arc::clone(&actual_ty),
+        Arc::clone(expected_ty),
+        env,
+        local_context,
+    ) {
         return Err(KernelError::TypeMismatch {
             expected: (**expected_ty).clone(),
             actual: (*actual_ty).clone(),
@@ -61,7 +67,7 @@ pub(crate) fn check_arc(
 pub(crate) fn check_is_type(
     ty: &Expr,
     env: &Environment,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
 ) -> Result<(), KernelError> {
     check_is_type_arc(&Arc::new(ty.clone()), env, local_context)
 }
@@ -70,7 +76,7 @@ pub(crate) fn check_is_type(
 pub(crate) fn check_is_type_arc(
     ty: &Arc<Expr>,
     env: &Environment,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
 ) -> Result<(), KernelError> {
     let mut scope = InferScope::new(local_context);
     let ty_sort = infer_arc(ty, env, &mut scope)?;

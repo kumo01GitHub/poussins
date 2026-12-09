@@ -9,16 +9,14 @@
 //! - Batch beta/iota reduction without intermediate App node allocation.
 //! - Copy-on-Write sharing and O(1) early returns via `loose_bvar_range`.
 //!
-//! Stage 2 TODOs:
-//! - [Nat literals in iota] Treat `Literal::Nat(0)` as `Nat.zero` and `Literal::Nat(n + 1)`
-//!   as `Nat.succ n` when matching `Nat.rec` major premises (paired with `equality` & `inference`).
 
 use std::sync::Arc;
 
-use crate::ast::expr::{EConst, ELam, ELet, Expr};
+use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal};
 use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
+use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
 // 1-step reduction rules
@@ -82,6 +80,18 @@ pub(crate) fn iota(env: &Environment, rec_const: &EConst, spine: &mut Vec<Arc<Ex
     // Access major premise at logical index `major_idx` without draining `spine` yet.
     let major_pos = spine.len() - 1 - major_idx;
     let major_whnf = whnf_arc(Arc::clone(&spine[major_pos]), env);
+    let major_whnf = if let Expr::Lit(lit) = &*major_whnf {
+        match &lit.lit {
+            Literal::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),
+            Literal::Nat(n) => Arc::new(Expr::app(
+                Arc::new(Expr::const_("Nat.succ", vec![])),
+                Arc::new(Expr::lit(Literal::Nat(n - 1))),
+            )),
+            Literal::String(_) => major_whnf,
+        }
+    } else {
+        major_whnf
+    };
 
     // Unwind constructor head and its arguments iteratively.
     let mut ctor_args: Vec<Arc<Expr>> = Vec::new();
@@ -165,7 +175,7 @@ pub(crate) fn whnf(expr: &Expr, env: &Environment) -> Expr {
         _ => {}
     }
 
-    let arc_res = whnf_core(Arc::new(expr.clone()), env);
+    let arc_res = whnf_core(Arc::new(expr.clone()), env, &[], &[]);
     Arc::try_unwrap(arc_res).unwrap_or_else(|a| (*a).clone())
 }
 
@@ -184,11 +194,26 @@ pub(crate) fn whnf_arc(expr: Arc<Expr>, env: &Environment) -> Arc<Expr> {
         _ => {}
     }
 
-    whnf_core(expr, env)
+    whnf_core(expr, env, &[], &[])
+}
+
+/// Reduce to WHNF while expanding let bindings from a local context.
+pub(crate) fn whnf_arc_with_context(
+    expr: Arc<Expr>,
+    env: &Environment,
+    outer: &[LocalBinding],
+    inner: &[LocalBinding],
+) -> Arc<Expr> {
+    whnf_core(expr, env, outer, inner)
 }
 
 /// Core iterative WHNF evaluation loop.
-fn whnf_core(mut curr: Arc<Expr>, env: &Environment) -> Arc<Expr> {
+fn whnf_core(
+    mut curr: Arc<Expr>,
+    env: &Environment,
+    outer: &[LocalBinding],
+    inner: &[LocalBinding],
+) -> Arc<Expr> {
     // The spine stores argument Arcs in reverse order:
     // For `(((f a1) a2) a3)`, unwinding pushes `a3`, then `a2`, then `a1`.
     // Thus `spine.pop()` yields `a1` first.
@@ -205,6 +230,27 @@ fn whnf_core(mut curr: Arc<Expr>, env: &Environment) -> Arc<Expr> {
 
         // 2. Dispatch on the head expression.
         match *curr {
+            // --- Local let-binding expansion ---
+            Expr::FVar(ref v) => {
+                let binding = inner
+                    .iter()
+                    .rev()
+                    .find(|binding| binding.name == v.name)
+                    .or_else(|| {
+                        outer
+                            .iter()
+                            .rev()
+                            .find(|binding| binding.name == v.name)
+                    });
+                if let Some(value) = binding
+                    .and_then(|binding| binding.value.as_ref())
+                {
+                    curr = Arc::new(value.clone());
+                    reduced_any = true;
+                } else {
+                    break;
+                }
+            }
             // --- Beta reduction: (λx. body) applied to an argument ---
             Expr::Lam(ref lam) if !spine.is_empty() => {
                 let arg = spine.pop().unwrap();

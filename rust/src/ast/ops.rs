@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::ast::expr::{EApp, EBVar, EFVar, ELet, ELit, ELam, EPi, Expr, Literal};
+use crate::ast::expr::{EApp, EBVar, EFVar, ELet, ELam, EPi, Expr};
 use crate::ast::univ_level::UnivLevel;
 
 // ---------------------------------------------------------------------------
@@ -32,7 +32,7 @@ type LeafFn<'a> = &'a dyn Fn(&Expr, usize) -> Option<Expr>;
 /// Generic iterative expression traversal with Copy-on-Write sharing.
 ///
 /// Walks the AST with an explicit task/result stack (stack-safe for deeply
-/// nested terms). Composite nodes (App, Lam, Pi, Let, Lit-Array) check whether
+/// nested terms). Composite nodes (App, Lam, Pi, Let) check whether
 /// their children were modified; if children are unchanged (by pointer equality
 /// or value equality), the original `Arc` is reused without heap allocation.
 fn traverse(expr: &Expr, initial_depth: usize, leaf_fn: LeafFn<'_>) -> Expr {
@@ -42,7 +42,6 @@ fn traverse(expr: &Expr, initial_depth: usize, leaf_fn: LeafFn<'_>) -> Expr {
         ReconstructLam(&'a Arc<ELam>),
         ReconstructPi(&'a Arc<EPi>),
         ReconstructLet(&'a Arc<ELet>),
-        ReconstructLitArray(&'a [Expr]),
     }
 
     let mut tasks = vec![Task::Visit(expr, initial_depth)];
@@ -73,14 +72,7 @@ fn traverse(expr: &Expr, initial_depth: usize, leaf_fn: LeafFn<'_>) -> Expr {
                     tasks.push(Task::Visit(&let_expr.value, depth));
                     tasks.push(Task::Visit(&let_expr.t, depth));
                 }
-                Expr::Lit(ELit {
-                    lit: Literal::Array(items),
-                }) => {
-                    tasks.push(Task::ReconstructLitArray(items.as_slice()));
-                    for item in items.iter().rev() {
-                        tasks.push(Task::Visit(item, depth));
-                    }
-                }
+                Expr::Lit(_) => {}
                 // --- Leaf / non-recursive nodes: delegate to leaf_fn ---
                 other => {
                     let result = leaf_fn(other, depth).unwrap_or_else(|| other.clone());
@@ -138,24 +130,6 @@ fn traverse(expr: &Expr, initial_depth: usize, leaf_fn: LeafFn<'_>) -> Expr {
                         value,
                         body,
                     )));
-                }
-            }
-            Task::ReconstructLitArray(orig_items) => {
-                let len = orig_items.len();
-                let start = results.len() - len;
-                let any_changed = results[start..]
-                    .iter()
-                    .zip(orig_items.iter())
-                    .any(|(res, orig)| **res != *orig);
-                if any_changed {
-                    let items: Vec<Expr> = results
-                        .drain(start..)
-                        .map(arc_unwrap_or_clone)
-                        .collect();
-                    results.push(Arc::new(Expr::lit(Literal::Array(items))));
-                } else {
-                    results.truncate(start);
-                    results.push(Arc::new(Expr::lit(Literal::Array(orig_items.to_vec()))));
                 }
             }
         }
@@ -436,13 +410,7 @@ pub fn collect_univ_level_params_into(expr: &Expr, initial: &[String]) -> Vec<St
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::Lit(ELit {
-                lit: Literal::Array(items),
-            }) => {
-                for item in items.iter().rev() {
-                    stack.push(item);
-                }
-            }
+            Expr::Lit(_) => {}
             Expr::BVar(_) | Expr::FVar(_) | Expr::MVar(_) | Expr::Lit(_) => {}
         }
     }
@@ -482,13 +450,7 @@ pub(crate) fn collect_fvar_names(expr: &Expr) -> HashSet<String> {
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::Lit(ELit {
-                lit: Literal::Array(items),
-            }) => {
-                for item in items.iter().rev() {
-                    stack.push(item);
-                }
-            }
+            Expr::Lit(_) => {}
             Expr::BVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_) | Expr::Lit(_) => {}
         }
     }
@@ -526,13 +488,7 @@ pub(crate) fn collect_mvar_ids(expr: &Expr) -> Vec<String> {
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::Lit(ELit {
-                lit: Literal::Array(items),
-            }) => {
-                for item in items.iter().rev() {
-                    stack.push(item);
-                }
-            }
+            Expr::Lit(_) => {}
             Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::Lit(_) => {}
         }
     }
@@ -614,13 +570,7 @@ pub(crate) fn occurs_in_const(const_name: &str, expr: &Expr) -> bool {
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::Lit(ELit {
-                lit: Literal::Array(items),
-            }) => {
-                for item in items.iter().rev() {
-                    stack.push(item);
-                }
-            }
+            Expr::Lit(_) => {}
             _ => {}
         }
     }

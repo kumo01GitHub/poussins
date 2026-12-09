@@ -138,19 +138,7 @@ fn unify_literal(
 ) -> Result<bool, KernelError> {
     match (l1, l2) {
         (Literal::Nat(a), Literal::Nat(b)) => Ok(a == b),
-        (Literal::Float(a), Literal::Float(b)) => Ok(a.to_bits() == b.to_bits()),
         (Literal::String(a), Literal::String(b)) => Ok(a == b),
-        (Literal::Array(a), Literal::Array(b)) => {
-            if a.len() != b.len() {
-                return Ok(false);
-            }
-            for (ea, eb) in a.iter().zip(b.iter()) {
-                if !unify_arc(&Arc::new(ea.clone()), &Arc::new(eb.clone()), env, snapshot)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
         _ => Ok(false),
     }
 }
@@ -243,15 +231,7 @@ fn occurs_inner(
             || occurs_inner(target_goal_id, &let_expr.value, snapshot, visited)?
             || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?),
         Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::Float(_) | Literal::String(_) => Ok(false),
-            Literal::Array(items) => {
-                for item in items {
-                    if occurs_inner(target_goal_id, item, snapshot, visited)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            }
+            Literal::Nat(_) | Literal::String(_) => Ok(false),
         },
     }
 }

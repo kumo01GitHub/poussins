@@ -2,25 +2,21 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBool, PyFloat, PyInt, PyList, PyString};
+use pyo3::types::{PyAny, PyBool, PyInt, PyString};
 
 use super::univ_level;
 
 #[derive(Clone, Debug)]
 pub enum Literal {
     Nat(u64),
-    Float(f64),
     String(String),
-    Array(Vec<Expr>),
 }
 
 impl PartialEq for Literal {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Nat(a), Self::Nat(b)) => a == b,
-            (Self::Float(a), Self::Float(b)) => a.to_bits() == b.to_bits(),
             (Self::String(a), Self::String(b)) => a == b,
-            (Self::Array(a), Self::Array(b)) => a == b,
             _ => false,
         }
     }
@@ -33,9 +29,7 @@ impl std::hash::Hash for Literal {
         std::mem::discriminant(self).hash(state);
         match self {
             Self::Nat(n) => n.hash(state),
-            Self::Float(f) => f.to_bits().hash(state),
             Self::String(s) => s.hash(state),
-            Self::Array(a) => a.hash(state),
         }
     }
 }
@@ -48,15 +42,7 @@ impl<'py> IntoPyObject<'py> for Literal {
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         match self {
             Literal::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
-            Literal::Float(val) => Ok(val.into_pyobject(py)?.into_any()),
             Literal::String(val) => Ok(val.into_pyobject(py)?.into_any()),
-            Literal::Array(vals) => {
-                let mut py_vals = Vec::with_capacity(vals.len());
-                for v in vals {
-                    py_vals.push(v.into_pyobject(py)?);
-                }
-                Ok(PyList::new(py, py_vals)?.into_any())
-            }
         }
     }
 }
@@ -67,7 +53,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
     fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         if ob.is_instance_of::<PyBool>() {
             Err(PyTypeError::new_err(
-                "Expected int (non-negative), float, str, or list for Literal, got bool",
+                "Expected int (non-negative) or str for Literal, got bool",
             ))
         } else if ob.is_instance_of::<PyInt>() {
             let val = ob.extract::<u64>().map_err(|_| {
@@ -76,20 +62,12 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
                 )
             })?;
             Ok(Literal::Nat(val))
-        } else if ob.is_instance_of::<PyFloat>() {
-            Ok(Literal::Float(ob.extract::<f64>()?))
         } else if ob.is_instance_of::<PyString>() {
             Ok(Literal::String(ob.extract::<String>()?))
-        } else if let Ok(list) = ob.cast::<PyList>() {
-            let mut items = Vec::with_capacity(list.len());
-            for item in list.iter() {
-                items.push(item.extract::<Expr>()?);
-            }
-            Ok(Literal::Array(items))
         } else {
             let type_name = ob.get_type().name()?;
             Err(PyTypeError::new_err(format!(
-                "Expected int (non-negative), float, str, or list for Literal, got {type_name}"
+                "Expected int (non-negative) or str for Literal, got {type_name}"
             )))
         }
     }
@@ -354,8 +332,7 @@ impl Expr {
             Self::Pi(p) => p.loose_bvars,
             Self::Let(l) => l.loose_bvars,
             Self::Lit(el) => match &el.lit {
-                Literal::Array(items) => items.iter().map(|e| e.loose_bvar_range()).max().unwrap_or(0),
-                _ => 0,
+                Literal::Nat(_) | Literal::String(_) => 0,
             },
             Self::Sort(_) | Self::FVar(_) | Self::Const(_) | Self::MVar(_) => 0,
         }
@@ -541,9 +518,7 @@ impl Drop for Expr {
                     }
                 }
                 Expr::Lit(el) => {
-                    if let Literal::Array(items) = &mut el.lit {
-                        stack.extend(std::mem::take(items));
-                    }
+                    let _ = el;
                 }
                 Expr::Sort(_) | Expr::FVar(_) | Expr::BVar(_) | Expr::Const(_) | Expr::MVar(_) => {}
             }

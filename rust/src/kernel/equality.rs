@@ -7,10 +7,10 @@
 //!   2. Weak Head Normal Form (WHNF) reduction via `whnf_arc` (beta, zeta, delta, iota).
 //!   3. Structural head & binder comparison (`Sort`, `Const`, `FVar`, `BVar`, `Lit`, `MVar`, `App`, `Lam`, `Pi`, `Let`).
 //!
-//! Stage 2 TODOs (to be added once `inference` / type checking is in place):
-//! - Proof irrelevance (`is_prop` check on inferred types).
-//! - Eta-equivalence (`Lam` vs non-`Lam` when type reduces to `Pi`).
-//! - Nat literal vs `Nat.zero` / `Nat.succ` unfolding (paired with `reduction::iota` and `inference`).
+//! Stage 2 (proof irrelevance, eta-equivalence, Nat literals):
+//! - Proof irrelevance and context-aware expression equality are implemented.
+//! - Eta-equivalence is implemented for `Lam` vs non-`Lam`.
+//! - Nat literals compare with `Nat.zero` / `Nat.succ` representations.
 //!
 //! Stage 3 TODOs (review items — optimization, stack safety, and design evaluation):
 //! - [Binder opening] Evaluate replacing `Uuid::new_v4()` in `fresh_eq_fvar` with a monotonic counter
@@ -40,7 +40,9 @@ use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::instantiate_bvar;
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
-use crate::kernel::reduction::whnf_arc;
+use crate::kernel::inference::{infer, is_prop, InferScope};
+use crate::kernel::reduction::whnf_arc_with_context;
+use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
 // Universe Level Definitional Equality
@@ -268,24 +270,39 @@ fn fresh_eq_fvar() -> Expr {
 }
 
 /// Check whether two expressions `t` and `s` are definitionally equal under `env`.
-pub fn is_def_eq(t: &Expr, s: &Expr, env: &Environment) -> bool {
-    is_def_eq_arc(Arc::new(t.clone()), Arc::new(s.clone()), env)
+pub fn is_def_eq(
+    t: &Expr,
+    s: &Expr,
+    env: &Environment,
+    local_context: &[LocalBinding],
+) -> bool {
+    is_def_eq_arc(
+        Arc::new(t.clone()),
+        Arc::new(s.clone()),
+        env,
+        local_context,
+    )
 }
 
 /// Core definitional equality check operating on shared `Arc<Expr>` nodes.
-pub(crate) fn is_def_eq_arc(t: Arc<Expr>, s: Arc<Expr>, env: &Environment) -> bool {
+pub(crate) fn is_def_eq_arc(
+    t: Arc<Expr>,
+    s: Arc<Expr>,
+    env: &Environment,
+    local_context: &[LocalBinding],
+) -> bool {
     // 1. Fast pointer / structural equality check before any reduction.
     if Arc::ptr_eq(&t, &s) || *t == *s {
         return true;
     }
 
-    // [Stage 2 Hook]: Proof Irrelevance
-    // If `t` and `s` have types in `Prop` (`Sort(0)`) whose types are definitionally equal,
-    // return `true`.
+    if is_prop_irrelevant(&t, &s, env, local_context) {
+        return true;
+    }
 
     // 2. Reduce both sides to Weak Head Normal Form (WHNF).
-    let t_whnf = whnf_arc(t, env);
-    let s_whnf = whnf_arc(s, env);
+    let t_whnf = whnf_arc_with_context(t, env, local_context, &[]);
+    let s_whnf = whnf_arc_with_context(s, env, local_context, &[]);
 
     // Re-check pointer / structural equality after WHNF reduction.
     if Arc::ptr_eq(&t_whnf, &s_whnf) || *t_whnf == *s_whnf {
@@ -293,18 +310,95 @@ pub(crate) fn is_def_eq_arc(t: Arc<Expr>, s: Arc<Expr>, env: &Environment) -> bo
     }
 
     // 3. Structural comparison on WHNF heads.
-    if is_def_eq_whnf(&t_whnf, &s_whnf, env) {
+    if is_def_eq_whnf(&t_whnf, &s_whnf, env, local_context) {
         return true;
     }
 
-    // [Stage 2 Hook]: Eta-equivalence (`Lam` vs non-`Lam` when type reduces to `Pi`)
-    // [Stage 2 Hook]: Nat literal vs `Nat.zero` / `Nat.succ`
+    if is_eta_equivalent(&t_whnf, &s_whnf, env, local_context)
+        || is_nat_literal_equivalent(&t_whnf, &s_whnf)
+    {
+        return true;
+    }
 
     false
 }
 
+fn is_prop_irrelevant(
+    t: &Arc<Expr>,
+    s: &Arc<Expr>,
+    env: &Environment,
+    local_context: &[LocalBinding],
+) -> bool {
+    if !is_prop(&**t, env, local_context) || !is_prop(&**s, env, local_context) {
+        return false;
+    }
+    let Ok(t_ty) = infer(&**t, env, local_context) else {
+        return false;
+    };
+    let Ok(s_ty) = infer(&**s, env, local_context) else {
+        return false;
+    };
+    is_def_eq_arc(Arc::new(t_ty), Arc::new(s_ty), env, local_context)
+}
+
+fn is_eta_equivalent(
+    t: &Arc<Expr>,
+    s: &Arc<Expr>,
+    env: &Environment,
+    local_context: &[LocalBinding],
+) -> bool {
+    let (lam, other) = match (&**t, &**s) {
+        (Expr::Lam(lam), _) if !matches!(&**s, Expr::Lam(_)) => (lam, s),
+        (_, Expr::Lam(lam)) if !matches!(&**t, Expr::Lam(_)) => (lam, t),
+        _ => return false,
+    };
+
+    let mut scope = InferScope::new(local_context);
+    let Ok(other_ty) = crate::kernel::inference::infer_arc(other, env, &mut scope) else {
+        return false;
+    };
+    let other_ty = whnf_arc_with_context(other_ty, env, local_context, &[]);
+    let Expr::Pi(pi) = &*other_ty else {
+        return false;
+    };
+
+    let fvar_name = format!("#eta.{}", Uuid::new_v4());
+    let fvar = Expr::fvar(fvar_name.clone());
+    let lam_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
+    let app_body = Arc::new(Expr::app(other.clone(), Arc::new(fvar)));
+    let mut eta_context = local_context.to_vec();
+    eta_context.push(LocalBinding::hypothesis(fvar_name, (*pi.t).clone()));
+    is_def_eq_arc(lam_body, app_body, env, &eta_context)
+}
+
+fn is_nat_literal_equivalent(t: &Arc<Expr>, s: &Arc<Expr>) -> bool {
+    fn nat_ctor(n: u64) -> Expr {
+        if n == 0 {
+            Expr::const_("Nat.zero", vec![])
+        } else {
+            Expr::app(
+                Arc::new(Expr::const_("Nat.succ", vec![])),
+                Arc::new(nat_ctor(n - 1)),
+            )
+        }
+    }
+
+    match (&**t, &**s) {
+        (Expr::Lit(lit), expr) | (expr, Expr::Lit(lit)) => match &lit.lit {
+            Literal::Nat(n) => *expr == nat_ctor(*n),
+            Literal::String(_) => false,
+        },
+        _ => false,
+    }
+}
+
 /// Compare two expressions that are already in Weak Head Normal Form.
-fn is_def_eq_whnf(t: &Expr, s: &Expr, env: &Environment) -> bool {
+fn is_def_eq_whnf(
+    t: &Expr,
+    s: &Expr,
+    env: &Environment,
+    local_context: &[LocalBinding],
+) -> bool {
     match (t, s) {
         (Expr::Sort(s1), Expr::Sort(s2)) => is_def_eq_univ_level(&s1.level, &s2.level),
         (Expr::FVar(v1), Expr::FVar(v2)) => v1.name == v2.name,
@@ -321,38 +415,60 @@ fn is_def_eq_whnf(t: &Expr, s: &Expr, env: &Environment) -> bool {
         }
         (Expr::Lit(l1), Expr::Lit(l2)) => is_def_eq_literal(&l1.lit, &l2.lit, env),
         (Expr::App(a1), Expr::App(a2)) => {
-            is_def_eq_arc(Arc::clone(&a1.f), Arc::clone(&a2.f), env)
-                && is_def_eq_arc(Arc::clone(&a1.arg), Arc::clone(&a2.arg), env)
+            is_def_eq_arc(Arc::clone(&a1.f), Arc::clone(&a2.f), env, local_context)
+                && is_def_eq_arc(Arc::clone(&a1.arg), Arc::clone(&a2.arg), env, local_context)
         }
         (Expr::Lam(l1), Expr::Lam(l2)) => {
-            if !is_def_eq_arc(Arc::clone(&l1.t), Arc::clone(&l2.t), env) {
+            if !is_def_eq_arc(Arc::clone(&l1.t), Arc::clone(&l2.t), env, local_context) {
                 return false;
             }
             let fvar = fresh_eq_fvar();
+            let fvar_name = match &fvar {
+                Expr::FVar(v) => v.name.clone(),
+                _ => unreachable!(),
+            };
             let body1 = Arc::new(instantiate_bvar(&l1.body, &fvar));
             let body2 = Arc::new(instantiate_bvar(&l2.body, &fvar));
-            is_def_eq_arc(body1, body2, env)
+            let mut binder_context = local_context.to_vec();
+            binder_context.push(LocalBinding::hypothesis(fvar_name, (*l1.t).clone()));
+            is_def_eq_arc(body1, body2, env, &binder_context)
         }
         (Expr::Pi(p1), Expr::Pi(p2)) => {
-            if !is_def_eq_arc(Arc::clone(&p1.t), Arc::clone(&p2.t), env) {
+            if !is_def_eq_arc(Arc::clone(&p1.t), Arc::clone(&p2.t), env, local_context) {
                 return false;
             }
             let fvar = fresh_eq_fvar();
+            let fvar_name = match &fvar {
+                Expr::FVar(v) => v.name.clone(),
+                _ => unreachable!(),
+            };
             let body1 = Arc::new(instantiate_bvar(&p1.body, &fvar));
             let body2 = Arc::new(instantiate_bvar(&p2.body, &fvar));
-            is_def_eq_arc(body1, body2, env)
+            let mut binder_context = local_context.to_vec();
+            binder_context.push(LocalBinding::hypothesis(fvar_name, (*p1.t).clone()));
+            is_def_eq_arc(body1, body2, env, &binder_context)
         }
         // `whnf_arc` always zeta-reduces `Expr::Let`, so this arm is defensive only.
         (Expr::Let(l1), Expr::Let(l2)) => {
-            if !is_def_eq_arc(Arc::clone(&l1.t), Arc::clone(&l2.t), env)
-                || !is_def_eq_arc(Arc::clone(&l1.value), Arc::clone(&l2.value), env)
+            if !is_def_eq_arc(Arc::clone(&l1.t), Arc::clone(&l2.t), env, local_context)
+                || !is_def_eq_arc(Arc::clone(&l1.value), Arc::clone(&l2.value), env, local_context)
             {
                 return false;
             }
             let fvar = fresh_eq_fvar();
+            let fvar_name = match &fvar {
+                Expr::FVar(v) => v.name.clone(),
+                _ => unreachable!(),
+            };
             let body1 = Arc::new(instantiate_bvar(&l1.body, &fvar));
             let body2 = Arc::new(instantiate_bvar(&l2.body, &fvar));
-            is_def_eq_arc(body1, body2, env)
+            let mut let_context = local_context.to_vec();
+            let_context.push(LocalBinding::let_binding(
+                fvar_name,
+                (*l1.t).clone(),
+                (*l1.value).clone(),
+            ));
+            is_def_eq_arc(body1, body2, env, &let_context)
         }
         _ => false,
     }
@@ -361,14 +477,7 @@ fn is_def_eq_whnf(t: &Expr, s: &Expr, env: &Environment) -> bool {
 fn is_def_eq_literal(l1: &Literal, l2: &Literal, env: &Environment) -> bool {
     match (l1, l2) {
         (Literal::Nat(a), Literal::Nat(b)) => a == b,
-        (Literal::Float(a), Literal::Float(b)) => a.to_bits() == b.to_bits(),
         (Literal::String(a), Literal::String(b)) => a == b,
-        (Literal::Array(a), Literal::Array(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .zip(b.iter())
-                    .all(|(ea, eb)| is_def_eq_arc(Arc::new(ea.clone()), Arc::new(eb.clone()), env))
-        }
         _ => false,
     }
 }

@@ -12,10 +12,9 @@
 //!                          reduce `infer(b)` to `Sort(v)`, return `Sort(imax(u, v))`
 //! - `Let(x, t, v, b)`  ==> verify `infer(t)` reduces to `Sort` and `infer(v) ≡ t`,
 //!                          substitute `v` and infer `b`
-//! - `Lit(...)`         ==> `Nat`, `Float`, `String`, or homogeneous `Array T`
+//! - `Lit(...)`         ==> `Nat` or `String`
 //!
-//! Stage 2 / Stage 3 TODOs:
-//! - [Let-bound FVars] Support `let`-bound definitions in local context with context-aware WHNF unfolding.
+//! Stage 3 TODOs:
 //! - [Binder opening] Evaluate replacing `Uuid::new_v4()` in `fresh_infer_fvar_name` with a monotonic
 //!   counter (`AtomicU64`) on hot paths.
 //! - [Stack safety] Guard deep recursion with `stacker` or an explicit depth limit for PyO3 calls.
@@ -31,6 +30,8 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::reduction::whnf_arc;
+use crate::kernel::reduction::whnf_arc_with_context;
+use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
 // Internal Local Scope (decoupled from `state::Goal`)
@@ -39,12 +40,12 @@ use crate::kernel::reduction::whnf_arc;
 /// Lightweight scope combining caller-supplied hypotheses (e.g. `&goal.local_context`
 /// or `&[]` at top-level) with inner binder variables opened during inference.
 pub(crate) struct InferScope<'a> {
-    outer: &'a [(String, Expr)],
-    inner: Vec<(String, Arc<Expr>)>,
+    outer: &'a [LocalBinding],
+    inner: Vec<LocalBinding>,
 }
 
 impl<'a> InferScope<'a> {
-    pub(crate) fn new(outer: &'a [(String, Expr)]) -> Self {
+    pub(crate) fn new(outer: &'a [LocalBinding]) -> Self {
         Self {
             outer,
             inner: Vec::new(),
@@ -52,24 +53,50 @@ impl<'a> InferScope<'a> {
     }
 
     fn push(&mut self, name: String, ty: Arc<Expr>) {
-        self.inner.push((name, ty));
+        self.inner.push(LocalBinding::hypothesis(
+            name,
+            Arc::unwrap_or_clone(ty),
+        ));
     }
 
     fn pop(&mut self) {
         self.inner.pop();
     }
 
+    pub(crate) fn local_context(&self) -> Vec<LocalBinding> {
+        let mut context = self.outer.to_vec();
+        context.extend(self.inner.iter().cloned());
+        context
+    }
+
+
     /// Look up the most recent binding for `name` (inner binders shadow outer hypotheses,
     /// and later entries shadow earlier entries, matching `Goal::lookup_local`).
     fn lookup(&self, name: &str) -> Option<Arc<Expr>> {
-        if let Some((_, ty)) = self.inner.iter().rev().find(|(n, _)| n == name) {
-            return Some(Arc::clone(ty));
+        if let Some(binding) = self.inner.iter().rev().find(|binding| binding.name == name) {
+            return Some(Arc::new(binding.ty.clone()));
         }
         self.outer
             .iter()
             .rev()
-            .find(|(n, _)| n == name)
-            .map(|(_, ty)| Arc::new(ty.clone()))
+            .find(|binding| binding.name == name)
+            .map(|binding| Arc::new(binding.ty.clone()))
+    }
+
+    pub(crate) fn push_let(&mut self, name: String, ty: Arc<Expr>, value: Arc<Expr>) {
+        self.inner.push(LocalBinding::let_binding(
+            name,
+            Arc::unwrap_or_clone(ty),
+            Arc::unwrap_or_clone(value),
+        ));
+    }
+
+    pub(crate) fn outer(&self) -> &[LocalBinding] {
+        self.outer
+    }
+
+    pub(crate) fn inner(&self) -> &[LocalBinding] {
+        &self.inner
     }
 }
 
@@ -81,11 +108,32 @@ impl<'a> InferScope<'a> {
 pub(crate) fn infer(
     expr: &Expr,
     env: &Environment,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
 ) -> Result<Expr, KernelError> {
     let mut scope = InferScope::new(local_context);
     let arc_ty = infer_arc(&Arc::new(expr.clone()), env, &mut scope)?;
     Ok(Arc::try_unwrap(arc_ty).unwrap_or_else(|a| (*a).clone()))
+}
+
+/// Check whether `expr` has a type that reduces to `Prop` (`Sort(0)`).
+pub(crate) fn is_prop(
+    expr: &Expr,
+    env: &Environment,
+    local_context: &[LocalBinding],
+) -> bool {
+    let mut scope = InferScope::new(local_context);
+    let Ok(expr_ty) = infer_arc(&Arc::new(expr.clone()), env, &mut scope) else {
+        return false;
+    };
+    let Ok(expr_ty_sort) = infer_arc(&expr_ty, env, &mut scope) else {
+        return false;
+    };
+    let expr_ty_sort =
+        whnf_arc_with_context(expr_ty_sort, env, scope.outer(), scope.inner());
+    matches!(
+        &*expr_ty_sort,
+        Expr::Sort(sort) if UnivLevel::zero() == sort.level
+    )
 }
 
 /// Infer the type of an `Arc<Expr>` node in the pure kernel (rejecting any `Expr::MVar`).
@@ -132,7 +180,8 @@ where
         Expr::Const(c) => infer_const(&c.name, &c.levels, env),
         Expr::App(app) => {
             let fn_ty = infer_arc_with_mvar(&app.f, env, scope, resolve_mvar)?;
-            let fn_ty_whnf = whnf_arc(fn_ty, env);
+            let fn_ty_whnf =
+                whnf_arc_with_context(fn_ty, env, scope.outer(), scope.inner());
             let Expr::Pi(pi) = &*fn_ty_whnf else {
                 return Err(KernelError::NotAPi {
                     expr: (*app.f).clone(),
@@ -140,7 +189,13 @@ where
                 });
             };
             let arg_ty = infer_arc_with_mvar(&app.arg, env, scope, resolve_mvar)?;
-            if !is_def_eq_arc(Arc::clone(&arg_ty), Arc::clone(&pi.t), env) {
+            let local_context = scope.local_context();
+            if !is_def_eq_arc(
+                Arc::clone(&arg_ty),
+                Arc::clone(&pi.t),
+                env,
+                &local_context,
+            ) {
                 return Err(KernelError::TypeMismatch {
                     expected: (*pi.t).clone(),
                     actual: (*arg_ty).clone(),
@@ -152,7 +207,8 @@ where
         Expr::Lam(lam) => {
             // 1. Domain `lam.t` must be a well-formed type (reduces in WHNF to a `Sort`).
             let dom_ty = infer_arc_with_mvar(&lam.t, env, scope, resolve_mvar)?;
-            let dom_ty_whnf = whnf_arc(dom_ty, env);
+            let dom_ty_whnf =
+                whnf_arc_with_context(dom_ty, env, scope.outer(), scope.inner());
             let Expr::Sort(_) = &*dom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*lam.t).clone(),
@@ -180,7 +236,8 @@ where
         Expr::Pi(pi) => {
             // 1. Domain `pi.t : Sort(u)`
             let dom_ty = infer_arc_with_mvar(&pi.t, env, scope, resolve_mvar)?;
-            let dom_ty_whnf = whnf_arc(dom_ty, env);
+            let dom_ty_whnf =
+                whnf_arc_with_context(dom_ty, env, scope.outer(), scope.inner());
             let Expr::Sort(u_sort) = &*dom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*pi.t).clone(),
@@ -196,7 +253,8 @@ where
             let codom_ty = infer_arc_with_mvar(&opened_body, env, scope, resolve_mvar);
             scope.pop();
             let codom_ty = codom_ty?;
-            let codom_ty_whnf = whnf_arc(codom_ty, env);
+            let codom_ty_whnf =
+                whnf_arc_with_context(codom_ty, env, scope.outer(), scope.inner());
             let Expr::Sort(v_sort) = &*codom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*opened_body).clone(),
@@ -214,7 +272,8 @@ where
         Expr::Let(let_expr) => {
             // 1. Declared type `let_expr.t` must be a valid `Sort`.
             let decl_ty = infer_arc_with_mvar(&let_expr.t, env, scope, resolve_mvar)?;
-            let decl_ty_whnf = whnf_arc(decl_ty, env);
+            let decl_ty_whnf =
+                whnf_arc_with_context(decl_ty, env, scope.outer(), scope.inner());
             let Expr::Sort(_) = &*decl_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*let_expr.t).clone(),
@@ -224,7 +283,13 @@ where
 
             // 2. Value must match the declared type `let_expr.t`.
             let val_ty = infer_arc_with_mvar(&let_expr.value, env, scope, resolve_mvar)?;
-            if !is_def_eq_arc(Arc::clone(&val_ty), Arc::clone(&let_expr.t), env) {
+            let local_context = scope.local_context();
+            if !is_def_eq_arc(
+                Arc::clone(&val_ty),
+                Arc::clone(&let_expr.t),
+                env,
+                &local_context,
+            ) {
                 return Err(KernelError::TypeMismatch {
                     expected: (*let_expr.t).clone(),
                     actual: (*val_ty).clone(),
@@ -234,7 +299,14 @@ where
 
             // 3. Substitute `value` into `body` (zeta-style) and infer its type.
             let body_inst = Arc::new(instantiate_bvar(&let_expr.body, &let_expr.value));
-            infer_arc_with_mvar(&body_inst, env, scope, resolve_mvar)
+            scope.push_let(
+                let_expr.var.clone(),
+                Arc::clone(&let_expr.t),
+                Arc::clone(&let_expr.value),
+            );
+            let result = infer_arc_with_mvar(&body_inst, env, scope, resolve_mvar);
+            scope.pop();
+            result
         }
         Expr::Lit(lit) => infer_literal(&lit.lit, expr, env, scope, resolve_mvar),
     }
@@ -292,29 +364,7 @@ where
 {
     match lit {
         Literal::Nat(_) => Ok(Arc::new(Expr::const_("Nat", vec![]))),
-        Literal::Float(_) => Ok(Arc::new(Expr::const_("Float", vec![]))),
         Literal::String(_) => Ok(Arc::new(Expr::const_("String", vec![]))),
-        Literal::Array(items) => {
-            let (first, rest) = items.split_first().ok_or_else(|| {
-                KernelError::InvalidValue {
-                    message: "Cannot infer element type of empty array literal".to_string(),
-                    expr: Some((**expr).clone()),
-                }
-            })?;
-            let elem_ty = infer_arc_with_mvar(&Arc::new(first.clone()), env, scope, resolve_mvar)?;
-            for item in rest {
-                let item_ty = infer_arc_with_mvar(&Arc::new(item.clone()), env, scope, resolve_mvar)?;
-                if !is_def_eq_arc(Arc::clone(&item_ty), Arc::clone(&elem_ty), env) {
-                    return Err(KernelError::TypeMismatch {
-                        expected: (*elem_ty).clone(),
-                        actual: (*item_ty).clone(),
-                        context_expr: Some(item.clone()),
-                    });
-                }
-            }
-            let array_const = Arc::new(Expr::const_("Array", vec![]));
-            Ok(Arc::new(Expr::app(array_const, elem_ty)))
-        }
     }
 }
 
@@ -326,7 +376,7 @@ where
 pub(crate) fn infer_sort_level(
     ty: &Expr,
     env: &Environment,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
 ) -> Result<UnivLevel, KernelError> {
     let mut scope = InferScope::new(local_context);
     let sort_ty = infer_arc(&Arc::new(ty.clone()), env, &mut scope)?;

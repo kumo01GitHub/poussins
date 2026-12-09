@@ -14,7 +14,7 @@ use crate::elaborator::unification::unify_arc;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::inference::{infer_arc_with_mvar, InferScope};
-use crate::state::goal::Goal;
+use crate::state::goal::{Goal, LocalBinding};
 use crate::state::snapshot::Snapshot;
 
 /// Create the initial [`Snapshot`] for proving `statement` under `env`.
@@ -198,7 +198,7 @@ pub fn change(
 
         let hyp_pos = updated_local_context
             .iter()
-            .rposition(|(name, _)| name == hyp_name)
+            .rposition(|binding| binding.value.is_none() && binding.name == *hyp_name)
             .ok_or_else(|| KernelError::InvalidValue {
                 message: format!("change failed: Unknown hypothesis '{hyp_name}'."),
                 expr: Some(new_ty.clone()),
@@ -207,7 +207,7 @@ pub fn change(
         let prefix_ctx = &updated_local_context[..hyp_pos];
         ensure_is_type(new_ty, prefix_ctx, env, &next)?;
 
-        let old_ty_arc = Arc::new(updated_local_context[hyp_pos].1.clone());
+        let old_ty_arc = Arc::new(updated_local_context[hyp_pos].ty.clone());
         let new_ty_arc = Arc::new(new_ty.clone());
         if !unify_arc(&new_ty_arc, &old_ty_arc, env, &mut next)? {
             return Err(KernelError::TypeMismatch {
@@ -217,7 +217,7 @@ pub fn change(
             });
         }
 
-        updated_local_context[hyp_pos].1 = new_ty.clone();
+        updated_local_context[hyp_pos].ty = new_ty.clone();
     }
 
     // 2. Validate and apply the target statement replacement, if provided.
@@ -287,7 +287,7 @@ fn ensure_in_goal_scope(expr: &Expr, goal: &Goal) -> Result<(), KernelError> {
 
 fn infer_in_goal(
     expr: &Expr,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
     env: &Environment,
     snapshot: &Snapshot,
 ) -> Result<Arc<Expr>, KernelError> {
@@ -303,7 +303,7 @@ fn infer_in_goal(
 
 fn ensure_is_type(
     ty: &Expr,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
     env: &Environment,
     snapshot: &Snapshot,
 ) -> Result<(), KernelError> {

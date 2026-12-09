@@ -19,6 +19,7 @@ use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{infer_arc_with_mvar, InferScope};
 use crate::kernel::reduction::whnf_arc as kernel_whnf_arc;
 use crate::state::snapshot::Snapshot;
+use crate::state::goal::LocalBinding;
 
 // ---------------------------------------------------------------------------
 // Transitive Metavariable Instantiation
@@ -116,24 +117,7 @@ fn instantiate_mvars_inner(
             }
         }
         Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::Float(_) | Literal::String(_) => Ok(Arc::clone(expr)),
-            Literal::Array(items) => {
-                let mut changed = false;
-                let mut new_items = Vec::with_capacity(items.len());
-                for item in items {
-                    let item_arc = Arc::new(item.clone());
-                    let inst = instantiate_mvars_inner(&item_arc, snapshot, visited)?;
-                    if !Arc::ptr_eq(&item_arc, &inst) {
-                        changed = true;
-                    }
-                    new_items.push(Arc::try_unwrap(inst).unwrap_or_else(|a| (*a).clone()));
-                }
-                if changed {
-                    Ok(Arc::new(Expr::lit(Literal::Array(new_items))))
-                } else {
-                    Ok(Arc::clone(expr))
-                }
-            }
+            Literal::Nat(_) | Literal::String(_) => Ok(Arc::clone(expr)),
         },
     }
 }
@@ -167,7 +151,7 @@ pub fn is_def_eq(
 ) -> Result<bool, KernelError> {
     let t_inst = instantiate_mvars_arc(&Arc::new(t.clone()), snapshot)?;
     let s_inst = instantiate_mvars_arc(&Arc::new(s.clone()), snapshot)?;
-    Ok(is_def_eq_arc(t_inst, s_inst, env))
+    Ok(is_def_eq_arc(t_inst, s_inst, env, &[] as &[LocalBinding]))
 }
 
 // ---------------------------------------------------------------------------
@@ -182,7 +166,7 @@ pub fn is_def_eq(
 pub fn infer(
     expr: &Expr,
     env: &Environment,
-    local_context: &[(String, Expr)],
+    local_context: &[LocalBinding],
     snapshot: &Snapshot,
 ) -> Result<Expr, KernelError> {
     let inst = instantiate_mvars_arc(&Arc::new(expr.clone()), snapshot)?;
