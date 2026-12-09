@@ -15,12 +15,10 @@
 //! - `Lit(...)`         ==> `Nat` or `String`
 //!
 //! Stage 3 TODOs:
-//! - [Binder opening] Evaluate replacing `Uuid::new_v4()` in `fresh_infer_fvar_name` with a monotonic
-//!   counter (`AtomicU64`) on hot paths.
-//! - [Stack safety] Guard deep recursion with `stacker` or an explicit depth limit for PyO3 calls.
 
 use std::sync::Arc;
-use uuid::Uuid;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::cell::Cell;
 
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{bind, instantiate_bvar, instantiate_univ_level};
@@ -32,6 +30,35 @@ use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::reduction::whnf_arc;
 use crate::kernel::reduction::whnf_arc_with_context;
 use crate::state::goal::LocalBinding;
+
+static INFER_FVAR_ID: AtomicU64 = AtomicU64::new(0);
+const MAX_INFER_DEPTH: usize = 512;
+
+thread_local! {
+    static INFER_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+struct InferDepthGuard;
+
+impl InferDepthGuard {
+    fn enter() -> Option<Self> {
+        INFER_DEPTH.with(|depth| {
+            let current = depth.get();
+            if current >= MAX_INFER_DEPTH {
+                None
+            } else {
+                depth.set(current + 1);
+                Some(Self)
+            }
+        })
+    }
+}
+
+impl Drop for InferDepthGuard {
+    fn drop(&mut self) {
+        INFER_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Internal Local Scope (decoupled from `state::Goal`)
@@ -162,6 +189,12 @@ pub(crate) fn infer_arc_with_mvar<F>(
 where
     F: FnMut(&str) -> Result<Arc<Expr>, KernelError>,
 {
+    let _guard = InferDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
+        message: format!(
+            "Type inference exceeded maximum depth of {MAX_INFER_DEPTH}"
+        ),
+        expr: Some((**expr).clone()),
+    })?;
     match &**expr {
         Expr::Sort(s) => {
             let next_level = UnivLevel::succ(Arc::new(s.level.clone()));
@@ -319,7 +352,8 @@ where
 /// Create a collision-free fresh free variable name for opening binders during inference.
 #[inline]
 fn fresh_infer_fvar_name() -> String {
-    format!("#infer.{}", Uuid::new_v4())
+    let id = INFER_FVAR_ID.fetch_add(1, Ordering::Relaxed);
+    format!("#infer.{id}")
 }
 
 // ---------------------------------------------------------------------------
@@ -399,7 +433,8 @@ pub(crate) fn open_pi_telescope(ty: &Expr, env: &Environment) -> (Vec<(String, E
         let reduced = whnf_arc(cur, env);
         match &*reduced {
             Expr::Pi(pi) => {
-                let fvar_name = format!("#pi.{}.{}", pi.var, Uuid::new_v4());
+                let id = INFER_FVAR_ID.fetch_add(1, Ordering::Relaxed);
+                let fvar_name = format!("#pi.{}.{}", pi.var, id);
                 let fvar = Expr::fvar(fvar_name.clone());
                 binders.push((fvar_name, (*pi.t).clone()));
                 cur = Arc::new(instantiate_bvar(&pi.body, &fvar));

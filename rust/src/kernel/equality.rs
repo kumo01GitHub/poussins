@@ -13,10 +13,6 @@
 //! - Nat literals compare with `Nat.zero` / `Nat.succ` representations.
 //!
 //! Stage 3 TODOs (review items — optimization, stack safety, and design evaluation):
-//! - [Binder opening] Evaluate replacing `Uuid::new_v4()` in `fresh_eq_fvar` with a monotonic counter
-//!   (`AtomicU64` / local ID `#eq.<id>`) to avoid RNG/allocation overhead on hot paths.
-//!   (Keep fresh `FVar` instantiation rather than direct `BVar` comparison to guarantee soundness
-//!   across nested/alternating binders.)
 //! - [Universe `IMax` & branching] At the leaves of `is_def_eq_univ_level_with_splits`, all parameters
 //!   are instantiated to `0` or `Succ(p)` (>= 1), so each `imax` right-hand side is determined;
 //!   consider simplifying `normalize_univ_level` to return a single `NUnivLevel` when called from splits
@@ -24,17 +20,12 @@
 //! - [Pre-WHNF structural check] Evaluate whether `*t == *s` before `whnf_arc` causes redundant tree
 //!   traversals on large terms that differ only at leaves; consider restricting the fast path to
 //!   `Arc::ptr_eq(&t, &s)` (or leaf nodes) unless structural hashing/size metadata is cached on `Expr`.
-//! - [Stack safety] Guard deep recursion in `is_def_eq_arc` / `is_def_eq_whnf` using `stacker`
-//!   (dynamic stack growth) or an explicit depth limit / iterative worklist to prevent stack overflow
-//!   when called from Python via PyO3 on deeply nested terms.
-//! - [Pre-delta heuristic] Before unfolding transparent `Const` definitions via `whnf_arc`,
-//!   try comparing arguments directly when both heads share the same `Const` name and universe levels
-//!   (falling back to WHNF/delta on mismatch so constant/projection definitions remain sound).
+//! - Deep recursion is guarded by an explicit per-thread depth limit.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-use uuid::Uuid;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::cell::Cell;
 
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::instantiate_bvar;
@@ -43,6 +34,35 @@ use crate::environment::environment::Environment;
 use crate::kernel::inference::{infer, is_prop, InferScope};
 use crate::kernel::reduction::whnf_arc_with_context;
 use crate::state::goal::LocalBinding;
+
+static EQ_FVAR_ID: AtomicU64 = AtomicU64::new(0);
+const MAX_EQ_DEPTH: usize = 512;
+
+thread_local! {
+    static EQ_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+struct EqDepthGuard;
+
+impl EqDepthGuard {
+    fn enter() -> Option<Self> {
+        EQ_DEPTH.with(|depth| {
+            let current = depth.get();
+            if current >= MAX_EQ_DEPTH {
+                None
+            } else {
+                depth.set(current + 1);
+                Some(Self)
+            }
+        })
+    }
+}
+
+impl Drop for EqDepthGuard {
+    fn drop(&mut self) {
+        EQ_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Universe Level Definitional Equality
@@ -217,6 +237,9 @@ fn is_def_eq_univ_level_with_splits(
     params: &[String],
     idx: usize,
 ) -> bool {
+    if l1 == l2 {
+        return true;
+    }
     if idx == params.len() {
         return normalize_univ_level(l1) == normalize_univ_level(l2);
     }
@@ -266,7 +289,8 @@ fn subst_univ_level_param(
 /// Create a collision-free fresh free variable for opening binders during equality checks.
 #[inline]
 fn fresh_eq_fvar() -> Expr {
-    Expr::fvar(format!("#eq.{}", Uuid::new_v4()))
+    let id = EQ_FVAR_ID.fetch_add(1, Ordering::Relaxed);
+    Expr::fvar(format!("#eq.{id}"))
 }
 
 /// Check whether two expressions `t` and `s` are definitionally equal under `env`.
@@ -291,8 +315,17 @@ pub(crate) fn is_def_eq_arc(
     env: &Environment,
     local_context: &[LocalBinding],
 ) -> bool {
+    let _guard = match EqDepthGuard::enter() {
+        Some(guard) => guard,
+        None => return false,
+    };
+
     // 1. Fast pointer / structural equality check before any reduction.
-    if Arc::ptr_eq(&t, &s) || *t == *s {
+    if Arc::ptr_eq(&t, &s) {
+        return true;
+    }
+
+    if same_const_args_are_def_eq(&t, &s, env, local_context) {
         return true;
     }
 
@@ -321,6 +354,44 @@ pub(crate) fn is_def_eq_arc(
     }
 
     false
+}
+
+fn same_const_args_are_def_eq(
+    t: &Arc<Expr>,
+    s: &Arc<Expr>,
+    env: &Environment,
+    local_context: &[LocalBinding],
+) -> bool {
+    fn unwind(expr: &Arc<Expr>) -> (Option<String>, Vec<Arc<Expr>>, Option<Vec<UnivLevel>>) {
+        let mut args = Vec::new();
+        let mut head = expr;
+        while let Expr::App(app) = &**head {
+            args.push(Arc::clone(&app.arg));
+            head = &app.f;
+        }
+        match &**head {
+            Expr::Const(c) => (Some(c.name.clone()), args, Some(c.levels.clone())),
+            _ => (None, args, None),
+        }
+    }
+
+    let (Some(t_name), mut t_args, Some(t_levels)) = unwind(t) else {
+        return false;
+    };
+    let (Some(s_name), mut s_args, Some(s_levels)) = unwind(s) else {
+        return false;
+    };
+    if t_name != s_name
+        || t_levels != s_levels
+        || t_args.len() != s_args.len()
+    {
+        return false;
+    }
+    t_args.reverse();
+    s_args.reverse();
+    t_args.iter().zip(s_args.iter()).all(|(ta, sa)| {
+        is_def_eq_arc(Arc::clone(ta), Arc::clone(sa), env, local_context)
+    })
 }
 
 fn is_prop_irrelevant(
@@ -362,7 +433,8 @@ fn is_eta_equivalent(
         return false;
     };
 
-    let fvar_name = format!("#eta.{}", Uuid::new_v4());
+    let fvar_id = EQ_FVAR_ID.fetch_add(1, Ordering::Relaxed);
+    let fvar_name = format!("#eq.eta.{fvar_id}");
     let fvar = Expr::fvar(fvar_name.clone());
     let lam_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
     let app_body = Arc::new(Expr::app(other.clone(), Arc::new(fvar)));

@@ -6,8 +6,6 @@
 //! - `check_is_type` / `check_is_type_arc`: verify that an expression's inferred type
 //!   reduces in WHNF to a `Sort`.
 //!
-//! Stage 3 TODOs:
-//! - [Stack safety] Guard deep recursion with `stacker` or an explicit depth limit.
 
 use std::sync::Arc;
 

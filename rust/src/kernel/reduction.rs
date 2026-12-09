@@ -11,12 +11,41 @@
 //!
 
 use std::sync::Arc;
+use std::cell::Cell;
 
 use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal};
 use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::state::goal::LocalBinding;
+
+const MAX_WHNF_DEPTH: usize = 512;
+
+thread_local! {
+    static WHNF_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+struct WhnfDepthGuard;
+
+impl WhnfDepthGuard {
+    fn enter() -> Option<Self> {
+        WHNF_DEPTH.with(|depth| {
+            let current = depth.get();
+            if current >= MAX_WHNF_DEPTH {
+                None
+            } else {
+                depth.set(current + 1);
+                Some(Self)
+            }
+        })
+    }
+}
+
+impl Drop for WhnfDepthGuard {
+    fn drop(&mut self) {
+        WHNF_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 1-step reduction rules
@@ -161,6 +190,10 @@ pub(crate) fn iota(env: &Environment, rec_const: &EConst, spine: &mut Vec<Arc<Ex
 /// Deep application chains are flattened onto an explicit spine stack, avoiding
 /// call-stack recursion and eliminating intermediate `EApp` allocations.
 pub(crate) fn whnf(expr: &Expr, env: &Environment) -> Expr {
+    let _guard = match WhnfDepthGuard::enter() {
+        Some(guard) => guard,
+        None => return expr.clone(),
+    };
     // Fast path: atomic and canonical head forms cannot be reduced at the head.
     match expr {
         Expr::Sort(_)
@@ -181,6 +214,10 @@ pub(crate) fn whnf(expr: &Expr, env: &Environment) -> Expr {
 
 /// Reduce a shared `Arc<Expr>` to WHNF under `env`, preserving Arc identity when possible.
 pub(crate) fn whnf_arc(expr: Arc<Expr>, env: &Environment) -> Arc<Expr> {
+    let _guard = match WhnfDepthGuard::enter() {
+        Some(guard) => guard,
+        None => return expr,
+    };
     match *expr {
         Expr::Sort(_)
         | Expr::FVar(_)
@@ -204,6 +241,10 @@ pub(crate) fn whnf_arc_with_context(
     outer: &[LocalBinding],
     inner: &[LocalBinding],
 ) -> Arc<Expr> {
+    let _guard = match WhnfDepthGuard::enter() {
+        Some(guard) => guard,
+        None => return expr,
+    };
     whnf_core(expr, env, outer, inner)
 }
 
