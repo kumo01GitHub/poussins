@@ -265,6 +265,31 @@ pub(crate) fn elaborate_inductive(
     Ok((ind_decl, ctor_decls, rec_info.decl, aux_defs))
 }
 
+/// Register an inductive declaration and its auxiliary definitions atomically.
+pub(crate) fn register_inductive_with_aux(
+    env: &mut Environment,
+    ind_decl: InductiveDecl,
+    ctor_decls: Vec<ConstructorDecl>,
+    rec_decl: RecursorDecl,
+    aux_defs: Vec<DefinitionDecl>,
+) -> Result<(), KernelError> {
+    let snapshot = env.clone();
+
+    if let Err(e) = register_inductive(env, ind_decl, ctor_decls, rec_decl) {
+        *env = snapshot;
+        return Err(e);
+    }
+
+    for aux in aux_defs {
+        if let Err(e) = register_definition(env, aux) {
+            *env = snapshot;
+            return Err(e);
+        }
+    }
+
+    Ok(())
+}
+
 /// Determine whether the inductive type permits elimination into an arbitrary universe `Sort(u)`.
 fn check_supports_large_elimination(
     env: &Environment,
@@ -751,10 +776,7 @@ pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<
     let shared = env.shared();
     let mut guard = write_env(&shared)?;
     let (ind_decl, ctor_decls, rec_decl, aux_defs) = elaborate_inductive(&guard, spec)?;
-    register_inductive(&mut guard, ind_decl, ctor_decls, rec_decl)?;
-    for aux in aux_defs {
-        register_definition(&mut guard, aux)?;
-    }
+    register_inductive_with_aux(&mut guard, ind_decl, ctor_decls, rec_decl, aux_defs)?;
     Ok(())
 }
 

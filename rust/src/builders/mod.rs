@@ -1,3 +1,4 @@
+pub mod environment;
 pub mod expr;
 pub mod goal;
 pub mod univ_level;
@@ -8,6 +9,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     univ_level::register(m)?;
     expr::register(m)?;
     goal::register(m)?;
+    environment::register(m)?;
 
     Ok(())
 }

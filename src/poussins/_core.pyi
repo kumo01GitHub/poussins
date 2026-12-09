@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 class UnivLevelZero:
     pass
@@ -111,6 +111,11 @@ def let_(
 ) -> ELet: ...
 def pi(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> EPi: ...
 def const_(env: object, name: str) -> EConst: ...
+def environment(
+    specs: Iterable[AxiomSpec | DefinitionSpec | TheoremSpec | InductiveSpec] | None = None,
+    *,
+    base: Environment | None = None,
+) -> Environment: ...
 
 class DefinitionDecl:
     @property
@@ -370,6 +375,7 @@ __all__ = [
     "let_",
     "pi",
     "const_",
+    "environment",
     "subgoal",
     # Environment and Declaration classes
     "DefinitionDecl",
