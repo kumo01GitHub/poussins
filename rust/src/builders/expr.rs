@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
@@ -93,85 +93,56 @@ fn parse_univ_levels(levels: Option<Vec<UnivLevelInput>>) -> PyResult<Vec<UnivLe
 }
 
 /// Build a constant reference expression.
-///
-/// Supports two call forms:
-/// - `const_(env, name, levels=None)`: looks up `name` in `env` to auto-fill or validate universe level params.
-/// - `const_(name, levels=None)`: builds a pure `Expr::Const` without environment lookup (for forward/self references).
 #[pyfunction]
-#[pyo3(signature = (env_or_name, name_or_levels = None, levels = None))]
+#[pyo3(signature = (name, *, env = None, level_params = None))]
 pub fn const_(
-    env_or_name: &Bound<'_, PyAny>,
-    name_or_levels: Option<&Bound<'_, PyAny>>,
-    levels: Option<Vec<UnivLevelInput>>,
+    name: String,
+    env: Option<&PyEnvironment>,
+    level_params: Option<Vec<UnivLevelInput>>,
 ) -> PyResult<Expr> {
-    if let Ok(env) = env_or_name.extract::<PyRef<'_, PyEnvironment>>() {
-        let Some(name_obj) = name_or_levels else {
-            return Err(PyTypeError::new_err(
-                "const_(env, name, levels=None) requires 'name' as the second argument",
-            ));
-        };
-        let name = name_obj.extract::<String>()?;
+    let Some(env) = env else {
+        let levels = parse_univ_levels(level_params)?;
+        return Ok(Expr::const_(name, levels));
+    };
 
-        let shared = env.shared();
-        let guard = shared
-            .read()
-            .map_err(|_| PyRuntimeError::new_err("Environment read lock poisoned"))?;
-        let Some(decl) = guard.get(&name) else {
-            return Err(PyValueError::new_err(format!(
-                "Unknown constant '{name}' in environment"
-            )));
-        };
+    let shared = env.shared();
+    let guard = shared
+        .read()
+        .map_err(|_| PyRuntimeError::new_err("Environment read lock poisoned"))?;
+    let Some(decl) = guard.get(&name) else {
+        return Err(PyValueError::new_err(format!(
+            "Unknown constant '{name}' in environment"
+        )));
+    };
 
-        let expected_params: &[String] = match decl {
-            Declaration::Definition(d) => &d.level_params,
-            Declaration::Axiom(d) => &d.level_params,
-            Declaration::Inductive(d) => &d.level_params,
-            Declaration::Constructor(d) => &d.level_params,
-            Declaration::Recursor(d) => &d.level_params,
-        };
+    let expected_params: &[String] = match decl {
+        Declaration::Definition(d) => &d.level_params,
+        Declaration::Axiom(d) => &d.level_params,
+        Declaration::Inductive(d) => &d.level_params,
+        Declaration::Constructor(d) => &d.level_params,
+        Declaration::Recursor(d) => &d.level_params,
+    };
 
-        let resolved_levels = match levels {
-            None => expected_params
-                .iter()
-                .cloned()
-                .map(UnivLevel::param)
-                .collect(),
-            Some(inputs) => {
-                let lvls = parse_univ_levels(Some(inputs))?;
-                if lvls.len() != expected_params.len() {
-                    return Err(PyValueError::new_err(format!(
-                        "Constant '{name}' expects {} universe level(s), got {}",
-                        expected_params.len(),
-                        lvls.len()
-                    )));
-                }
-                lvls
+    let resolved_levels = match level_params {
+        None => expected_params
+            .iter()
+            .cloned()
+            .map(UnivLevel::param)
+            .collect(),
+        Some(inputs) => {
+            let lvls = parse_univ_levels(Some(inputs))?;
+            if lvls.len() != expected_params.len() {
+                return Err(PyValueError::new_err(format!(
+                    "Constant '{name}' expects {} universe level(s), got {}",
+                    expected_params.len(),
+                    lvls.len()
+                )));
             }
-        };
-
-        return Ok(Expr::const_(name, resolved_levels));
-    }
-
-    if let Ok(name) = env_or_name.extract::<String>() {
-        if levels.is_some() {
-            return Err(PyTypeError::new_err(
-                "const_(name, levels=None) accepts at most 2 arguments",
-            ));
+            lvls
         }
-        let parsed_levels = match name_or_levels {
-            None => Vec::new(),
-            Some(obj) if obj.is_none() => Vec::new(),
-            Some(obj) => {
-                let inputs = obj.extract::<Vec<UnivLevelInput>>()?;
-                parse_univ_levels(Some(inputs))?
-            }
-        };
-        return Ok(Expr::const_(name, parsed_levels));
-    }
+    };
 
-    Err(PyTypeError::new_err(
-        "Expected Environment or str as the first argument to const_",
-    ))
+    Ok(Expr::const_(name, resolved_levels))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
