@@ -118,7 +118,7 @@ def const_(
     name: str,
     *,
     env: Environment | None = None,
-    level_params: Sequence[int | str | UnivLevel] | None = None,
+    univ_levels: Sequence[int | str | UnivLevel] | None = None,
 ) -> EConst: ...
 def environment(
     specs: Iterable[

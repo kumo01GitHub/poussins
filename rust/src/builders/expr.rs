@@ -94,14 +94,14 @@ fn parse_univ_levels(levels: Option<Vec<UnivLevelInput>>) -> PyResult<Vec<UnivLe
 
 /// Build a constant reference expression.
 #[pyfunction]
-#[pyo3(signature = (name, *, env = None, level_params = None))]
+#[pyo3(signature = (name, *, env = None, univ_levels = None))]
 pub fn const_(
     name: String,
     env: Option<&PyEnvironment>,
-    level_params: Option<Vec<UnivLevelInput>>,
+    univ_levels: Option<Vec<UnivLevelInput>>,
 ) -> PyResult<Expr> {
     let Some(env) = env else {
-        let levels = parse_univ_levels(level_params)?;
+        let levels = parse_univ_levels(univ_levels)?;
         return Ok(Expr::const_(name, levels));
     };
 
@@ -123,7 +123,7 @@ pub fn const_(
         Declaration::Recursor(d) => &d.level_params,
     };
 
-    let resolved_levels = match level_params {
+    let resolved_levels = match univ_levels {
         None => expected_params
             .iter()
             .cloned()
