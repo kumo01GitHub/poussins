@@ -14,7 +14,7 @@ use crate::elaborator::unification::unify_arc;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::inference::{infer_arc_with_mvar, InferScope};
-use crate::state::goal::{Goal, LocalBinding};
+use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
 
 /// Create the initial [`Snapshot`] for proving `statement` under `env`.
@@ -287,7 +287,7 @@ fn ensure_in_goal_scope(expr: &Expr, goal: &Goal) -> Result<(), KernelError> {
 
 fn infer_in_goal(
     expr: &Expr,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
     env: &Environment,
     snapshot: &Snapshot,
 ) -> Result<Arc<Expr>, KernelError> {
@@ -303,7 +303,7 @@ fn infer_in_goal(
 
 fn ensure_is_type(
     ty: &Expr,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
     env: &Environment,
     snapshot: &Snapshot,
 ) -> Result<(), KernelError> {

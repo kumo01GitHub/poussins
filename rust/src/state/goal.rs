@@ -20,23 +20,23 @@ use crate::ast::expr::Expr;
 /// a local `let` binding with a definition value.
 #[pyclass(module = "poussins._core", eq, frozen, hash, get_all)]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct LocalBinding {
+pub struct LocalDecl {
     pub name: String,
     pub ty: Expr,
     pub value: Option<Expr>,
 }
 
-impl<'a, 'py> FromPyObject<'a, 'py> for LocalBinding {
+impl<'a, 'py> FromPyObject<'a, 'py> for LocalDecl {
     type Error = PyErr;
 
     fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        if let Ok(binding) = ob.extract::<PyRef<LocalBinding>>() {
+        if let Ok(binding) = ob.extract::<PyRef<LocalDecl>>() {
             return Ok(binding.clone());
         }
         if let Ok(tuple) = ob.cast::<PyTuple>() {
             if tuple.len() < 2 || tuple.len() > 3 {
                 return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                    "LocalBinding tuple must contain (name, ty) or (name, ty, value)",
+                    "LocalDecl tuple must contain (name, ty) or (name, ty, value)",
                 ));
             }
             let name = tuple.get_item(0)?.extract::<String>()?;
@@ -49,13 +49,13 @@ impl<'a, 'py> FromPyObject<'a, 'py> for LocalBinding {
             return Ok(Self { name, ty, value });
         }
         Err(PyErr::new::<pyo3::exceptions::PyTypeError, _>(
-            "Expected LocalBinding or (name, ty[, value]) tuple",
+            "Expected LocalDecl or (name, ty[, value]) tuple",
         ))
     }
 }
 
 #[pymethods]
-impl LocalBinding {
+impl LocalDecl {
     #[new]
     #[pyo3(signature = (name, ty, value = None))]
     fn new(name: String, ty: Expr, value: Option<Expr>) -> Self {
@@ -71,7 +71,7 @@ impl LocalBinding {
     }
 }
 
-impl LocalBinding {
+impl LocalDecl {
     pub fn hypothesis(name: impl Into<String>, ty: Expr) -> Self {
         Self {
             name: name.into(),
@@ -103,13 +103,13 @@ impl LocalBinding {
 pub struct Goal {
     pub id: String,
     pub statement: Expr,
-    pub local_context: Vec<LocalBinding>,
+    pub local_context: Vec<LocalDecl>,
     pub assignment: Option<Expr>,
 }
 
 impl Goal {
     /// Create a new unassigned goal with a generated unique ID.
-    pub fn new(statement: Expr, local_context: Vec<LocalBinding>) -> Self {
+    pub fn new(statement: Expr, local_context: Vec<LocalDecl>) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             statement,
@@ -122,7 +122,7 @@ impl Goal {
     pub fn with_id(
         id: impl Into<String>,
         statement: Expr,
-        local_context: Vec<LocalBinding>,
+        local_context: Vec<LocalDecl>,
     ) -> Self {
         Self {
             id: id.into(),

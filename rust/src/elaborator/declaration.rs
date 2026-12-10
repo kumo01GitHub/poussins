@@ -29,7 +29,7 @@ use crate::kernel::declaration::{
 use crate::kernel::equality::is_zero_univ_level;
 use crate::kernel::inference::{infer_sort_level, open_pi_telescope};
 use crate::kernel::type_checker::check_is_type;
-use crate::state::goal::LocalBinding;
+use crate::state::goal::LocalDecl;
 
 // ---------------------------------------------------------------------------
 // 1. Internal Recursor & Eliminator Synthesis Structures
@@ -333,13 +333,13 @@ fn check_supports_large_elimination(
         .collect();
 
     let mut local_ctx =
-        LocalBinding::from_hypotheses(&ctor_binders[..num_params]);
+        LocalDecl::from_hypotheses(&ctor_binders[..num_params]);
     for (f_var, f_dom) in &ctor_binders[num_params..] {
         let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !is_zero_univ_level(&field_univ) && !index_vars.contains(f_var) {
             return Ok(false);
         }
-        local_ctx.push(LocalBinding::hypothesis(f_var.clone(), f_dom.clone()));
+        local_ctx.push(LocalDecl::hypothesis(f_var.clone(), f_dom.clone()));
     }
 
     Ok(true)

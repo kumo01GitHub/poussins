@@ -16,7 +16,7 @@ use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{infer_arc, InferScope};
 use crate::kernel::reduction::whnf_arc_checked;
-use crate::state::goal::LocalBinding;
+use crate::state::goal::LocalDecl;
 
 const MAX_CHECK_DEPTH: usize = 512;
 
@@ -56,7 +56,7 @@ pub(crate) fn check(
     expr: &Expr,
     expected_ty: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
     check_arc(
         &Arc::new(expr.clone()),
@@ -71,7 +71,7 @@ pub(crate) fn check_arc(
     expr: &Arc<Expr>,
     expected_ty: &Arc<Expr>,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
     let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
         message: format!(
@@ -100,7 +100,7 @@ pub(crate) fn check_arc(
 pub(crate) fn check_is_type(
     ty: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
     check_is_type_arc(&Arc::new(ty.clone()), env, local_context)
 }
@@ -109,7 +109,7 @@ pub(crate) fn check_is_type(
 pub(crate) fn check_is_type_arc(
     ty: &Arc<Expr>,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
     let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
         message: format!(

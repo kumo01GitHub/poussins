@@ -284,7 +284,7 @@ class Environment:
     def __contains__(self, name: str) -> bool: ...
     def __len__(self) -> int: ...
 
-class LocalBinding:
+class LocalDecl:
     def __init__(
         self,
         name: str,
@@ -306,7 +306,7 @@ class Goal:
     @property
     def statement(self) -> Expr: ...
     @property
-    def local_context(self) -> list[LocalBinding]: ...
+    def local_context(self) -> list[LocalDecl]: ...
     @property
     def assignment(self) -> Expr | None: ...
     def is_closed(self) -> bool: ...
@@ -318,7 +318,7 @@ class Goal:
 def subgoal(
     statement: Expr | str,
     local_context: Sequence[
-        LocalBinding
+        LocalDecl
         | tuple[str, Expr | str]
         | tuple[str, Expr | str, Expr | str]
     ] | None = None,

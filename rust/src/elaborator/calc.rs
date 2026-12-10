@@ -19,7 +19,7 @@ use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{infer_arc_with_mvar, InferScope};
 use crate::kernel::reduction::whnf_arc_checked as kernel_whnf_arc_checked;
 use crate::state::snapshot::Snapshot;
-use crate::state::goal::LocalBinding;
+use crate::state::goal::LocalDecl;
 
 // ---------------------------------------------------------------------------
 // Transitive Metavariable Instantiation
@@ -151,7 +151,7 @@ pub fn is_def_eq(
 ) -> Result<bool, KernelError> {
     let t_inst = instantiate_mvars_arc(&Arc::new(t.clone()), snapshot)?;
     let s_inst = instantiate_mvars_arc(&Arc::new(s.clone()), snapshot)?;
-    Ok(is_def_eq_arc(t_inst, s_inst, env, &[] as &[LocalBinding]))
+    Ok(is_def_eq_arc(t_inst, s_inst, env, &[] as &[LocalDecl]))
 }
 
 // ---------------------------------------------------------------------------
@@ -166,7 +166,7 @@ pub fn is_def_eq(
 pub fn infer(
     expr: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
     snapshot: &Snapshot,
 ) -> Result<Expr, KernelError> {
     let inst = instantiate_mvars_arc(&Arc::new(expr.clone()), snapshot)?;

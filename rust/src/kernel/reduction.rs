@@ -18,7 +18,7 @@ use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
-use crate::state::goal::LocalBinding;
+use crate::state::goal::LocalDecl;
 
 const MAX_WHNF_DEPTH: usize = 512;
 
@@ -262,8 +262,8 @@ pub(crate) fn whnf_arc_checked(
 pub(crate) fn whnf_arc_with_context_checked(
     expr: Arc<Expr>,
     env: &Environment,
-    outer: &[LocalBinding],
-    inner: &[LocalBinding],
+    outer: &[LocalDecl],
+    inner: &[LocalDecl],
 ) -> Result<Arc<Expr>, KernelError> {
     let _guard = match WhnfDepthGuard::enter() {
         Some(guard) => guard,
@@ -283,8 +283,8 @@ pub(crate) fn whnf_arc_with_context_checked(
 fn whnf_core_checked(
     mut curr: Arc<Expr>,
     env: &Environment,
-    outer: &[LocalBinding],
-    inner: &[LocalBinding],
+    outer: &[LocalDecl],
+    inner: &[LocalDecl],
 ) -> Result<Arc<Expr>, KernelError> {
     // The spine stores argument Arcs in reverse order:
     // For `(((f a1) a2) a3)`, unwinding pushes `a3`, then `a2`, then `a1`.

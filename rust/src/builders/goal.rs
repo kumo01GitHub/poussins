@@ -2,7 +2,7 @@ use pyo3::prelude::*;
 
 use crate::ast::expr::{EMVar, Expr};
 use crate::builders::expr::ExprInput;
-use crate::state::goal::{Goal, LocalBinding};
+use crate::state::goal::{Goal, LocalDecl};
 
 /// Create a new proof subgoal (`Goal`) paired with its corresponding metavariable (`EMVar`).
 ///
@@ -11,7 +11,7 @@ use crate::state::goal::{Goal, LocalBinding};
 #[pyo3(signature = (statement, local_context = None, id = None))]
 pub fn subgoal(
     statement: ExprInput,
-    local_context: Option<Vec<LocalBinding>>,
+    local_context: Option<Vec<LocalDecl>>,
     id: Option<String>,
 ) -> (Goal, Expr) {
     let ctx = local_context.unwrap_or_default();

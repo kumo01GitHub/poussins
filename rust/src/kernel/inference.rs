@@ -29,7 +29,7 @@ use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::reduction::whnf_arc_checked;
 use crate::kernel::reduction::whnf_arc_with_context_checked;
-use crate::state::goal::LocalBinding;
+use crate::state::goal::LocalDecl;
 
 static INFER_FVAR_ID: AtomicU64 = AtomicU64::new(0);
 const MAX_INFER_DEPTH: usize = 512;
@@ -67,12 +67,12 @@ impl Drop for InferDepthGuard {
 /// Lightweight scope combining caller-supplied hypotheses (e.g. `&goal.local_context`
 /// or `&[]` at top-level) with inner binder variables opened during inference.
 pub(crate) struct InferScope<'a> {
-    outer: &'a [LocalBinding],
-    inner: Vec<LocalBinding>,
+    outer: &'a [LocalDecl],
+    inner: Vec<LocalDecl>,
 }
 
 impl<'a> InferScope<'a> {
-    pub(crate) fn new(outer: &'a [LocalBinding]) -> Self {
+    pub(crate) fn new(outer: &'a [LocalDecl]) -> Self {
         Self {
             outer,
             inner: Vec::new(),
@@ -80,7 +80,7 @@ impl<'a> InferScope<'a> {
     }
 
     fn push(&mut self, name: String, ty: Arc<Expr>) {
-        self.inner.push(LocalBinding::hypothesis(
+        self.inner.push(LocalDecl::hypothesis(
             name,
             Arc::unwrap_or_clone(ty),
         ));
@@ -90,7 +90,7 @@ impl<'a> InferScope<'a> {
         self.inner.pop();
     }
 
-    pub(crate) fn local_context(&self) -> Vec<LocalBinding> {
+    pub(crate) fn local_context(&self) -> Vec<LocalDecl> {
         let mut context = self.outer.to_vec();
         context.extend(self.inner.iter().cloned());
         context
@@ -111,18 +111,18 @@ impl<'a> InferScope<'a> {
     }
 
     pub(crate) fn push_let(&mut self, name: String, ty: Arc<Expr>, value: Arc<Expr>) {
-        self.inner.push(LocalBinding::let_binding(
+        self.inner.push(LocalDecl::let_binding(
             name,
             Arc::unwrap_or_clone(ty),
             Arc::unwrap_or_clone(value),
         ));
     }
 
-    pub(crate) fn outer(&self) -> &[LocalBinding] {
+    pub(crate) fn outer(&self) -> &[LocalDecl] {
         self.outer
     }
 
-    pub(crate) fn inner(&self) -> &[LocalBinding] {
+    pub(crate) fn inner(&self) -> &[LocalDecl] {
         &self.inner
     }
 }
@@ -135,7 +135,7 @@ impl<'a> InferScope<'a> {
 pub(crate) fn infer(
     expr: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> Result<Expr, KernelError> {
     let mut scope = InferScope::new(local_context);
     let arc_ty = infer_arc(&Arc::new(expr.clone()), env, &mut scope)?;
@@ -146,7 +146,7 @@ pub(crate) fn infer(
 pub(crate) fn is_prop(
     expr: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     let mut scope = InferScope::new(local_context);
     let Ok(expr_ty) = infer_arc(&Arc::new(expr.clone()), env, &mut scope) else {
@@ -404,7 +404,7 @@ fn infer_literal(lit: &Literal) -> Result<Arc<Expr>, KernelError> {
 pub(crate) fn infer_sort_level(
     ty: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> Result<UnivLevel, KernelError> {
     let mut scope = InferScope::new(local_context);
     let sort_ty = infer_arc(&Arc::new(ty.clone()), env, &mut scope)?;

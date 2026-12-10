@@ -33,7 +33,7 @@ use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
 use crate::kernel::inference::{infer, is_prop, InferScope};
 use crate::kernel::reduction::whnf_arc_with_context_checked;
-use crate::state::goal::LocalBinding;
+use crate::state::goal::LocalDecl;
 
 static EQ_FVAR_ID: AtomicU64 = AtomicU64::new(0);
 const MAX_EQ_DEPTH: usize = 512;
@@ -328,7 +328,7 @@ pub fn is_def_eq(
     t: &Expr,
     s: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     is_def_eq_arc(Arc::new(t.clone()), Arc::new(s.clone()), env, local_context)
 }
@@ -338,7 +338,7 @@ pub(crate) fn is_def_eq_arc(
     t: Arc<Expr>,
     s: Arc<Expr>,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     is_def_eq_arc_ref(&t, &s, env, local_context)
 }
@@ -347,7 +347,7 @@ fn is_def_eq_arc_ref(
     t: &Arc<Expr>,
     s: &Arc<Expr>,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     let _guard = match EqDepthGuard::enter() {
         Some(guard) => guard,
@@ -403,7 +403,7 @@ fn same_const_args_are_def_eq(
     t: &Arc<Expr>,
     s: &Arc<Expr>,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     fn unwind(expr: &Arc<Expr>) -> (Option<String>, Vec<Arc<Expr>>, Option<Vec<UnivLevel>>) {
         let mut args = Vec::new();
@@ -441,7 +441,7 @@ fn is_prop_irrelevant(
     t: &Arc<Expr>,
     s: &Arc<Expr>,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     if !is_prop(&**t, env, local_context) || !is_prop(&**s, env, local_context) {
         return false;
@@ -459,7 +459,7 @@ fn is_eta_equivalent(
     t: &Arc<Expr>,
     s: &Arc<Expr>,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     let (lam, other) = match (&**t, &**s) {
         (Expr::Lam(lam), _) if !matches!(&**s, Expr::Lam(_)) => (lam, s),
@@ -484,7 +484,7 @@ fn is_eta_equivalent(
     let lam_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
     let app_body = Arc::new(Expr::app(other.clone(), Arc::new(fvar)));
     let mut eta_context = local_context.to_vec();
-    eta_context.push(LocalBinding::hypothesis(fvar_name, (*pi.t).clone()));
+    eta_context.push(LocalDecl::hypothesis(fvar_name, (*pi.t).clone()));
     is_def_eq_arc_ref(&lam_body, &app_body, env, &eta_context)
 }
 
@@ -514,7 +514,7 @@ fn is_def_eq_whnf(
     t: &Expr,
     s: &Expr,
     env: &Environment,
-    local_context: &[LocalBinding],
+    local_context: &[LocalDecl],
 ) -> bool {
     match (t, s) {
         (Expr::Sort(s1), Expr::Sort(s2)) => is_def_eq_univ_level(&s1.level, &s2.level),
@@ -547,7 +547,7 @@ fn is_def_eq_whnf(
             let body1 = Arc::new(instantiate_bvar(&l1.body, &fvar));
             let body2 = Arc::new(instantiate_bvar(&l2.body, &fvar));
             let mut binder_context = local_context.to_vec();
-            binder_context.push(LocalBinding::hypothesis(fvar_name, (*l1.t).clone()));
+            binder_context.push(LocalDecl::hypothesis(fvar_name, (*l1.t).clone()));
             is_def_eq_arc_ref(&body1, &body2, env, &binder_context)
         }
         (Expr::Pi(p1), Expr::Pi(p2)) => {
@@ -562,7 +562,7 @@ fn is_def_eq_whnf(
             let body1 = Arc::new(instantiate_bvar(&p1.body, &fvar));
             let body2 = Arc::new(instantiate_bvar(&p2.body, &fvar));
             let mut binder_context = local_context.to_vec();
-            binder_context.push(LocalBinding::hypothesis(fvar_name, (*p1.t).clone()));
+            binder_context.push(LocalDecl::hypothesis(fvar_name, (*p1.t).clone()));
             is_def_eq_arc_ref(&body1, &body2, env, &binder_context)
         }
         // `whnf_arc_with_context_checked` always zeta-reduces `Expr::Let`, so this arm is defensive only.
@@ -580,7 +580,7 @@ fn is_def_eq_whnf(
             let body1 = Arc::new(instantiate_bvar(&l1.body, &fvar));
             let body2 = Arc::new(instantiate_bvar(&l2.body, &fvar));
             let mut let_context = local_context.to_vec();
-            let_context.push(LocalBinding::let_binding(
+            let_context.push(LocalDecl::let_binding(
                 fvar_name,
                 (*l1.t).clone(),
                 (*l1.value).clone(),
