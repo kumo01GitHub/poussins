@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -586,6 +586,16 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Expr {
     }
 }
 
+pub static SORT_PROP: LazyLock<ESort> = LazyLock::new(|| ESort {
+    level: univ_level::UnivLevel::Zero(univ_level::UnivLevelZero),
+});
+
+pub static SORT_TYPE: LazyLock<ESort> = LazyLock::new(|| ESort {
+    level: univ_level::UnivLevel::Succ(Arc::new(univ_level::UnivLevelSucc {
+        pred: Arc::new(univ_level::UnivLevel::Zero(univ_level::UnivLevelZero)),
+    })),
+});
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ESort>()?;
     m.add_class::<EFVar>()?;
@@ -597,5 +607,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ELet>()?;
     m.add_class::<ELit>()?;
     m.add_class::<EMVar>()?;
+    m.add("SORT_PROP", SORT_PROP.clone())?;
+    m.add("SORT_TYPE", SORT_TYPE.clone())?;
     Ok(())
 }

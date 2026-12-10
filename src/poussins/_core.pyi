@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import overload
+from typing import Final, overload
 
 class UnivLevelZero:
     pass
@@ -94,6 +94,9 @@ class EMVar:
 
 type Literal = int | str
 type Expr = ESort | EFVar | EBVar | EConst | EApp | ELam | EPi | ELet | ELit | EMVar
+
+SORT_PROP: Final[ESort]
+SORT_TYPE: Final[ESort]
 
 def univ_level(level: int | str | UnivLevel) -> UnivLevel: ...
 def univ_levels(levels: Sequence[int | str | UnivLevel]) -> tuple[UnivLevel, ...]: ...
