@@ -5,8 +5,8 @@
 //! atomically registered via `crate::kernel::declaration::register_*`.
 
 use std::collections::HashSet;
-use std::sync::{Arc, RwLock, RwLockWriteGuard};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock, RwLockWriteGuard};
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 use crate::ast::expr::Expr;
 use crate::ast::ops::{
     abstract_lam_telescope, abstract_pi_telescope, build_app, collect_univ_level_params,
-    decompose_app, instantiate_bvar, subst_fvars,
+    collect_univ_level_params_into, decompose_app, instantiate_bvar, subst_fvars,
 };
 use crate::ast::univ_level::UnivLevel;
 use crate::elaborator::spec::{AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec};
@@ -43,27 +43,6 @@ fn fresh_elab_fvar(prefix: &str) -> String {
     format!("#elab.{prefix}.{id}")
 }
 
-/// Resolve explicit `level_params` if provided, otherwise infer them in deterministic
-/// left-to-right pre-order from `exprs`.
-fn resolve_level_params<'a>(
-    explicit: &Option<Vec<String>>,
-    exprs: impl IntoIterator<Item = &'a Expr>,
-) -> Vec<String> {
-    if let Some(params) = explicit {
-        return params.clone();
-    }
-    let mut ordered = Vec::new();
-    let mut seen = HashSet::new();
-    for expr in exprs {
-        for p in collect_univ_level_params(expr) {
-            if seen.insert(p.clone()) {
-                ordered.push(p);
-            }
-        }
-    }
-    ordered
-}
-
 /// Choose a fresh elimination universe parameter name not colliding with `ind_level_params`.
 fn fresh_elim_level_param(ind_level_params: &[String]) -> String {
     if !ind_level_params.iter().any(|p| p == "u") {
@@ -77,6 +56,49 @@ fn fresh_elim_level_param(ind_level_params: &[String]) -> String {
         }
         idx += 1;
     }
+}
+
+/// Infer the number of leading inductive parameters shared across all constructors.
+fn infer_num_params(
+    env: &Environment,
+    ind_binders: &[(String, Expr)],
+    constructors: &[(String, Expr)],
+) -> Result<usize, KernelError> {
+    if constructors.is_empty() || ind_binders.is_empty() {
+        return Ok(0);
+    }
+
+    let mut max_candidate = ind_binders.len();
+    let mut opened_ctors: Vec<(Vec<(String, Expr)>, Vec<Expr>)> =
+        Vec::with_capacity(constructors.len());
+
+    for (_, cty) in constructors {
+        let (ctor_binders, ctor_target) = open_pi_telescope(cty, env)?;
+        let target_args: Vec<Expr> = decompose_app(&ctor_target)
+            .1
+            .into_iter()
+            .cloned()
+            .collect();
+        max_candidate = max_candidate
+            .min(ctor_binders.len())
+            .min(target_args.len());
+        opened_ctors.push((ctor_binders, target_args));
+    }
+
+    let mut params = 0usize;
+    for idx in 0..max_candidate {
+        let all_match = opened_ctors.iter().all(|(ctor_binders, target_args)| {
+            let expected_fvar = &ctor_binders[idx].0;
+            matches!(&target_args[idx], Expr::FVar(fv) if &fv.name == expected_fvar)
+        });
+        if all_match {
+            params += 1;
+        } else {
+            break;
+        }
+    }
+
+    Ok(params)
 }
 
 /// Type-safe representation of an argument expected by a minor premise in a recursor rule.
@@ -121,7 +143,7 @@ struct RecursorInfo {
 
 /// Elaborate an [`AxiomSpec`] into a kernel [`AxiomDecl`].
 pub(crate) fn elaborate_axiom(spec: &AxiomSpec) -> AxiomDecl {
-    let level_params = resolve_level_params(&spec.level_params, [&spec.ty]);
+    let level_params = collect_univ_level_params(&spec.ty);
     AxiomDecl {
         name: spec.name.clone(),
         ty: spec.ty.clone(),
@@ -131,7 +153,8 @@ pub(crate) fn elaborate_axiom(spec: &AxiomSpec) -> AxiomDecl {
 
 /// Elaborate a [`DefinitionSpec`] into a kernel [`DefinitionDecl`].
 pub(crate) fn elaborate_definition(spec: &DefinitionSpec) -> DefinitionDecl {
-    let level_params = resolve_level_params(&spec.level_params, [&spec.ty, &spec.value]);
+    let params = collect_univ_level_params(&spec.ty);
+    let level_params = collect_univ_level_params_into(&spec.value, &params);
     DefinitionDecl {
         name: spec.name.clone(),
         ty: spec.ty.clone(),
@@ -144,7 +167,8 @@ pub(crate) fn elaborate_definition(spec: &DefinitionSpec) -> DefinitionDecl {
 
 /// Elaborate a [`TheoremSpec`] into an opaque kernel [`DefinitionDecl`].
 pub(crate) fn elaborate_theorem(spec: &TheoremSpec) -> DefinitionDecl {
-    let level_params = resolve_level_params(&spec.level_params, [&spec.ty, &spec.value]);
+    let params = collect_univ_level_params(&spec.ty);
+    let level_params = collect_univ_level_params_into(&spec.value, &params);
     DefinitionDecl {
         name: spec.name.clone(),
         ty: spec.ty.clone(),
@@ -170,27 +194,14 @@ pub(crate) fn elaborate_inductive(
     ),
     KernelError,
 > {
-    let mut exprs: Vec<&Expr> = Vec::with_capacity(1 + spec.constructors.len());
-    exprs.push(&spec.ty);
+    let mut level_params = collect_univ_level_params(&spec.ty);
     for (_, cty) in &spec.constructors {
-        exprs.push(cty);
+        level_params = collect_univ_level_params_into(cty, &level_params);
     }
-    let level_params = resolve_level_params(&spec.level_params, exprs);
 
     // 1. Inspect inductive header on read-only `env`.
     check_is_type(&spec.ty, env, &[])?;
     let (ind_binders, tail) = open_pi_telescope(&spec.ty, env)?;
-    if ind_binders.len() < spec.num_params {
-        return Err(KernelError::InvalidValue {
-            message: format!(
-                "Inductive '{}' has {} binders, fewer than num_params={}.",
-                spec.name,
-                ind_binders.len(),
-                spec.num_params
-            ),
-            expr: Some(spec.ty.clone()),
-        });
-    }
     let Expr::Sort(ref sort) = tail else {
         return Err(KernelError::NotASort {
             expr: spec.ty.clone(),
@@ -198,13 +209,14 @@ pub(crate) fn elaborate_inductive(
         });
     };
     let ind_univ = sort.level.clone();
-    let num_params = spec.num_params;
+    let num_params = infer_num_params(env, &ind_binders, &spec.constructors)?;
     let num_indices = ind_binders.len() - num_params;
 
     // 2. Determine whether large elimination applies (Prop without singleton elimination
     //    restricts elimination target sort to `Prop` = `Sort(0)`).
     let allow_large_elim =
         check_supports_large_elimination(env, &spec.name, &ind_univ, num_params, &spec.constructors)?;
+
     let (rec_level_params, elim_univ) = if allow_large_elim {
         let elim_param = fresh_elim_level_param(&level_params);
         let mut params = level_params.clone();
@@ -274,19 +286,16 @@ pub(crate) fn register_inductive_with_aux(
     aux_defs: Vec<DefinitionDecl>,
 ) -> Result<(), KernelError> {
     let snapshot = env.clone();
-
     if let Err(e) = register_inductive(env, ind_decl, ctor_decls, rec_decl) {
         *env = snapshot;
         return Err(e);
     }
-
     for aux in aux_defs {
         if let Err(e) = register_definition(env, aux) {
             *env = snapshot;
             return Err(e);
         }
     }
-
     Ok(())
 }
 
@@ -321,6 +330,7 @@ fn check_supports_large_elimination(
             expr: Some(ctor_ty.clone()),
         });
     }
+
     let (_, target_args) = decompose_app(&target);
     let index_vars: HashSet<String> = target_args
         .get(num_params..)
@@ -332,8 +342,7 @@ fn check_supports_large_elimination(
         })
         .collect();
 
-    let mut local_ctx =
-        LocalDecl::from_hypotheses(&ctor_binders[..num_params]);
+    let mut local_ctx = LocalDecl::from_hypotheses(&ctor_binders[..num_params]);
     for (f_var, f_dom) in &ctor_binders[num_params..] {
         let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !is_zero_univ_level(&field_univ) && !index_vars.contains(f_var) {
@@ -382,6 +391,7 @@ fn build_recursor_info(
         motive_idx_binders.push((idx_var.clone(), idx_dom));
         motive_idx_subst.push((i_var.clone(), Expr::fvar(idx_var)));
     }
+
     let mut motive_major_args: Vec<Expr> = param_binders
         .iter()
         .map(|(v, _)| Expr::fvar(v.clone()))
@@ -395,6 +405,7 @@ fn build_recursor_info(
         Expr::const_(ind_name.to_string(), ind_levels.clone()),
         motive_major_args,
     );
+
     let mut motive_telescope = motive_idx_binders;
     motive_telescope.push((fresh_elab_fvar("major"), motive_major_ty));
     let motive_ty = abstract_pi_telescope(&motive_telescope, Expr::sort(elim_univ.clone()));
@@ -432,7 +443,6 @@ fn build_recursor_info(
         for (raw_f_var, raw_dom) in &ctor_binders[num_params..] {
             let f_var = fresh_elab_fvar(raw_f_var);
             let f_dom = subst_fvars(raw_dom, &ctor_subst);
-
             fields.push((f_var.clone(), f_dom.clone()));
             minor_binders.push((f_var.clone(), f_dom.clone()));
             minor_args.push(MinorArg::Field(f_var.clone()));
@@ -441,12 +451,10 @@ fn build_recursor_info(
 
             let (field_pi_binders, field_ret) = open_pi_telescope(&f_dom, env)?;
             let (ret_head, ret_args) = decompose_app(&field_ret);
-            if matches!(ret_head, Expr::Const(c) if c.name == ind_name)
-                && ret_args.len() >= num_params
+            if matches!(ret_head, Expr::Const(c) if c.name == ind_name) && ret_args.len() >= num_params
             {
                 let ih_var = fresh_elab_fvar("ih");
-                let rec_indices: Vec<Expr> =
-                    ret_args[num_params..].iter().map(|a| (*a).clone()).collect();
+                let rec_indices: Vec<Expr> = ret_args[num_params..].iter().map(|a| (*a).clone()).collect();
                 let mut ih_motive_args = rec_indices.clone();
                 let applied_field = build_app(
                     Expr::fvar(f_var.clone()),
@@ -455,7 +463,6 @@ fn build_recursor_info(
                 ih_motive_args.push(applied_field);
                 let ih_body = build_app(Expr::fvar(motive_var.clone()), ih_motive_args);
                 let ih_ty = abstract_pi_telescope(&field_pi_binders, ih_body);
-
                 minor_binders.push((ih_var, ih_ty));
                 minor_args.push(MinorArg::InductionHypothesis {
                     field_var: f_var,
@@ -500,6 +507,7 @@ fn build_recursor_info(
         index_binders.push((r_idx_var.clone(), r_idx_dom));
         tail_idx_subst.push((i_var.clone(), Expr::fvar(r_idx_var)));
     }
+
     let major_var = fresh_elab_fvar("major");
     let mut major_args: Vec<Expr> = param_binders
         .iter()
@@ -528,6 +536,7 @@ fn build_recursor_info(
         .cloned()
         .map(UnivLevel::param)
         .collect();
+
     let mut rules: Vec<RecursorRule> = Vec::with_capacity(ctor_infos.len());
     for (info, (minor_k_var, _)) in ctor_infos.iter().zip(minor_vars.iter()) {
         let mut applied_minor_args: Vec<Expr> = Vec::with_capacity(info.minor_args.len());
@@ -559,8 +568,8 @@ fn build_recursor_info(
                 }
             }
         }
-        let body = build_app(Expr::fvar(minor_k_var.clone()), applied_minor_args);
 
+        let body = build_app(Expr::fvar(minor_k_var.clone()), applied_minor_args);
         let mut rhs_binders: Vec<(String, Expr)> = Vec::new();
         rhs_binders.extend(param_binders.clone());
         rhs_binders.push((motive_var.clone(), motive_ty.clone()));
@@ -617,7 +626,6 @@ fn build_rec_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
     rec_on_binders.extend(info.index_binders.clone());
     rec_on_binders.push((info.major_var.clone(), info.major_ty.clone()));
     rec_on_binders.extend(info.minor_vars.clone());
-
     let ty = abstract_pi_telescope(&rec_on_binders, info.tail_ty.clone());
 
     let mut rec_call_args: Vec<Expr> = info
@@ -629,8 +637,10 @@ fn build_rec_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
     rec_call_args.extend(info.minor_vars.iter().map(|(v, _)| Expr::fvar(v.clone())));
     rec_call_args.extend(info.index_binders.iter().map(|(v, _)| Expr::fvar(v.clone())));
     rec_call_args.push(Expr::fvar(info.major_var.clone()));
-
-    let call = build_app(Expr::const_(info.decl.name.clone(), rec_levels), rec_call_args);
+    let call = build_app(
+        Expr::const_(info.decl.name.clone(), rec_levels),
+        rec_call_args,
+    );
     let value = abstract_lam_telescope(&rec_on_binders, call);
 
     DefinitionDecl {
@@ -656,11 +666,9 @@ fn build_cases_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
 
     let mut cases_minor_binders: Vec<(String, Expr)> = Vec::with_capacity(info.minor_vars.len());
     let mut wrapped_minors: Vec<Expr> = Vec::with_capacity(info.minor_vars.len());
-
     for (rule, (_, full_minor_ty)) in info.decl.rules.iter().zip(info.minor_vars.iter()) {
         let cases_minor_var = fresh_elab_fvar("minor_cases");
         let (all_minor_binders, minor_conclusion) = open_pi_telescope_syntactic(full_minor_ty);
-
         let mut field_only_binders: Vec<(String, Expr)> = Vec::with_capacity(rule.num_fields);
         let mut field_exprs: Vec<Expr> = Vec::with_capacity(rule.num_fields);
         for (b_var, b_dom) in &all_minor_binders {
@@ -672,10 +680,8 @@ fn build_cases_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
                 field_exprs.push(Expr::fvar(b_var.clone()));
             }
         }
-
         let cases_minor_ty = abstract_pi_telescope(&field_only_binders, minor_conclusion);
         cases_minor_binders.push((cases_minor_var.clone(), cases_minor_ty));
-
         let applied_cases_minor = build_app(Expr::fvar(cases_minor_var), field_exprs);
         let wrapped_minor = abstract_lam_telescope(&all_minor_binders, applied_cases_minor);
         wrapped_minors.push(wrapped_minor);
@@ -687,7 +693,6 @@ fn build_cases_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
     cases_on_binders.extend(info.index_binders.clone());
     cases_on_binders.push((info.major_var.clone(), info.major_ty.clone()));
     cases_on_binders.extend(cases_minor_binders);
-
     let ty = abstract_pi_telescope(&cases_on_binders, info.tail_ty.clone());
 
     let mut rec_call_args: Vec<Expr> = info
@@ -699,8 +704,10 @@ fn build_cases_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
     rec_call_args.extend(wrapped_minors);
     rec_call_args.extend(info.index_binders.iter().map(|(v, _)| Expr::fvar(v.clone())));
     rec_call_args.push(Expr::fvar(info.major_var.clone()));
-
-    let call = build_app(Expr::const_(info.decl.name.clone(), rec_levels), rec_call_args);
+    let call = build_app(
+        Expr::const_(info.decl.name.clone(), rec_levels),
+        rec_call_args,
+    );
     let value = abstract_lam_telescope(&cases_on_binders, call);
 
     DefinitionDecl {

@@ -13,20 +13,13 @@ pub struct AxiomSpec {
     pub name: String,
     #[pyo3(get)]
     pub ty: Expr,
-    #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
 }
 
 #[pymethods]
 impl AxiomSpec {
     #[new]
-    #[pyo3(signature = (name, ty, level_params = None))]
-    fn new(name: String, ty: ExprInput, level_params: Option<Vec<String>>) -> Self {
-        Self {
-            name,
-            ty: ty.0,
-            level_params,
-        }
+    fn new(name: String, ty: ExprInput) -> Self {
+        Self { name, ty: ty.0 }
     }
 }
 
@@ -41,27 +34,18 @@ pub struct DefinitionSpec {
     #[pyo3(get)]
     pub value: Expr,
     #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
-    #[pyo3(get)]
     pub is_opaque: bool,
 }
 
 #[pymethods]
 impl DefinitionSpec {
     #[new]
-    #[pyo3(signature = (name, ty, value, level_params = None, is_opaque = false))]
-    fn new(
-        name: String,
-        ty: ExprInput,
-        value: ExprInput,
-        level_params: Option<Vec<String>>,
-        is_opaque: bool,
-    ) -> Self {
+    #[pyo3(signature = (name, ty, value, is_opaque = false))]
+    fn new(name: String, ty: ExprInput, value: ExprInput, is_opaque: bool) -> Self {
         Self {
             name,
             ty: ty.0,
             value: value.0,
-            level_params,
             is_opaque,
         }
     }
@@ -77,25 +61,16 @@ pub struct TheoremSpec {
     pub ty: Expr,
     #[pyo3(get)]
     pub value: Expr,
-    #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
 }
 
 #[pymethods]
 impl TheoremSpec {
     #[new]
-    #[pyo3(signature = (name, ty, value, level_params = None))]
-    fn new(
-        name: String,
-        ty: ExprInput,
-        value: ExprInput,
-        level_params: Option<Vec<String>>,
-    ) -> Self {
+    fn new(name: String, ty: ExprInput, value: ExprInput) -> Self {
         Self {
             name,
             ty: ty.0,
             value: value.0,
-            level_params,
         }
     }
 }
@@ -110,23 +85,12 @@ pub struct InductiveSpec {
     pub ty: Expr,
     #[pyo3(get)]
     pub constructors: Vec<(String, Expr)>,
-    #[pyo3(get)]
-    pub num_params: usize,
-    #[pyo3(get)]
-    pub level_params: Option<Vec<String>>,
 }
 
 #[pymethods]
 impl InductiveSpec {
     #[new]
-    #[pyo3(signature = (name, ty, constructors, num_params = 0, level_params = None))]
-    fn new(
-        name: String,
-        ty: ExprInput,
-        constructors: Vec<(String, ExprInput)>,
-        num_params: usize,
-        level_params: Option<Vec<String>>,
-    ) -> Self {
+    fn new(name: String, ty: ExprInput, constructors: Vec<(String, ExprInput)>) -> Self {
         Self {
             name,
             ty: ty.0,
@@ -134,8 +98,6 @@ impl InductiveSpec {
                 .into_iter()
                 .map(|(cname, cty)| (cname, cty.0))
                 .collect(),
-            num_params,
-            level_params,
         }
     }
 }
