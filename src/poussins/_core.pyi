@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from typing import overload
 
 class UnivLevelZero:
     pass
@@ -110,9 +111,24 @@ def let_(
     var_name: str, var_type: Expr | str, value: Expr | str, body: Expr | str
 ) -> ELet: ...
 def pi(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> EPi: ...
-def const_(env: object, name: str) -> EConst: ...
+@overload
+def const_(
+    env: Environment,
+    name: str,
+    levels: Sequence[int | str | UnivLevel] | None = None,
+) -> EConst: ...
+@overload
+def const_(
+    name: str,
+    levels: Sequence[int | str | UnivLevel] | None = None,
+) -> EConst: ...
 def environment(
-    specs: Iterable[AxiomSpec | DefinitionSpec | TheoremSpec | InductiveSpec] | None = None,
+    specs: Iterable[
+        AxiomSpec
+        | DefinitionSpec
+        | TheoremSpec
+        | InductiveSpec
+    ] | None = None,
     *,
     base: Environment | None = None,
 ) -> Environment: ...
@@ -194,7 +210,7 @@ class RecursorDecl:
 type Declaration = (
     DefinitionDecl
     | AxiomDecl
-    | InductiveDecl 
+    | InductiveDecl
     | ConstructorDecl
     | RecursorDecl
 )
