@@ -7,6 +7,7 @@ use pyo3::prelude::*;
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     univ_level::register(m)?;
     expr::register(m)?;
+    ops::register(m)?;
 
     Ok(())
 }
