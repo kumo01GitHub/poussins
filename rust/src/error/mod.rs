@@ -1,6 +1,16 @@
-//! Error definitions and Python exception boundary mapping.
-
 pub mod domain;
 pub mod handler;
 
-pub use domain::KernelError;
+pub use domain::{ErrorCategory, KernelError};
+pub use handler::{
+    BuilderError, CoreError, KernelError as PyKernelError, KernelStateError, KernelTypeError,
+    KernelValueError,
+};
+
+use pyo3::prelude::*;
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    handler::register(m)?;
+
+    Ok(())
+}

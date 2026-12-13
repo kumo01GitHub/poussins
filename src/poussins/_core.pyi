@@ -361,6 +361,38 @@ class ProofManager:
     def undo(self) -> None: ...
     def current_term(self) -> Expr: ...
 
+
+class CoreError(Exception):
+    code: str
+
+class KernelError(CoreError): ...
+
+class KernelTypeError(KernelError):
+    expected: Expr
+    actual: Expr
+    lhs: Expr | UnivLevel
+    rhs: Expr | UnivLevel
+    expr: Expr | None
+    inferred_type: Expr
+    mvar_id: str
+
+class KernelStateError(KernelError):
+    goal_id: str | None
+    mvar_id: str
+    name: str
+
+class KernelValueError(KernelError):
+    idx: int
+    context_len: int
+    name: str
+    expected: int
+    actual: int
+    expr: Expr | None
+
+class BuilderError(CoreError):
+    name: str | None
+
+
 __all__ = [
     # AST classes
     "Expr",
@@ -430,4 +462,11 @@ __all__ = [
     "declare_inductive",
     # ProofManager class
     "ProofManager",
+    # Error classes
+    "CoreError",
+    "KernelError",
+    "KernelTypeError",
+    "KernelStateError",
+    "KernelValueError",
+    "BuilderError",
 ]

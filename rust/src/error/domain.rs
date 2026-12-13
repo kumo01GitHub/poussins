@@ -1,20 +1,28 @@
-//! Pure Rust domain error definitions for the poussins kernel and elaborator.
+//! Pure Rust domain error definitions for the poussins core engine.
 //!
 //! # Architecture & Boundary Rules
-//! - **Pure Data Definition Only**: This module defines ONLY the `KernelError` enum and
-//!   its domain payload fields. Do NOT add PyO3 conversions, Python error codes, or
-//!   user-facing message formatting here.
+//! - **Pure Data Definition Only**: Defines domain error enums and their payload fields.
+//!   Do NOT add PyO3 conversions, Python error codes, or user-facing message formatting here.
 //! - **Pure Rust Core**: MUST NOT depend on PyO3 (`Py`, `Bound`, `PyErr`, etc.) or acquire
 //!   the Python GIL.
-//! - **Boundary Conversion**: Translation into Python exception classes (`KernelTypeError`,
-//!   `KernelStateError`, `KernelValueError`), error codes, and formatted messages belongs
-//!   exclusively in `crate::error::handler`.
+//! - **Boundary Conversion**: Translation into Python exception classes (`CoreError` ->
+//!   `KernelError` -> `KernelTypeError` / `KernelStateError` / `KernelValueError`, and
+//!   `CoreError` -> `BuilderError`) belongs exclusively in `crate::error::handler`.
 
 use crate::ast::expr::Expr;
 use crate::ast::univ_level::UnivLevel;
 
+/// High-level leaf exception class category exposed at the Python `_core` boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorCategory {
+    KernelType,
+    KernelState,
+    KernelValue,
+    Builder,
+}
+
 /// Structured domain error covering kernel typing/equality, unification,
-/// and proof-state / elaborator transitions.
+/// proof-state transitions, and builder/AST validation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KernelError {
     // KernelTypeError family
@@ -95,4 +103,41 @@ pub enum KernelError {
         message: String,
         expr: Option<Expr>,
     },
+
+    // BuilderError family
+    BuilderFailure {
+        message: String,
+        target: Option<String>,
+    },
+}
+
+impl KernelError {
+    /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
+    pub const fn category(&self) -> ErrorCategory {
+        match self {
+            Self::TypeMismatch { .. }
+            | Self::DefEqMismatch { .. }
+            | Self::NotAPi { .. }
+            | Self::NotASort { .. }
+            | Self::UniverseMismatch { .. }
+            | Self::UnificationFailed { .. }
+            | Self::OccursCheckFailed { .. } => ErrorCategory::KernelType,
+
+            Self::GoalNotFound { .. }
+            | Self::MVarNotFound { .. }
+            | Self::MVarAlreadyAssigned { .. }
+            | Self::UnassignedMVar { .. }
+            | Self::HypothesisNotFound { .. }
+            | Self::DuplicateHypothesis { .. }
+            | Self::InvalidProofState { .. } => ErrorCategory::KernelState,
+
+            Self::UnboundBVar { .. }
+            | Self::UnknownFVar { .. }
+            | Self::UnknownConstant { .. }
+            | Self::InvalidUniverseArity { .. }
+            | Self::InvalidValue { .. } => ErrorCategory::KernelValue,
+
+            Self::BuilderFailure { .. } => ErrorCategory::Builder,
+        }
+    }
 }
