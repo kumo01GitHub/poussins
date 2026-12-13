@@ -10,16 +10,20 @@
 //!   assigned goals and resolving open goal statements from `Snapshot::goals`.
 
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
+
+use pyo3::exceptions::PyRuntimeError;
+use pyo3::prelude::*;
 
 use crate::ast::expr::{Expr, Literal};
+use crate::elaborator::manager::ProofManager;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
-use crate::kernel::inference::{infer_arc_with_mvar, InferScope};
+use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::kernel::reduction::whnf_arc_checked as kernel_whnf_arc_checked;
+use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
-use crate::state::goal::LocalDecl;
 
 // ---------------------------------------------------------------------------
 // Transitive Metavariable Instantiation
@@ -184,4 +188,64 @@ pub fn infer(
     let ty = infer_arc_with_mvar(&inst, env, &mut scope, &mut resolve_goal)?;
     let ty_inst = instantiate_mvars_arc(&ty, snapshot)?;
     Ok(Arc::try_unwrap(ty_inst).unwrap_or_else(|a| (*a).clone()))
+}
+
+// ---------------------------------------------------------------------------
+// PyO3 Python Bindings
+// ---------------------------------------------------------------------------
+
+fn read_env(
+    env: &Arc<RwLock<Environment>>,
+) -> PyResult<std::sync::RwLockReadGuard<'_, Environment>> {
+    env.read()
+        .map_err(|_| PyRuntimeError::new_err("Environment read lock poisoned"))
+}
+
+#[pyfunction]
+#[pyo3(name = "instantiate_mvars")]
+pub fn py_instantiate_mvars(expr: Expr, manager: &ProofManager) -> PyResult<Expr> {
+    let snapshot = manager.session().current_snapshot();
+    Ok(instantiate_mvars(&expr, snapshot)?)
+}
+
+#[pyfunction]
+#[pyo3(name = "whnf")]
+pub fn py_whnf(expr: Expr, manager: &ProofManager) -> PyResult<Expr> {
+    let shared_env = manager.shared_env();
+    let env_guard = read_env(&shared_env)?;
+    let snapshot = manager.session().current_snapshot();
+    Ok(whnf(&expr, &env_guard, snapshot)?)
+}
+
+#[pyfunction]
+#[pyo3(name = "is_def_eq")]
+pub fn py_is_def_eq(t: Expr, s: Expr, manager: &ProofManager) -> PyResult<bool> {
+    let shared_env = manager.shared_env();
+    let env_guard = read_env(&shared_env)?;
+    let snapshot = manager.session().current_snapshot();
+    Ok(is_def_eq(&t, &s, &env_guard, snapshot)?)
+}
+
+#[pyfunction]
+#[pyo3(name = "infer", signature = (expr, manager, goal = None))]
+pub fn py_infer(expr: Expr, manager: &ProofManager, goal: Option<&Goal>) -> PyResult<Expr> {
+    let shared_env = manager.shared_env();
+    let env_guard = read_env(&shared_env)?;
+    let snapshot = manager.session().current_snapshot();
+    let local_context: &[LocalDecl] = match goal {
+        Some(g) => &g.local_context,
+        None => snapshot
+            .current_goal()
+            .map_or(&[], |curr| curr.local_context.as_slice()),
+    };
+    Ok(infer(&expr, &env_guard, local_context, snapshot)?)
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(py_instantiate_mvars, m)?)?;
+    m.add_function(wrap_pyfunction!(py_whnf, m)?)?;
+    m.add_function(wrap_pyfunction!(py_is_def_eq, m)?)?;
+    m.add_function(wrap_pyfunction!(py_infer, m)?)?;
+
+    Ok(())
 }
