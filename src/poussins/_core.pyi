@@ -396,8 +396,19 @@ __all__ = [
     "let_",
     "pi",
     "const_",
-    "environment",
     "subgoal",
+    # Operations
+    "decompose_app",
+    "decompose_pi",
+    "instantiate_bvar",
+    "bind",
+    "shift",
+    "subst_expr",
+    "subst_fvar",
+    "instantiate_univ_level",
+    "collect_fvar_names",
+    "collect_mvar_ids",
+    "occurs_in_fvar",
     # Environment and Declaration classes
     "DefinitionDecl",
     "AxiomDecl",
@@ -407,6 +418,7 @@ __all__ = [
     "RecursorDecl",
     "Declaration",
     "Environment",
+    "environment",
     # Declaration Specs and Entry Points
     "AxiomSpec",
     "DefinitionSpec",
