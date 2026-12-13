@@ -42,7 +42,6 @@ pub(crate) fn unify_arc(
 ) -> Result<bool, KernelError> {
     let lhs_inst = instantiate_mvars_arc(lhs, snapshot)?;
     let rhs_inst = instantiate_mvars_arc(rhs, snapshot)?;
-
     if Arc::ptr_eq(&lhs_inst, &rhs_inst) || *lhs_inst == *rhs_inst {
         return Ok(true);
     }
@@ -60,7 +59,6 @@ pub(crate) fn unify_arc(
 
     let lhs_whnf = whnf_arc(&lhs_inst, env, snapshot)?;
     let rhs_whnf = whnf_arc(&rhs_inst, env, snapshot)?;
-
     if Arc::ptr_eq(&lhs_whnf, &rhs_whnf) || *lhs_whnf == *rhs_whnf {
         return Ok(true);
     }
@@ -69,11 +67,9 @@ pub(crate) fn unify_arc(
         (Expr::MVar(m1), Expr::MVar(m2)) if m1.id == m2.id => Ok(true),
         (Expr::MVar(m), other) => assign_goal(&m.id, other, env, snapshot),
         (other, Expr::MVar(m)) => assign_goal(&m.id, other, env, snapshot),
-
         (Expr::Sort(s1), Expr::Sort(s2)) => Ok(is_def_eq_univ_level(&s1.level, &s2.level)),
         (Expr::FVar(v1), Expr::FVar(v2)) => Ok(v1.name == v2.name),
         (Expr::BVar(b1), Expr::BVar(b2)) => Ok(b1.idx == b2.idx),
-
         (Expr::Const(c1), Expr::Const(c2)) => {
             if c1.name != c2.name || c1.levels.len() != c2.levels.len() {
                 return Ok(false);
@@ -84,16 +80,13 @@ pub(crate) fn unify_arc(
                 .zip(c2.levels.iter())
                 .all(|(l1, l2)| is_def_eq_univ_level(l1, l2)))
         }
-
         (Expr::Lit(l1), Expr::Lit(l2)) => unify_literal(&l1.lit, &l2.lit),
-
         (Expr::App(a1), Expr::App(a2)) => {
             if !unify_arc(&a1.f, &a2.f, env, snapshot)? {
                 return Ok(false);
             }
             unify_arc(&a1.arg, &a2.arg, env, snapshot)
         }
-
         (Expr::Lam(l1), Expr::Lam(l2)) => {
             if !unify_arc(&l1.t, &l2.t, env, snapshot)? {
                 return Ok(false);
@@ -103,7 +96,6 @@ pub(crate) fn unify_arc(
             let b2 = Arc::new(instantiate_bvar(&l2.body, &fresh));
             unify_arc(&b1, &b2, env, snapshot)
         }
-
         (Expr::Pi(p1), Expr::Pi(p2)) => {
             if !unify_arc(&p1.t, &p2.t, env, snapshot)? {
                 return Ok(false);
@@ -113,7 +105,6 @@ pub(crate) fn unify_arc(
             let b2 = Arc::new(instantiate_bvar(&p2.body, &fresh));
             unify_arc(&b1, &b2, env, snapshot)
         }
-
         (Expr::Let(l1), Expr::Let(l2)) => {
             if !unify_arc(&l1.t, &l2.t, env, snapshot)?
                 || !unify_arc(&l1.value, &l2.value, env, snapshot)?
@@ -125,7 +116,6 @@ pub(crate) fn unify_arc(
             let b2 = Arc::new(instantiate_bvar(&l2.body, &fresh));
             unify_arc(&b1, &b2, env, snapshot)
         }
-
         _ => Ok(false),
     }
 }
@@ -147,34 +137,24 @@ fn assign_goal(
 ) -> Result<bool, KernelError> {
     let rhs_inst = Arc::try_unwrap(instantiate_mvars_arc(&Arc::new(rhs.clone()), snapshot)?)
         .unwrap_or_else(|a| (*a).clone());
-
     let Some(goal) = snapshot.goals.get(goal_id).cloned() else {
         return Err(KernelError::InvalidValue {
             message: format!("Unknown goal '?{goal_id}' during unification"),
             expr: Some(rhs_inst),
         });
     };
-
     if let Some(existing) = &goal.assignment {
-        return unify_arc(
-            &Arc::new(existing.clone()),
-            &Arc::new(rhs_inst),
-            env,
-            snapshot,
-        );
+        return unify_arc(&Arc::new(existing.clone()), &Arc::new(rhs_inst), env, snapshot);
     }
-
     if occurs_in_goal(goal_id, &rhs_inst, snapshot)? {
         return Ok(false);
     }
-
     if !collect_fvar_names(&rhs_inst)
         .iter()
         .all(|name| goal.has_local_hypothesis(name))
     {
         return Ok(false);
     }
-
     snapshot.assign(goal_id, rhs_inst);
     Ok(true)
 }
@@ -216,15 +196,23 @@ fn occurs_inner(
             }
             Ok(false)
         }
-        Expr::App(app) => Ok(occurs_inner(target_goal_id, &app.f, snapshot, visited)?
-            || occurs_inner(target_goal_id, &app.arg, snapshot, visited)?),
-        Expr::Lam(lam) => Ok(occurs_inner(target_goal_id, &lam.t, snapshot, visited)?
-            || occurs_inner(target_goal_id, &lam.body, snapshot, visited)?),
-        Expr::Pi(pi) => Ok(occurs_inner(target_goal_id, &pi.t, snapshot, visited)?
-            || occurs_inner(target_goal_id, &pi.body, snapshot, visited)?),
-        Expr::Let(let_expr) => Ok(occurs_inner(target_goal_id, &let_expr.t, snapshot, visited)?
-            || occurs_inner(target_goal_id, &let_expr.value, snapshot, visited)?
-            || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?),
+        Expr::App(app) => {
+            Ok(occurs_inner(target_goal_id, &app.f, snapshot, visited)?
+                || occurs_inner(target_goal_id, &app.arg, snapshot, visited)?)
+        }
+        Expr::Lam(lam) => {
+            Ok(occurs_inner(target_goal_id, &lam.t, snapshot, visited)?
+                || occurs_inner(target_goal_id, &lam.body, snapshot, visited)?)
+        }
+        Expr::Pi(pi) => {
+            Ok(occurs_inner(target_goal_id, &pi.t, snapshot, visited)?
+                || occurs_inner(target_goal_id, &pi.body, snapshot, visited)?)
+        }
+        Expr::Let(let_expr) => {
+            Ok(occurs_inner(target_goal_id, &let_expr.t, snapshot, visited)?
+                || occurs_inner(target_goal_id, &let_expr.value, snapshot, visited)?
+                || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?)
+        }
         Expr::Lit(lit) => match &lit.lit {
             Literal::Nat(_) | Literal::String(_) => Ok(false),
         },

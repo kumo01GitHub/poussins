@@ -4,8 +4,10 @@
 //! (pure reduction, type inference, and definitional equality):
 //! - `instantiate_mvars`: transitively unfold solved expression metavariables
 //!   with cycle protection and `Arc` sharing.
-//! - `whnf`: instantiate metavariables and reduce to Weak Head Normal Form.
-//! - `is_def_eq`: check definitional equality after metavariable instantiation.
+//! - `whnf`: instantiate metavariables and reduce to Weak Head Normal Form under the
+//!   current active goal's local context.
+//! - `is_def_eq`: check definitional equality after metavariable instantiation under
+//!   the current active goal's local context.
 //! - `infer`: infer the type of expressions containing metavariables by unfolding
 //!   assigned goals and resolving open goal statements from `Snapshot::goals`.
 
@@ -21,7 +23,7 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
-use crate::kernel::reduction::whnf_arc_checked as kernel_whnf_arc_checked;
+use crate::kernel::reduction::whnf_arc_with_context_checked as kernel_whnf_arc_with_context_checked;
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
 
@@ -130,7 +132,15 @@ fn instantiate_mvars_inner(
 // Metavariable-Aware WHNF & Definitional Equality
 // ---------------------------------------------------------------------------
 
-/// Reduce `expr` to Weak Head Normal Form after instantiating solved metavariables.
+#[inline]
+fn current_goal_local_context(snapshot: &Snapshot) -> &[LocalDecl] {
+    snapshot
+        .current_goal()
+        .map_or(&[], |curr| curr.local_context.as_slice())
+}
+
+/// Reduce `expr` to Weak Head Normal Form after instantiating solved metavariables,
+/// using the active goal's local context (if any).
 pub fn whnf(expr: &Expr, env: &Environment, snapshot: &Snapshot) -> Result<Expr, KernelError> {
     let arc_res = whnf_arc(&Arc::new(expr.clone()), env, snapshot)?;
     Ok(Arc::try_unwrap(arc_res).unwrap_or_else(|a| (*a).clone()))
@@ -143,10 +153,12 @@ pub(crate) fn whnf_arc(
     snapshot: &Snapshot,
 ) -> Result<Arc<Expr>, KernelError> {
     let inst = instantiate_mvars_arc(expr, snapshot)?;
-    kernel_whnf_arc_checked(inst, env)
+    let local_context = current_goal_local_context(snapshot);
+    kernel_whnf_arc_with_context_checked(inst, env, local_context, &[])
 }
 
-/// Check definitional equality of `t` and `s` after instantiating solved metavariables.
+/// Check definitional equality of `t` and `s` after instantiating solved metavariables,
+/// using the active goal's local context (if any).
 pub fn is_def_eq(
     t: &Expr,
     s: &Expr,
@@ -155,7 +167,8 @@ pub fn is_def_eq(
 ) -> Result<bool, KernelError> {
     let t_inst = instantiate_mvars_arc(&Arc::new(t.clone()), snapshot)?;
     let s_inst = instantiate_mvars_arc(&Arc::new(s.clone()), snapshot)?;
-    Ok(is_def_eq_arc(t_inst, s_inst, env, &[] as &[LocalDecl]))
+    let local_context = current_goal_local_context(snapshot);
+    Ok(is_def_eq_arc(t_inst, s_inst, env, local_context))
 }
 
 // ---------------------------------------------------------------------------
