@@ -1,15 +1,14 @@
 """Length-indexed vector declarations."""
 from __future__ import annotations
 
-from ...ast import EConst, app, pi, sort, univ_levels
-from ..spec import InductiveSpec
+from .._core import InductiveSpec, const_, app, pi, sort
 
-VECTOR_IND_SPEC = InductiveSpec(
+VECTOR_SPEC = InductiveSpec(
     name="Vector",
-    type=pi(
+    ty=pi(
         (
             ("A", sort("u")),
-            ("n", EConst("Nat", ())),
+            ("n", const_("Nat")),
         ),
         sort("u")
     ),
@@ -21,9 +20,9 @@ VECTOR_IND_SPEC = InductiveSpec(
                     ("A", sort("u")),
                 ),
                 app(
-                    EConst("Vector", univ_levels(("u",))),
+                    const_("Vector", univ_levels=("u",)),
                     "A",
-                    EConst("Nat.zero", ()),
+                    const_("Nat.zero"),
                 ),
             )
         ),
@@ -32,21 +31,21 @@ VECTOR_IND_SPEC = InductiveSpec(
             pi(
                 (
                     ("A", sort("u")),
-                    ("n", EConst("Nat", ())),
+                    ("n", const_("Nat")),
                     ("head", "A"),
                     (
                         "tail",
                         app(
-                            EConst("Vector", univ_levels(("u",))),
+                            const_("Vector", univ_levels=("u",)),
                             "A",
                             "n",
                         ),
                     ),
                 ),
                 app(
-                    EConst("Vector", univ_levels(("u",))),
+                    const_("Vector", univ_levels=("u",)),
                     "A",
-                    app(EConst("Nat.succ", ()), "n"),
+                    app(const_("Nat.succ"), "n"),
                 ),
             )
         ),

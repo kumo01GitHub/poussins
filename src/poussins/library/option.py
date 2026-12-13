@@ -1,12 +1,11 @@
 """Optional-value declarations."""
 from __future__ import annotations
 
-from ...ast import EConst, app, pi, sort, univ_levels
-from ..spec import InductiveSpec
+from .._core import InductiveSpec, app, const_, pi, sort
 
-OPTION_IND_SPEC = InductiveSpec(
+OPTION_SPEC = InductiveSpec(
     name="Option",
-    type=pi(
+    ty=pi(
         (("A", sort("u")),),
         sort("u"),
     ),
@@ -15,7 +14,7 @@ OPTION_IND_SPEC = InductiveSpec(
             "Option.none",
             pi(
                 (("A", sort("u")),),
-                app(EConst("Option", univ_levels("u")), "A"),
+                app(const_("Option", univ_levels=("u",)), "A"),
             ),
         ),
         (
@@ -25,7 +24,7 @@ OPTION_IND_SPEC = InductiveSpec(
                     ("A", sort("u")),
                     ("value", "A"),
                 ),
-                app(EConst("Option", univ_levels("u")), "A"),
+                app(const_("Option", univ_levels=("u",)), "A"),
             ),
         ),
     ),

@@ -1,16 +1,15 @@
 """Unit declarations."""
 from __future__ import annotations
 
-from ...ast import EConst, Sort
-from ..spec import InductiveSpec
+from .._core import InductiveSpec, SORT_TYPE, const_
 
-UNIT_IND_SPEC = InductiveSpec(
+UNIT_SPEC = InductiveSpec(
     name="Unit",
-    type=Sort.TYPE.sort,
+    ty=SORT_TYPE,
     constructors=(
         (
             "Unit.unit",
-            EConst("Unit", ()),
+            const_("Unit"),
         ),
     ),
 )

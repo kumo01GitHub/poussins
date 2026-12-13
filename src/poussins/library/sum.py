@@ -1,12 +1,11 @@
 """Sum-type declarations."""
 from __future__ import annotations
 
-from ...ast import EConst, app, pi, sort, univ_levels
-from ..spec import InductiveSpec
+from .._core import InductiveSpec, pi, sort, app, const_
 
-SUM_IND_SPEC = InductiveSpec(
+SUM_SPEC = InductiveSpec(
     name="Sum",
-    type=pi(
+    ty=pi(
         (
             ("A", sort("u")),
             ("B", sort("u")),
@@ -22,7 +21,7 @@ SUM_IND_SPEC = InductiveSpec(
                     ("B", sort("u")),
                     ("value", "A"),
                 ),
-                app(EConst("Sum", univ_levels(("u",))), "A", "B"),
+                app(const_("Sum", univ_levels=("u",)), "A", "B"),
             )
         ),
         (
@@ -33,7 +32,7 @@ SUM_IND_SPEC = InductiveSpec(
                     ("B", sort("u")),
                     ("value", "B"),
                 ),
-                app(EConst("Sum", univ_levels(("u",))), "A", "B"),
+                app(const_("Sum", univ_levels=("u",)), "A", "B"),
             )
         ),
     )

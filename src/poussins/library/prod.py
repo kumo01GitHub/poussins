@@ -1,17 +1,16 @@
 """Direct-product declarations."""
 from __future__ import annotations
 
-from ...ast import EConst, UnivLevelMax, UnivLevelParam, app, pi, sort, univ_levels
-from ..spec import InductiveSpec
+from .._core import InductiveSpec, app, const_, sort, pi, univ_level_max
 
-PROD_IND_SPEC = InductiveSpec(
+PROD_SPEC = InductiveSpec(
     name="Prod",
-    type=pi(
+    ty=pi(
         (
             ("A", sort("u")),
             ("B", sort("v")),
         ),
-        sort(UnivLevelMax(UnivLevelParam("u"), UnivLevelParam("v"))),
+        sort(univ_level_max("u", "v")),
     ),
     constructors=(
         (
@@ -24,7 +23,7 @@ PROD_IND_SPEC = InductiveSpec(
                     ("snd", "B"),
                 ),
                 app(
-                    EConst("Prod", univ_levels(("u", "v"))),
+                    const_("Prod", univ_levels=("u", "v")),
                     "A",
                     "B",
                 ),
