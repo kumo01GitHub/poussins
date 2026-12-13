@@ -191,12 +191,260 @@ pub fn infer(
 }
 
 // ---------------------------------------------------------------------------
+// Definitional-Equality-Aware Subterm Rewriting (`rewrite_def_eq`)
+// ---------------------------------------------------------------------------
+
+static REWRITE_DEF_EQ_FVAR_ID: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+#[inline]
+fn fresh_rewrite_fvar() -> Expr {
+    let id = REWRITE_DEF_EQ_FVAR_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Expr::fvar(format!("#rw.{id}"))
+}
+
+#[inline]
+fn shift_for_depth(replacement: &Expr, depth: usize) -> Expr {
+    if depth > 0 && replacement.loose_bvar_range() > 0 {
+        crate::ast::ops::shift(replacement, depth as isize, 0)
+    } else {
+        replacement.clone()
+    }
+}
+
+/// Rewrite subterms in `expr` that are definitionally equal to `old` (under `env`,
+/// `local_context`, and solved metavariables in `snapshot`) into `new`.
+pub fn rewrite_def_eq(
+    expr: &Expr,
+    old: &Expr,
+    new: &Expr,
+    local_context: &[LocalDecl],
+    env: &Environment,
+    snapshot: &Snapshot,
+) -> Result<(Expr, bool), KernelError> {
+    let expr_inst = instantiate_mvars_arc(&Arc::new(expr.clone()), snapshot)?;
+    let old_inst = instantiate_mvars_arc(&Arc::new(old.clone()), snapshot)?;
+    let new_inst = instantiate_mvars_arc(&Arc::new(new.clone()), snapshot)?;
+
+    if *old_inst == *new_inst {
+        return Ok(((*expr_inst).clone(), false));
+    }
+
+    let (rewritten_arc, changed) = rewrite_def_eq_arc(
+        expr_inst,
+        &old_inst,
+        &new_inst,
+        0,
+        local_context,
+        env,
+        snapshot,
+    )?;
+    let out = Arc::try_unwrap(rewritten_arc).unwrap_or_else(|a| (*a).clone());
+    Ok((out, changed))
+}
+
+fn rewrite_def_eq_arc(
+    cur: Arc<Expr>,
+    old: &Arc<Expr>,
+    new: &Arc<Expr>,
+    depth: usize,
+    local_context: &[LocalDecl],
+    env: &Environment,
+    snapshot: &Snapshot,
+) -> Result<(Arc<Expr>, bool), KernelError> {
+    let shifted_old = if depth > 0 && old.loose_bvar_range() > 0 {
+        Arc::new(crate::ast::ops::shift(old, depth as isize, 0))
+    } else {
+        Arc::clone(old)
+    };
+
+    if is_def_eq_arc(Arc::clone(&cur), shifted_old, env, local_context) {
+        let replacement = shift_for_depth(new, depth);
+        return Ok((Arc::new(replacement), true));
+    }
+
+    match &*cur {
+        Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_) => {
+            Ok((cur, false))
+        }
+        Expr::Lit(lit) => match &lit.lit {
+            Literal::Nat(_) | Literal::String(_) => Ok((cur, false)),
+        },
+        Expr::App(app) => {
+            let (new_f, f_changed) = rewrite_def_eq_arc(
+                Arc::clone(&app.f),
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
+            let (new_arg, arg_changed) = rewrite_def_eq_arc(
+                Arc::clone(&app.arg),
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
+            if !f_changed && !arg_changed {
+                Ok((cur, false))
+            } else {
+                Ok((Arc::new(Expr::app(new_f, new_arg)), true))
+            }
+        }
+        Expr::Lam(lam) => {
+            let (new_t, t_changed) = rewrite_def_eq_arc(
+                Arc::clone(&lam.t),
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
+
+            let fvar = fresh_rewrite_fvar();
+            let fvar_name = match &fvar {
+                Expr::FVar(v) => v.name.clone(),
+                _ => unreachable!(),
+            };
+            let opened_body = Arc::new(crate::ast::ops::instantiate_bvar(&lam.body, &fvar));
+            let mut binder_ctx = local_context.to_vec();
+            binder_ctx.push(LocalDecl::hypothesis(fvar_name.clone(), (*new_t).clone()));
+
+            let (new_opened_body, body_changed) = rewrite_def_eq_arc(
+                opened_body,
+                old,
+                new,
+                depth + 1,
+                &binder_ctx,
+                env,
+                snapshot,
+            )?;
+
+            if !t_changed && !body_changed {
+                Ok((cur, false))
+            } else {
+                let rebound_body =
+                    Arc::new(crate::ast::ops::bind(&new_opened_body, &fvar_name));
+                Ok((
+                    Arc::new(Expr::lam(lam.var.clone(), new_t, rebound_body)),
+                    true,
+                ))
+            }
+        }
+        Expr::Pi(pi) => {
+            let (new_t, t_changed) = rewrite_def_eq_arc(
+                Arc::clone(&pi.t),
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
+
+            let fvar = fresh_rewrite_fvar();
+            let fvar_name = match &fvar {
+                Expr::FVar(v) => v.name.clone(),
+                _ => unreachable!(),
+            };
+            let opened_body = Arc::new(crate::ast::ops::instantiate_bvar(&pi.body, &fvar));
+            let mut binder_ctx = local_context.to_vec();
+            binder_ctx.push(LocalDecl::hypothesis(fvar_name.clone(), (*new_t).clone()));
+
+            let (new_opened_body, body_changed) = rewrite_def_eq_arc(
+                opened_body,
+                old,
+                new,
+                depth + 1,
+                &binder_ctx,
+                env,
+                snapshot,
+            )?;
+
+            if !t_changed && !body_changed {
+                Ok((cur, false))
+            } else {
+                let rebound_body =
+                    Arc::new(crate::ast::ops::bind(&new_opened_body, &fvar_name));
+                Ok((
+                    Arc::new(Expr::pi(pi.var.clone(), new_t, rebound_body)),
+                    true,
+                ))
+            }
+        }
+        Expr::Let(let_expr) => {
+            let (new_t, t_changed) = rewrite_def_eq_arc(
+                Arc::clone(&let_expr.t),
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
+            let (new_val, val_changed) = rewrite_def_eq_arc(
+                Arc::clone(&let_expr.value),
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
+
+            let fvar = fresh_rewrite_fvar();
+            let fvar_name = match &fvar {
+                Expr::FVar(v) => v.name.clone(),
+                _ => unreachable!(),
+            };
+            let opened_body =
+                Arc::new(crate::ast::ops::instantiate_bvar(&let_expr.body, &fvar));
+            let mut let_ctx = local_context.to_vec();
+            let_ctx.push(LocalDecl::let_binding(
+                fvar_name.clone(),
+                (*new_t).clone(),
+                (*new_val).clone(),
+            ));
+
+            let (new_opened_body, body_changed) = rewrite_def_eq_arc(
+                opened_body,
+                old,
+                new,
+                depth + 1,
+                &let_ctx,
+                env,
+                snapshot,
+            )?;
+
+            if !t_changed && !val_changed && !body_changed {
+                Ok((cur, false))
+            } else {
+                let rebound_body =
+                    Arc::new(crate::ast::ops::bind(&new_opened_body, &fvar_name));
+                Ok((
+                    Arc::new(Expr::let_(
+                        let_expr.var.clone(),
+                        new_t,
+                        new_val,
+                        rebound_body,
+                    )),
+                    true,
+                ))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // PyO3 Python Bindings
 // ---------------------------------------------------------------------------
 
-fn read_env(
-    env: &Arc<RwLock<Environment>>,
-) -> PyResult<std::sync::RwLockReadGuard<'_, Environment>> {
+fn read_env(env: &Arc<RwLock<Environment>>) -> PyResult<std::sync::RwLockReadGuard<'_, Environment>> {
     env.read()
         .map_err(|_| PyRuntimeError::new_err("Environment read lock poisoned"))
 }
@@ -241,11 +489,39 @@ pub fn py_infer(expr: Expr, manager: &ProofManager, goal: Option<&Goal>) -> PyRe
     Ok(infer(&expr, &env_guard, local_context, snapshot)?)
 }
 
+#[pyfunction]
+#[pyo3(name = "rewrite_def_eq", signature = (expr, old, new, manager, goal = None))]
+pub fn py_rewrite_def_eq(
+    expr: Expr,
+    old: crate::builders::expr::ExprInput,
+    new: crate::builders::expr::ExprInput,
+    manager: &ProofManager,
+    goal: Option<&Goal>,
+) -> PyResult<(Expr, bool)> {
+    let shared_env = manager.shared_env();
+    let env_guard = read_env(&shared_env)?;
+    let snapshot = manager.session().current_snapshot();
+    let local_context: &[LocalDecl] = match goal {
+        Some(g) => &g.local_context,
+        None => snapshot
+            .current_goal()
+            .map_or(&[], |curr| curr.local_context.as_slice()),
+    };
+    Ok(rewrite_def_eq(
+        &expr,
+        &old.0,
+        &new.0,
+        local_context,
+        &env_guard,
+        snapshot,
+    )?)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_instantiate_mvars, m)?)?;
     m.add_function(wrap_pyfunction!(py_whnf, m)?)?;
     m.add_function(wrap_pyfunction!(py_is_def_eq, m)?)?;
     m.add_function(wrap_pyfunction!(py_infer, m)?)?;
-
+    m.add_function(wrap_pyfunction!(py_rewrite_def_eq, m)?)?;
     Ok(())
 }

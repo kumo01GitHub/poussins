@@ -365,6 +365,13 @@ def instantiate_mvars(expr: Expr, manager: ProofManager) -> Expr: ...
 def whnf(expr: Expr, manager: ProofManager) -> Expr: ...
 def is_def_eq(t: Expr, s: Expr, manager: ProofManager) -> bool: ...
 def infer(expr: Expr, manager: ProofManager, goal: Goal | None = None) -> Expr: ...
+def rewrite_def_eq(
+    expr: Expr,
+    old: Expr | str,
+    new: Expr | str,
+    manager: ProofManager,
+    goal: Goal | None = None,
+) -> tuple[Expr, bool]: ...
 
 class CoreError(Exception):
     code: str
@@ -445,6 +452,11 @@ __all__ = [
     "collect_fvar_names",
     "collect_mvar_ids",
     "occurs_in_fvar",
+    "instantiate_mvars",
+    "whnf",
+    "is_def_eq",
+    "infer",
+    "rewrite_def_eq",
     # Environment and Declaration classes
     "DefinitionDecl",
     "AxiomDecl",
