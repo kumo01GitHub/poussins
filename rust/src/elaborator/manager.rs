@@ -87,6 +87,10 @@ impl ProofManager {
         })
     }
 
+    pub fn env(&self) -> PyEnvironment {
+        PyEnvironment::from_shared(Arc::clone(&self.env))
+    }
+
     /// Return the current active [`Goal`], or `None` if all goals are closed.
     pub fn current_goal(&self) -> Option<Goal> {
         self.session.current_snapshot().current_goal().cloned()

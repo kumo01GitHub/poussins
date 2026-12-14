@@ -67,6 +67,10 @@ impl PyEnvironment {
         }
     }
 
+    pub(crate) fn from_shared(inner: Arc<RwLock<Environment>>) -> Self {
+        Self { inner }
+    }
+
     /// Return a cloned `Arc` handle to the underlying shared environment.
     pub(crate) fn shared(&self) -> Arc<RwLock<Environment>> {
         Arc::clone(&self.inner)
