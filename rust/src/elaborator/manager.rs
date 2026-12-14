@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use crate::ast::expr::Expr;
 use crate::elaborator::calc::instantiate_mvars_arc;
 use crate::elaborator::engine::{
-    change as engine_change, close_goal as engine_close_goal,
+    change, close_goal as engine_close_goal,
     create_initial_snapshot as engine_create_initial_snapshot,
     refine_goal as engine_refine_goal,
 };
@@ -136,20 +136,29 @@ impl ProofManager {
         Ok(())
     }
 
-    /// Replace the current goal statement and/or local hypothesis types with
-    /// definitionally equal expressions in a single step.
-    #[pyo3(signature = (new_statement=None, hypothesis_updates=None))]
-    pub fn change(
-        &mut self,
-        new_statement: Option<Expr>,
-        hypothesis_updates: Option<Vec<(String, Expr)>>,
-    ) -> PyResult<()> {
-        let updates = hypothesis_updates.unwrap_or_default();
+/// Replace the current goal statement with a definitionally equal expression.
+    pub fn change_goal(&mut self, new_statement: Expr) -> PyResult<()> {
         let next = {
             let env_guard = read_env(&self.env)?;
-            engine_change(
+            change(
                 self.session.current_snapshot(),
-                new_statement,
+                Some(new_statement),
+                &[],
+                &env_guard,
+            )?
+        };
+        self.session.update_snapshot(next);
+        Ok(())
+    }
+
+    /// Replace a local hypothesis type with a definitionally equal expression.
+    pub fn change_hypothesis(&mut self, hyp_name: String, new_ty: Expr) -> PyResult<()> {
+        let updates = [(hyp_name, new_ty)];
+        let next = {
+            let env_guard = read_env(&self.env)?;
+            change(
+                self.session.current_snapshot(),
+                None,
                 &updates,
                 &env_guard,
             )?
