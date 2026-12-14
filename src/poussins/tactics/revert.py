@@ -1,49 +1,71 @@
 """Revert one or more hypotheses from the local context back into the goal."""
 from __future__ import annotations
 
-from ..ast import EApp, EFVar, EMetaVar, collect_free_vars, pi
+from .._core import (
+    Expr,
+    LocalDecl,
+    ProofManager,
+    app,
+    occurs_in_fvar,
+    pi,
+    subgoal,
+    var,
+)
 from ..errors import TacticError
-from ..kernel import Goal, ProofManager
-from .helpers import require_current_goal, requires_active_goal
+from .helpers import (
+    catch_core_error,
+    require_current_goal,
+    requires_active_goal,
+)
 
 
+@catch_core_error
 @requires_active_goal
 def revert(manager: ProofManager, hyp_names: str | list[str]) -> None:
     """Revert one or more hypotheses from the local context back into the goal."""
-    targets = [hyp_names] if isinstance(hyp_names, str) else hyp_names
-
+    targets = [hyp_names] if isinstance(hyp_names, str) else list(hyp_names)
     if not targets:
         raise TacticError("No hypothesis names provided.")
 
+    current_goal = require_current_goal(manager, tactic_name="revert")
+    working_context: list[LocalDecl] = list(current_goal.local_context)
+    reverted_binders: list[tuple[str, Expr]] = []
+    reverted_args: list[Expr] = []
+
     for hyp_name in targets:
-        current_goal = require_current_goal(manager)
+        hyp_idx = next(
+            (
+                i
+                for i in range(len(working_context) - 1, -1, -1)
+                if working_context[i].is_hypothesis()
+                and working_context[i].name == hyp_name
+            ),
+            None,
+        )
+        if hyp_idx is None:
+            raise TacticError(
+                f"Hypothesis '{hyp_name}' not found in local context."
+            )
 
-        if hyp_name not in current_goal.local_context:
-            raise TacticError(f"Hypothesis '{hyp_name}' not found in local context.")
+        trailing = working_context[hyp_idx + 1 :]
+        if any(decl.name == hyp_name for decl in trailing):
+            raise TacticError(
+                f"Cannot revert '{hyp_name}' because it is shadowed by a later declaration."
+            )
 
-        hyp_type = current_goal.context[hyp_name]
-
-        for name, expr in current_goal.local_context.items():
-            if name != hyp_name and hyp_name in collect_free_vars(expr):
+        for decl in trailing:
+            if occurs_in_fvar(hyp_name, decl.ty) or (
+                decl.value is not None and occurs_in_fvar(hyp_name, decl.value)
+            ):
                 raise TacticError(
-                    f"Cannot revert '{hyp_name}' because '{name}' depends on it."
+                    f"Cannot revert '{hyp_name}' because '{decl.name}' depends on it."
                 )
 
-        new_goal = Goal(
-            statement=pi(((hyp_name, hyp_type),), current_goal.statement),
-            context={
-                name: expr
-                for name, expr in current_goal.context.items()
-                if name != hyp_name
-            },
-            local_hypothesis_names=(
-                current_goal.local_hypothesis_names - {hyp_name}
-                if current_goal.local_hypothesis_names is not None
-                else None
-            ),
-        )
+        hyp_decl = working_context[hyp_idx]
+        working_context = [*working_context[:hyp_idx], *trailing]
+        reverted_binders.append((hyp_name, hyp_decl.ty))
+        reverted_args.append(var(hyp_name))
 
-        manager.refine_goal(
-            EApp(fn=EMetaVar(new_goal.id), arg=EFVar(hyp_name)),
-            [new_goal]
-        )
+    new_statement = pi(list(reversed(reverted_binders)), current_goal.statement)
+    new_goal, mvar = subgoal(new_statement, local_context=working_context)
+    manager.refine_goal(app(mvar, *reverted_args), [new_goal])

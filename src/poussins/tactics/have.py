@@ -1,22 +1,22 @@
 """Tactic for introducing intermediate assertions (have h : P)."""
 from __future__ import annotations
 
-from ..ast import (
-    EFVar,
-    EMetaVar,
-    EPi,
+from .._core import (
     Expr,
+    LocalDecl,
+    ProofManager,
     app,
     lam,
+    subgoal,
 )
-from ..kernel import Goal, ProofManager
 from .helpers import (
-    fresh_binder_name,
+    catch_core_error,
     require_current_goal,
     requires_active_goal,
 )
 
 
+@catch_core_error
 @requires_active_goal
 def have(manager: ProofManager, name: str, term: Expr) -> None:
     """Introduce an intermediate assertion (have h : P).
@@ -25,45 +25,22 @@ def have(manager: ProofManager, name: str, term: Expr) -> None:
     1. Context |- P
     2. Context, h : P |- G
     """
-    current_goal = require_current_goal(manager)
+    current_goal = require_current_goal(manager, tactic_name="have")
+    ctx = current_goal.local_context
 
-    used_hypothesis_names = (
-        set(current_goal.local_hypothesis_names)
-        if current_goal.local_hypothesis_names is not None
-        else set()
-    )
-    bound_name = fresh_binder_name(
-        name,
-        current_goal.local_context,
-        used_hypothesis_names,
-    )
+    used_names = {decl.name for decl in ctx}
+    bound_name = name
+    if bound_name in used_names:
+        idx = 1
+        while f"{name}_{idx}" in used_names:
+            idx += 1
+        bound_name = f"{name}_{idx}"
 
-    proof_goal = Goal(
-        statement=term,
-        context=current_goal.context,
-        local_hypothesis_names=current_goal.local_hypothesis_names,
+    proof_goal, proof_mvar = subgoal(term, local_context=ctx)
+    new_goal, goal_mvar = subgoal(
+        current_goal.statement,
+        local_context=[*ctx, LocalDecl(bound_name, term)],
     )
 
-    new_context = current_goal.context | {bound_name: term}
-    new_local_hypothesis_names = (
-        current_goal.local_hypothesis_names or frozenset()
-    ) | {bound_name}
-
-    new_goal = Goal(
-        statement=current_goal.statement,
-        context=new_context,
-        local_hypothesis_names=new_local_hypothesis_names,
-    )
-
-    p_to_g = EPi("_", term, current_goal.statement)
-    cut_fn = lam(
-        [("f", p_to_g)],
-        app(EFVar("f"), EMetaVar(proof_goal.id)),
-    )
-    cut_arg = lam(
-        [(bound_name, term)],
-        EMetaVar(new_goal.id),
-    )
-    assignment_expr = app(cut_fn, cut_arg)
-
-    manager.refine_goal(assignment_expr, [proof_goal, new_goal])
+    assignment = app(lam([(bound_name, term)], goal_mvar), proof_mvar)
+    manager.refine_goal(assignment, [proof_goal, new_goal])
