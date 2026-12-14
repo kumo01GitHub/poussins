@@ -445,7 +445,7 @@ __all__ = [
     "bind",
     "shift",
     "subst_expr",
-    "subst_fvar",
+    "subst_fvars",
     "instantiate_univ_level",
     "collect_fvar_names",
     "collect_mvar_ids",
