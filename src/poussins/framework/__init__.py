@@ -1,12 +1,5 @@
 """Public DSL layer: Prop, Axiom, Theorem, Example, and aliases."""
 from .axiom import Axiom
-from .declaration import (
-    declare_axiom,
-    declare_definition,
-    declare_inductive,
-    declare_quot,
-    declare_theorem,
-)
 from .definition import Definition
 from .environment import create_environment, create_standard_environment
 from .inductive import Inductive, inductive_type
@@ -28,11 +21,6 @@ __all__ = [
     # Environment
     "create_environment",
     "create_standard_environment",
-    "declare_axiom",
-    "declare_definition",
-    "declare_theorem",
-    "declare_inductive",
-    "declare_quot",
     # Axiom
     "Axiom",
     # Definition

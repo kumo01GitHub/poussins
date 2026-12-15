@@ -1,18 +1,18 @@
 """List: public-facing list-value DSL."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ...ast import Expr, app
-from ...environment import const
-from ...environment.library import LIST_IND_SPEC
+from ..._core import Expr, app, const_
+from ...library import LIST_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=LIST_IND_SPEC)
+@inductive_type(spec=LIST_SPEC)
 class List(Inductive):
     """Immutable wrapper for list expressions."""
 
@@ -39,22 +39,26 @@ class List(Inductive):
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.NIL_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=LIST_IND_SPEC.constructors[cls.NIL_IDX][0],
                         ),
                         elem_expr,
                     )
                 )
 
             @classmethod
-            def cons(cls, head: Inductive | Expr, tail: BoundList | Expr) -> BoundList:
+            def cons(
+                cls,
+                head: Inductive | Expr,
+                tail: BoundList | Expr,
+            ) -> BoundList:
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.CONS_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=LIST_IND_SPEC.constructors[cls.CONS_IDX][0],
                         ),
                         elem_expr,
                         cls.to_expr(head),

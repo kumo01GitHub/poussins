@@ -1,27 +1,36 @@
 """Quotient type framework wrapper."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ..ast import EFVar, EPi, Expr, app
-from ..environment import Environment, QuotientDeclaration, const
-from ..environment.library import (
-    EQ_IND_SPEC,
-    QUOT_DECLARATION,
-    QUOT_IND_DECLARATION,
-    QUOT_LIFT_DECLARATION,
-    QUOT_MK_DECLARATION,
-    QUOT_SOUND_DECLARATION,
+from .._core import (
+    Environment,
+    EPi,
+    Expr,
+    app,
+    const_,
+    declare_axiom,
+    declare_definition,
+    declare_inductive,
+    var,
 )
-from .declaration import declare_quot
+from ..library import EQ_SPEC
+from ..library.quot import (
+    QUOT_IND_SPEC,
+    QUOT_LIFT_SPEC,
+    QUOT_SOUND_SPEC,
+    QUOT_SPEC,
+)
+from .bound_var import BindableMixin
 from .definition import Definition
 from .environment import STANDARD_ENV
 from .inductive import Inductive
 
 
 @dataclass(frozen=True, init=False)
-class Quot:
+class Quot(BindableMixin):
     """Quotient type framework wrapper.
 
     Allows clean DSL syntax based on explicit AST expressions:
@@ -34,26 +43,44 @@ class Quot:
     env: ClassVar[Environment | None] = None
     value: Expr
 
-    def __init__(self, a: Quot | Inductive | Expr) -> None:
-        """Construct (Quot.mk .{u} A rel a) upon instantiation."""
+    def __init__(self, a: Quot | Inductive | Expr | str) -> None:
+        """Construct (Quot.mk .{u} A rel a) or a named quotient variable."""
         raise NotImplementedError
 
     @classmethod
     def type_ref(cls) -> Expr:
         """Return the type expression of the quotient type."""
-        return const(STANDARD_ENV, QUOT_DECLARATION.name)
+        env = cls.env
+        return const_(
+            QUOT_SPEC.name,
+            env=env if env is not None else STANDARD_ENV,
+        )
 
     @property
     def type(self) -> Expr:
         """Return the type expression of the quotient type."""
         return self.type_ref()
 
+    @property
+    @override
+    def bound_type(self) -> Expr:
+        """Return the type of the bound variable."""
+        return self.type
+
+    @property
+    @override
+    def bound_value(self) -> Expr:
+        """Return the value of the bound variable."""
+        return self.value
+
     @classmethod
-    def declare(cls, env: Environment) -> QuotientDeclaration:
-        """Declare the quotient type in the environment."""
-        declaration = declare_quot(env)
+    def declare(cls, env: Environment) -> None:
+        """Declare quotient specifications in the environment."""
+        declare_inductive(env, QUOT_SPEC)
+        declare_axiom(env, QUOT_SOUND_SPEC)
+        declare_definition(env, QUOT_LIFT_SPEC)
+        declare_definition(env, QUOT_IND_SPEC)
         cls.env = env
-        return declaration
 
     @classmethod
     def rel(cls) -> Expr:
@@ -61,15 +88,15 @@ class Quot:
         raise NotImplementedError
 
     @classmethod
-    def mk(cls, a: Quot | Inductive | Expr) -> Quot:
+    def mk(cls, a: Quot | Inductive | Expr | str) -> Quot:
         """Construct (Quot.mk .{u} A rel a)."""
         raise NotImplementedError
 
     @classmethod
     def sound(
         cls,
-        a: Quot | Inductive | Expr,
-        b: Quot | Inductive | Expr,
+        a: Quot | Inductive | Expr | str,
+        b: Quot | Inductive | Expr | str,
         h: Expr | str | None = None,
     ) -> Expr:
         """Construct (Quot.sound .{u} A r a b h)."""
@@ -78,10 +105,10 @@ class Quot:
     @classmethod
     def lift(
         cls,
-        type_b: Expr,
-        f: Definition | Expr,
-        compat: Expr,
-        q: Quot | Inductive | Expr,
+        type_b: Expr | str,
+        f: Definition | Expr | str,
+        compat: Expr | str,
+        q: Quot | Inductive | Expr | str,
     ) -> Expr:
         """Construct (Quot.lift .{u, v} A r B f compat q)."""
         raise NotImplementedError
@@ -89,9 +116,9 @@ class Quot:
     @classmethod
     def ind(
         cls,
-        motive: Expr,
-        h: Expr,
-        q: Quot | Inductive | Expr,
+        motive: Expr | str,
+        h: Expr | str,
+        q: Quot | Inductive | Expr | str,
     ) -> Expr:
         """Construct (Quot.ind .{u} A r motive h q)."""
         raise NotImplementedError
@@ -99,24 +126,20 @@ class Quot:
     @classmethod
     def eq(
         cls,
-        left: Quot | Expr,
-        right: Quot | Expr,
+        left: Quot | Inductive | Expr | str,
+        right: Quot | Inductive | Expr | str,
     ) -> Expr:
-        """Construct (Quot.eq .{u} A r left right)."""
+        """Construct (Eq (Quot A r) left right)."""
         raise NotImplementedError
 
     @classmethod
-    def to_expr(cls, obj: Quot | Expr) -> Expr:
-        """Return the underlying expression of a Quot instance or raw Expr."""
-        return obj.value if isinstance(obj, Quot) else obj
-
-    @staticmethod
-    def _to_expr(obj: Quot | Inductive | Expr) -> Expr:
-        """Extract underlying Expr from Quot instance, Inductive, or Expr."""
+    def to_expr(cls, obj: Quot | Inductive | Expr | str) -> Expr:
+        """Return the underlying expression of a Quot/Inductive/Expr/str."""
         if isinstance(obj, (Quot, Inductive)):
             return obj.value
-        else:
+        if isinstance(obj, Expr):
             return obj
+        return var(obj)
 
     @staticmethod
     def _extract_type_a(relation: Definition | Expr) -> Expr:
@@ -127,13 +150,13 @@ class Quot:
         if isinstance(relation, Definition):
             t = relation.type
             if isinstance(t, EPi):
-                return t.domain
+                return t.t
             raise TypeError(f"Definition type must be a Pi type (EPi), got {type(t)}")
         raise TypeError(
             f"Expected Definition to extract type A, got raw Expr {type(relation)}"
         )
 
-    def __class_getitem__(cls, relation: Definition | Expr):
+    def __class_getitem__(cls, relation: Definition | Expr) -> type[Quot]:
         """Return a Quot class bound to the given equivalence relation."""
         rel_expr = Definition.to_expr(relation)
         type_a = Quot._extract_type_a(relation)
@@ -143,13 +166,20 @@ class Quot:
             REL: ClassVar[Expr] = rel_expr
             TYPE_A: ClassVar[Expr] = type_a
 
-            def __init__(self, a: Quot | Inductive | Expr) -> None:
-                """Construct (Quot.mk .{u} A rel a) upon instantiation."""
+            def __init__(self, a: Quot | Inductive | Expr | str) -> None:
+                """Construct (Quot.mk .{u} A rel a) or a named quotient variable."""
+                if isinstance(a, str):
+                    object.__setattr__(self, "value", var(a))
+                    return
+                env = type(self).env
                 expr = app(
-                    const(STANDARD_ENV, QUOT_MK_DECLARATION.name),
+                    const_(
+                        QUOT_SPEC.constructors[0][0],
+                        env=env if env is not None else STANDARD_ENV,
+                    ),
                     BoundQuot.TYPE_A,
                     rel_expr,
-                    self._to_expr(a),
+                    cls.to_expr(a),
                 )
                 object.__setattr__(self, "value", expr)
 
@@ -157,8 +187,12 @@ class Quot:
             @classmethod
             def type_ref(cls) -> Expr:
                 """Return the type expression of the quotient type."""
+                env = cls.env
                 return app(
-                    const(STANDARD_ENV, QUOT_DECLARATION.name),
+                    const_(
+                        QUOT_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                    ),
                     BoundQuot.TYPE_A,
                     rel_expr,
                 )
@@ -168,93 +202,103 @@ class Quot:
             def rel(cls) -> Expr:
                 return cls.REL
 
-            @classmethod
             @override
-            def mk(cls, a: Quot | Inductive | Expr) -> BoundQuot:
+            @classmethod
+            def mk(cls, a: Quot | Inductive | Expr | str) -> BoundQuot:
                 """Construct (Quot.mk .{u} A rel a) and wrap it in BoundQuot."""
                 return cls(a)
 
-            @classmethod
             @override
+            @classmethod
             def sound(
                 cls,
-                a: Quot | Inductive | Expr,
-                b: Quot | Inductive | Expr,
+                a: Quot | Inductive | Expr | str,
+                b: Quot | Inductive | Expr | str,
                 h: Expr | str | None = None,
             ) -> Expr:
                 """Construct (Quot.sound .{u} A r a b h)."""
-                decl = QUOT_SOUND_DECLARATION
+                env = cls.env
+                fn = const_(
+                    QUOT_SOUND_SPEC.name,
+                    env=env if env is not None else STANDARD_ENV,
+                )
                 if h is None:
                     return app(
-                        const(STANDARD_ENV, decl.name),
+                        fn,
                         type_a,
                         rel_expr,
-                        cls._to_expr(a),
-                        cls._to_expr(b),
+                        cls.to_expr(a),
+                        cls.to_expr(b),
                     )
-                else:
-                    return app(
-                        const(STANDARD_ENV, decl.name),
-                        type_a,
-                        rel_expr,
-                        cls._to_expr(a),
-                        cls._to_expr(b),
-                        h if isinstance(h, Expr) else EFVar(h)
-                    )
+                return app(
+                    fn,
+                    type_a,
+                    rel_expr,
+                    cls.to_expr(a),
+                    cls.to_expr(b),
+                    h if isinstance(h, Expr) else var(h),
+                )
 
-            @classmethod
             @override
+            @classmethod
             def lift(
                 cls,
-                type_b: Expr,
-                f: Definition | Expr,
-                compat: Expr,
-                q: Quot | Inductive | Expr,
+                type_b: Expr | str,
+                f: Definition | Expr | str,
+                compat: Expr | str,
+                q: Quot | Inductive | Expr | str,
             ) -> Expr:
                 """Construct (Quot.lift .{u, v} A r B f compat q)."""
-                decl = QUOT_LIFT_DECLARATION
-                f_expr = Definition.to_expr(f)
+                env = cls.env
+                f_expr = Definition.to_expr(f) if isinstance(f, Definition) else f
                 return app(
-                    const(STANDARD_ENV, decl.name),
+                    const_(
+                        QUOT_LIFT_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                    ),
                     type_a,
                     rel_expr,
                     type_b,
                     f_expr,
                     compat,
-                    cls._to_expr(q),
+                    cls.to_expr(q),
                 )
 
-            @classmethod
             @override
+            @classmethod
             def ind(
                 cls,
-                motive: Expr,
-                h: Expr,
-                q: Quot | Inductive | Expr,
+                motive: Expr | str,
+                h: Expr | str,
+                q: Quot | Inductive | Expr | str,
             ) -> Expr:
                 """Construct (Quot.ind .{u} A r motive h q)."""
-                decl = QUOT_IND_DECLARATION
+                env = cls.env
                 return app(
-                    const(STANDARD_ENV, decl.name),
+                    const_(
+                        QUOT_IND_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                    ),
                     type_a,
                     rel_expr,
                     motive,
                     h,
-                    cls._to_expr(q),
+                    cls.to_expr(q),
                 )
 
-            @classmethod
             @override
+            @classmethod
             def eq(
                 cls,
-                left: Quot | Expr,
-                right: Quot | Expr,
+                left: Quot | Inductive | Expr | str,
+                right: Quot | Inductive | Expr | str,
             ) -> Expr:
-                """Construct (Quot.eq .{u} A r left right)."""
+                """Construct (Eq (Quot A r) left right)."""
+                env = cls.env
                 return app(
-                    const(
-                        cls.env if cls.env is not None else STANDARD_ENV,
-                        EQ_IND_SPEC.name
+                    const_(
+                        EQ_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
                     ),
                     cls.type_ref(),
                     cls.to_expr(left),

@@ -5,29 +5,15 @@ from copy import deepcopy
 from typing import Final
 from uuid import uuid4
 
-from ..ast import Expr
-from ..environment import Environment, TheoremDeclaration, TheoremSpec
+from .._core import Environment, Expr, ProofManager, TheoremSpec, declare_theorem
 from ..errors import FrameworkError
-from ..kernel import ProofManager
 from ..utils.logging import get_logger
-from .declaration import declare_theorem
 from .prop import Prop
 from .tactic_mixin import TacticMixin
 
 
 class Theorem(TacticMixin):
-    """A named proposition together with an interactive proof session.
-
-    Tactics can be applied as methods (via ProofScript) or as standalone functions
-    — both styles are equivalent::
-
-        th = Theorem("mp", (p >> q) >> p >> q, env)
-        th.intro("hpq")          # method style
-        intro(th.manager, "hpq")  # function style — also valid
-        th.intro("hp")
-        th.exact(EFVar("hp"))
-        th.qed(env)              # seals the proof and registers into env
-    """
+    """A named proposition together with an interactive proof session."""
 
     def __init__(
         self,
@@ -48,38 +34,34 @@ class Theorem(TacticMixin):
 
         self.logger.info(f"Theorem '{self.name}': {self.statement}")
 
-    def qed(self) -> TheoremDeclaration:
+    def qed(self) -> None:
         """Qualify the theorem.
 
         Verify that the proof is closed, extract the final proof term,
-        and register it into the given environment.
+        and register it into the environment.
         """
         if not self.is_closed:
             raise FrameworkError(
                 f"Theorem '{self.name}' cannot be closed: The proof is not finished."
             )
-
-        term = self.manager.current_term
+        term = self.manager.current_term()
         if term is None:
             raise FrameworkError(
                 f"Theorem '{self.name}' internal error: "
                 + "Failed to extract a valid proof term."
             )
-
-        declaration = declare_theorem(
+        declare_theorem(
             self.env,
             TheoremSpec(
                 name=self.name,
-                statement=self.statement,
-                term=term,
-            )
+                ty=self.statement,
+                value=term,
+            ),
         )
         self.logger.info(
             f"Theorem '{self.name}' is successfully proved: {self.statement}"
         )
         self.logger.info(f"==> {term}")
-
-        return declaration
 
 
 # Stylistic aliases for Theorem.
@@ -102,7 +84,7 @@ class Example(Theorem):
         statement: Prop | Expr,
         env: Environment,
     ) -> None:
-        """Create a anonymous theorem."""
+        """Create an anonymous theorem."""
         Theorem.__init__(
             self,
             name=f"__example:{uuid4()}__",

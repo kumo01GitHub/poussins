@@ -8,14 +8,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ...environment import const
-from ...environment.library import BOOL_IND_SPEC
+from ..._core import const_
+from ...library import BOOL_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=BOOL_IND_SPEC)
+@inductive_type(spec=BOOL_SPEC)
 class Bool(Inductive):
     """Immutable wrapper for boolean expressions."""
 
@@ -27,9 +27,9 @@ class Bool(Inductive):
         """Construct the true boolean value."""
         env = cls.env()
         return cls(
-            const(
+            const_(
+                cls.constructor_name(cls.TRUE_IDX),
                 env=env if env is not None else STANDARD_ENV,
-                name=cls.constructor_name(cls.TRUE_IDX),
             )
         )
 
@@ -38,8 +38,8 @@ class Bool(Inductive):
         """Construct the false boolean value."""
         env = cls.env()
         return cls(
-            const(
+            const_(
+                cls.constructor_name(cls.FALSE_IDX),
                 env=env if env is not None else STANDARD_ENV,
-                name=cls.constructor_name(cls.FALSE_IDX),
             )
         )

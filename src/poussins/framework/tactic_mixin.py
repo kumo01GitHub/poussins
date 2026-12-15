@@ -7,9 +7,7 @@ from collections.abc import Callable
 from logging import Logger
 from typing import Concatenate, Final
 
-from ..ast import EConst, EFVar, Expr, UnivLevelParam
-from ..environment import Declaration
-from ..kernel import ProofManager, ProofState
+from .._core import Expr, ProofManager, const_, var
 from ..tactics import (
     CasesPatterns,
     RCasesPattern,
@@ -56,7 +54,7 @@ type ExprLike = Expr | Prop | Inductive | str
 
 
 def log_tactic[**TacticParams](
-    func: Callable[Concatenate[TacticMixin, TacticParams], None]
+    func: Callable[Concatenate[TacticMixin, TacticParams], None],
 ) -> Callable[Concatenate[TacticMixin, TacticParams], None]:
     """Log the execution of a tactic method in ProofScript."""
 
@@ -64,24 +62,22 @@ def log_tactic[**TacticParams](
     def wrapper(
         self: TacticMixin,
         *args: TacticParams.args,
-        **kwargs: TacticParams.kwargs
+        **kwargs: TacticParams.kwargs,
     ) -> None:
-        self.logger.info(f"Executing '{func.__name__}' tactic with: {args} {kwargs}")
-
+        self.logger.info(
+            f"Executing '{func.__name__}' tactic with: {args} {kwargs}"
+        )
         result = func(self, *args, **kwargs)
-
         self.logger.info(f"After '{func.__name__}'")
-        current_goal = self.current_state.current_goal
+        current_goal = self.manager.current_goal()
         if current_goal is None:
             self.logger.info("==> None (proof is closed)")
         else:
             self.logger.info(f"==> Current goal ID: {current_goal.id}")
             self.logger.info(f"    {current_goal.statement}")
             self.logger.info("-" * 50)
-            if current_goal.local_context:
-                for name, expr in current_goal.local_context.items():
-                    self.logger.info(f"    {name}: {expr}")
-
+            for decl in current_goal.local_context:
+                self.logger.info(f"    {decl.name}: {decl.ty}")
         return result
 
     return wrapper
@@ -93,22 +89,17 @@ class TacticMixin(ABC):
     manager: Final[ProofManager]
     logger: Final[Logger]
 
-    def __init__(self, manager, logger) -> None:
+    def __init__(self, manager: ProofManager, logger: Logger) -> None:
         """Initialize the TacticMixin with a logger and proof manager."""
         self.manager = manager
         self.logger = logger
 
     @property
-    def current_state(self) -> ProofState:
-        """Return the current proof state."""
-        return self.manager.current_state
-
-    @property
     def is_closed(self) -> bool:
         """Return whether the proof has no remaining goals."""
-        return self.manager.is_closed
+        return self.manager.is_closed()
 
-    def undo(self):
+    def undo(self) -> None:
         """Revert the proof to the previous state."""
         self.manager.undo()
 
@@ -120,31 +111,27 @@ class TacticMixin(ABC):
         elif isinstance(term, Inductive):
             return Inductive.to_expr(term)
         elif isinstance(term, str):
-            current_goal = self.current_state.current_goal
+            current_goal = self.manager.current_goal()
             if current_goal is None:
                 raise ValueError(
                     f"Cannot convert string '{term}' to expression: "
                     + "No active goal to resolve local context."
                 )
             elif current_goal.has_local_hypothesis(term):
-                return EFVar(term)
+                return var(term)
             else:
-                decl = self.manager.env.get(term)
-                if isinstance(decl, Declaration):
-                    return EConst(
-                        name=term,
-                        levels=tuple(UnivLevelParam(p) for p in decl.level_params)
-                    )
-
+                env = self.manager.env()
+                if env.has(term):
+                    return const_(term, env=env)
             raise ValueError(
                 f"Cannot convert string '{term}' to expression: "
                 + "Not a local hypothesis or declared constant."
             )
+        raise TypeError(f"Unsupported expression-like term: {type(term)}")
 
-    # ------------------------------------------------------------------
+    # ------------------------------------------------------------------ #
     #  1. Forward Reasoning & Context
-    # ------------------------------------------------------------------
-
+    # ------------------------------------------------------------------ #
     @log_tactic
     def intro(self, as_: str) -> None:
         """Introduce a hypothesis with the given name into the local context."""
@@ -338,7 +325,7 @@ class TacticMixin(ABC):
         self,
         *,
         at: str | None = None,
-        unfolding: set[str] | None = None
+        unfolding: set[str] | None = None,
     ) -> None:
         """Simplify the current goal using definitional unfolding."""
         simpl(self.manager, at, unfolding)
@@ -348,7 +335,7 @@ class TacticMixin(ABC):
         self,
         *,
         at: str | None = None,
-        unfolding: set[str] | None = None
+        unfolding: set[str] | None = None,
     ) -> None:
         """Definitional simplify without expanding unnecessary definitions."""
         dsimp(self.manager, at, unfolding)
@@ -360,7 +347,7 @@ class TacticMixin(ABC):
 
     # ------------------------------------------------------------------
     # 5. Automation, Contradiction & Decision
-    # -----------------------------------------------------------------
+    # ------------------------------------------------------------------
 
     @log_tactic
     def exfalso(self) -> None:

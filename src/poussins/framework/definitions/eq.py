@@ -3,9 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...ast import Expr, Sort, app, lam, pi
-from ...environment import const
-from ...environment.library import EQ_IND_SPEC
+from ..._core import SORT_PROP, Expr, app, const_, lam, pi
+from ...library import EQ_SPEC
 from ..bound_var import BoundVarLike, normalize_bound_vars
 from ..definition import Definition
 from ..environment import STANDARD_ENV
@@ -28,11 +27,11 @@ class Eq(Definition):
         normalized = normalize_bound_vars(bound_vars)
         super().__init__(
             name=name,
-            type_=pi(normalized, Sort.PROP.sort,),
+            type_=pi(normalized, SORT_PROP),
             value=lam(
                 normalized,
                 app(
-                    const(STANDARD_ENV, EQ_IND_SPEC.name),
+                    const_(EQ_SPEC.name, env=STANDARD_ENV),
                     (
                         type_a.type_ref()
                         if isinstance(type_a, type) and issubclass(type_a, Inductive)

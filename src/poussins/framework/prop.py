@@ -18,28 +18,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import override
 
-from ..ast import (
-    EFVar,
-    EPi,
-    Expr,
-    Sort,
-    app,
-    lam,
-    pi,
+from .._core import SORT_PROP, Expr, app, const_, lam, pi, var
+from ..library import (
+    AND_SPEC,
+    EXISTS_SPEC,
+    FALSE_SPEC,
+    OR_SPEC,
+    TRUE_SPEC,
 )
-from ..environment import const
-from ..environment.library import (
-    AND_IND_SPEC,
-    EXISTS_IND_SPEC,
-    FALSE_IND_SPEC,
-    OR_IND_SPEC,
-    TRUE_IND_SPEC,
-)
-from .bound_var import (
-    BindableMixin,
-    BoundVarLike,
-    normalize_bound_vars,
-)
+from .bound_var import BindableMixin, BoundVarLike, normalize_bound_vars
 from .environment import STANDARD_ENV
 
 
@@ -49,28 +36,24 @@ class Prop(BindableMixin):
 
     statement: Expr
 
-    def __init__(
-        self,
-        statement: Expr | str,
-    ) -> None:
+    def __init__(self, statement: Expr | str) -> None:
         """Create a proposition from an expression or a named variable."""
         if isinstance(statement, Expr):
             object.__setattr__(self, "statement", statement)
         else:
-            object.__setattr__(self, "statement", EFVar(statement))
+            object.__setattr__(self, "statement", var(statement))
 
     @staticmethod
     def to_expr(prop_or_expr: Prop | Expr) -> Expr:
         """Return the underlying expression for a proposition-like value."""
         if isinstance(prop_or_expr, Prop):
             return prop_or_expr.statement
-        else:
-            return prop_or_expr
+        return prop_or_expr
 
     @classmethod
     def type_ref(cls) -> Expr:
         """Return the type expression of propositions (Prop)."""
-        return Sort.PROP.sort
+        return SORT_PROP
 
     @property
     def type(self) -> Expr:
@@ -96,35 +79,25 @@ class Prop(BindableMixin):
     @classmethod
     def top(cls) -> Prop:
         """⊤ (True)."""
-        return cls(
-            const(
-                env=STANDARD_ENV,
-                name=TRUE_IND_SPEC.name,
-            )
-        )
+        return cls(const_(TRUE_SPEC.name, env=STANDARD_ENV))
 
     @classmethod
     def bottom(cls) -> Prop:
         """⊥ (False)."""
-        return cls(
-            const(
-                env=STANDARD_ENV,
-                name=FALSE_IND_SPEC.name,
-            )
-        )
+        return cls(const_(FALSE_SPEC.name, env=STANDARD_ENV))
 
     @classmethod
     def forall(cls, bound_vars: BoundVarLike, body: Prop | Expr | None) -> Prop:
         """Construct a universal quantifier proposition.
 
-        The interface is intentionally explicit: a tuple of ``(name, type)``
-        bound variables and a single body expression. If `body` is omitted (None),
-        it defaults to the proposition sort (`Prop`).
+        The interface is intentionally explicit: a tuple of ``(name, type)`` bound
+        variables and a single body expression.
+        If `body` is omitted (None), it defaults to the proposition sort (`Prop`).
         """
         return cls(
             pi(
                 normalize_bound_vars(bound_vars),
-                cls.to_expr(body if body is not None else Sort.PROP.sort)
+                cls.to_expr(body if body is not None else SORT_PROP),
             )
         )
 
@@ -136,18 +109,13 @@ class Prop(BindableMixin):
         or a Sequence of bound variables.
         """
         normalized = normalize_bound_vars(bound_vars)
-        expr = cls.to_expr(body if body is not None else Sort.PROP.sort)
-
+        expr = cls.to_expr(body if body is not None else SORT_PROP)
         for name, type_ in reversed(normalized):
             expr = app(
-                const(
-                    env=STANDARD_ENV,
-                    name=EXISTS_IND_SPEC.name,
-                ),
+                const_(EXISTS_SPEC.name, env=STANDARD_ENV),
                 type_,
                 lam(((name, type_),), expr),
             )
-
         return cls(expr)
 
     # ------------------------------------------------------------------
@@ -156,18 +124,15 @@ class Prop(BindableMixin):
 
     def __rshift__(self, other: Prop | Expr) -> Prop:
         """P >> Q  →  P → Q  (implication)."""
-        return Prop(EPi(var="_", domain=self.statement, body=self.to_expr(other)))
+        return Prop(pi([("_", self.statement)], self.to_expr(other)))
 
     def __and__(self, other: Prop | Expr) -> Prop:
         """P & Q  →  P ∧ Q  (conjunction)."""
         return Prop(
             app(
-                const(
-                    env=STANDARD_ENV,
-                    name=AND_IND_SPEC.name,
-                ),
+                const_(AND_SPEC.name, env=STANDARD_ENV),
                 self.statement,
-                self.to_expr(other)
+                self.to_expr(other),
             )
         )
 
@@ -175,24 +140,15 @@ class Prop(BindableMixin):
         """P | Q  →  P ∨ Q  (disjunction)."""
         return Prop(
             app(
-                const(
-                    env=STANDARD_ENV,
-                    name=OR_IND_SPEC.name,
-                ),
+                const_(OR_SPEC.name, env=STANDARD_ENV),
                 self.statement,
-                self.to_expr(other)
+                self.to_expr(other),
             )
         )
 
     def __invert__(self) -> Prop:
         """~P  →  P → ⊥  (negation)."""
-        return Prop(
-            EPi(
-                var="_",
-                domain=self.statement,
-                body=self.to_expr(self.bottom())
-            )
-        )
+        return Prop(pi([("_", self.statement)], self.to_expr(self.bottom())))
 
     # ------------------------------------------------------------------
     # Equality / hashing — delegate to Expr

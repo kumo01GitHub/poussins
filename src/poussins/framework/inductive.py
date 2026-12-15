@@ -1,19 +1,22 @@
 """Inductive type expressions."""
+
 from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ..ast import (
-    EFVar,
+from .._core import (
+    Environment,
     Expr,
+    InductiveSpec,
     app,
+    const_,
+    declare_inductive,
+    var,
 )
-from ..environment import Environment, InductiveDeclaration, InductiveSpec, const
-from ..environment.library import EQ_IND_SPEC
+from ..library import EQ_SPEC
 from .bound_var import BindableMixin
-from .declaration import declare_inductive
 from .environment import STANDARD_ENV
 
 
@@ -31,16 +34,15 @@ class Inductive(BindableMixin, ABC):
         if isinstance(value, Expr):
             object.__setattr__(self, "value", value)
         else:
-            object.__setattr__(self, "value", EFVar(value))
+            object.__setattr__(self, "value", var(value))
 
     @classmethod
-    def declare(cls, env: Environment) -> InductiveDeclaration:
+    def declare(cls, env: Environment) -> None:
         """Declare the inductive type in the environment."""
         if cls.SPEC is None:
             raise NotImplementedError
-        declaration = declare_inductive(env, cls.SPEC)
+        declare_inductive(env, cls.SPEC)
         cls._env = env
-        return declaration
 
     @classmethod
     def env(cls) -> Environment | None:
@@ -68,7 +70,10 @@ class Inductive(BindableMixin, ABC):
     def type_ref(cls) -> Expr:
         """Return the type expression of this inductive type."""
         env = cls.env()
-        return const(env if env is not None else STANDARD_ENV, cls.spec().name)
+        return const_(
+            cls.spec().name,
+            env=env if env is not None else STANDARD_ENV,
+        )
 
     @property
     def type(self) -> Expr:
@@ -84,9 +89,9 @@ class Inductive(BindableMixin, ABC):
         """Return the equality proposition between two inductive values."""
         env = cls.env()
         return app(
-            const(
-                env if env is not None else STANDARD_ENV,
-                EQ_IND_SPEC.name
+            const_(
+                EQ_SPEC.name,
+                env=env if env is not None else STANDARD_ENV,
             ),
             cls.type_ref(),
             cls.to_expr(left),
@@ -112,7 +117,6 @@ def inductive_type[T: Inductive](spec: InductiveSpec):
     def decorator(cls: type[T]) -> type[T]:
         cls.SPEC = spec
         cls._env = None
-
         return cls
 
     return decorator

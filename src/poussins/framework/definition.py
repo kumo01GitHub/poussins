@@ -3,9 +3,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..ast import Expr
-from ..environment import DefinitionDeclaration, DefinitionSpec, Environment
-from .declaration import declare_definition
+from .._core import (
+    DefinitionSpec,
+    Environment,
+    Expr,
+    declare_definition,
+)
 
 
 @dataclass(frozen=True, init=False)
@@ -15,30 +18,34 @@ class Definition:
     name: str
     type: Expr
     value: Expr
+    is_opaque: bool
 
     def __init__(
         self,
         name: str,
         type_: Expr,
         value: Expr,
+        is_opaque: bool = False,
     ) -> None:
         """Create a definition."""
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "type", type_)
         object.__setattr__(self, "value", value)
+        object.__setattr__(self, "is_opaque", is_opaque)
 
     @staticmethod
     def to_expr(value: Definition | Expr) -> Expr:
         """Return the underlying expression."""
         return value.value if isinstance(value, Definition) else value
 
-    def declare(self, env: Environment) -> DefinitionDeclaration:
+    def declare(self, env: Environment) -> None:
         """Declare the definition in the environment."""
-        return declare_definition(
-            env=env,
-            spec=DefinitionSpec(
+        declare_definition(
+            env,
+            DefinitionSpec(
                 name=self.name,
-                type=self.type,
+                ty=self.type,
                 value=self.value,
+                is_opaque=self.is_opaque,
             ),
         )

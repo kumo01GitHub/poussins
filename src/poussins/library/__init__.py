@@ -15,18 +15,18 @@ from .logic import (
 from .nat import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
-    NAT_SPEC,
     NAT_MOD_SPEC,
     NAT_MUL_SPEC,
+    NAT_SPEC,
     NAT_SUB_SPEC,
 )
 from .option import OPTION_SPEC
 from .prod import PROD_SPEC
 from .quot import (
-    QUOT_SPEC,
     QUOT_IND_SPEC,
     QUOT_LIFT_SPEC,
     QUOT_SOUND_SPEC,
+    QUOT_SPEC,
 )
 from .sigma import SIGMA_SPEC
 from .sum import SUM_SPEC

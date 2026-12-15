@@ -4,15 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ...ast import Expr, app
-from ...environment import const
-from ...environment.library import SUM_IND_SPEC
+from ..._core import Expr, app, const_
+from ...library import SUM_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=SUM_IND_SPEC)
+@inductive_type(spec=SUM_SPEC)
 class Sum(Inductive):
     """Immutable wrapper for sum-type expressions."""
 
@@ -48,9 +47,9 @@ class Sum(Inductive):
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.INL_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=SUM_IND_SPEC.constructors[cls.INL_IDX][0],
                         ),
                         left_expr,
                         right_expr,
@@ -63,9 +62,9 @@ class Sum(Inductive):
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.INR_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=SUM_IND_SPEC.constructors[cls.INR_IDX][0],
                         ),
                         left_expr,
                         right_expr,
