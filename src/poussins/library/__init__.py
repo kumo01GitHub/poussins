@@ -1,70 +1,68 @@
 """Standard declarations."""
-from .bool import BOOL_IND_SPEC
-from .empty import EMPTY_IND_SPEC
-from .equality import EQ_IND_SPEC, EQ_SYMM_DEF_SPEC, EQ_TRANS_DEF_SPEC
-from .fin import FIN_IND_SPEC
-from .list import LIST_IND_SPEC
+from .bool import BOOL_SPEC
+from .empty import EMPTY_SPEC
+from .equality import EQ_SPEC, EQ_SYMM_SPEC, EQ_TRANS_SPEC
+from .fin import FIN_SPEC
+from .list import LIST_SPEC
 from .logic import (
-    AND_IND_SPEC,
-    EXISTS_IND_SPEC,
-    FALSE_IND_SPEC,
-    NOT_DEF_SPEC,
-    OR_IND_SPEC,
-    TRUE_IND_SPEC,
+    AND_SPEC,
+    EXISTS_SPEC,
+    FALSE_SPEC,
+    NOT_SPEC,
+    OR_SPEC,
+    TRUE_SPEC,
 )
 from .nat import (
-    NAT_ADD_DEF_SPEC,
-    NAT_DIV_DEF_SPEC,
-    NAT_IND_SPEC,
-    NAT_MOD_DEF_SPEC,
-    NAT_MUL_DEF_SPEC,
-    NAT_SUB_DEF_SPEC,
+    NAT_ADD_SPEC,
+    NAT_DIV_SPEC,
+    NAT_SPEC,
+    NAT_MOD_SPEC,
+    NAT_MUL_SPEC,
+    NAT_SUB_SPEC,
 )
-from .option import OPTION_IND_SPEC
-from .prod import PROD_IND_SPEC
+from .option import OPTION_SPEC
+from .prod import PROD_SPEC
 from .quot import (
-    QUOT_DECLARATION,
-    QUOT_IND_DECLARATION,
-    QUOT_LIFT_DECLARATION,
-    QUOT_MK_DECLARATION,
-    QUOT_SOUND_DECLARATION,
+    QUOT_SPEC,
+    QUOT_IND_SPEC,
+    QUOT_LIFT_SPEC,
+    QUOT_SOUND_SPEC,
 )
-from .sigma import SIGMA_IND_SPEC
-from .sum import SUM_IND_SPEC
-from .unit import UNIT_IND_SPEC
-from .vector import VECTOR_IND_SPEC
+from .sigma import SIGMA_SPEC
+from .sum import SUM_SPEC
+from .unit import UNIT_SPEC
+from .vector import VECTOR_SPEC
 
 __all__ = [
     # Inductive declarations
-    "EQ_IND_SPEC",
-    "EQ_SYMM_DEF_SPEC",
-    "EQ_TRANS_DEF_SPEC",
-    "TRUE_IND_SPEC",
-    "FALSE_IND_SPEC",
-    "AND_IND_SPEC",
-    "OR_IND_SPEC",
-    "NOT_DEF_SPEC",
-    "EXISTS_IND_SPEC",
-    "EMPTY_IND_SPEC",
-    "UNIT_IND_SPEC",
-    "BOOL_IND_SPEC",
-    "NAT_IND_SPEC",
-    "NAT_ADD_DEF_SPEC",
-    "NAT_SUB_DEF_SPEC",
-    "NAT_MUL_DEF_SPEC",
-    "NAT_DIV_DEF_SPEC",
-    "NAT_MOD_DEF_SPEC",
-    "LIST_IND_SPEC",
-    "VECTOR_IND_SPEC",
-    "FIN_IND_SPEC",
-    "PROD_IND_SPEC",
-    "SIGMA_IND_SPEC",
-    "SUM_IND_SPEC",
-    "OPTION_IND_SPEC",
+    "EQ_SPEC",
+    "EQ_SYMM_SPEC",
+    "EQ_TRANS_SPEC",
+    "TRUE_SPEC",
+    "FALSE_SPEC",
+    "AND_SPEC",
+    "OR_SPEC",
+    "NOT_SPEC",
+    "EXISTS_SPEC",
+    "EMPTY_SPEC",
+    "UNIT_SPEC",
+    "BOOL_SPEC",
+    "NAT_SPEC",
+    "NAT_ADD_SPEC",
+    "NAT_SUB_SPEC",
+    "NAT_MUL_SPEC",
+    "NAT_DIV_SPEC",
+    "NAT_MOD_SPEC",
+    "LIST_SPEC",
+    "VECTOR_SPEC",
+    "FIN_SPEC",
+    "PROD_SPEC",
+    "SIGMA_SPEC",
+    "SUM_SPEC",
+    "OPTION_SPEC",
     # Quotient declarations
-    "QUOT_DECLARATION",
-    "QUOT_MK_DECLARATION",
-    "QUOT_LIFT_DECLARATION",
-    "QUOT_IND_DECLARATION",
-    "QUOT_SOUND_DECLARATION",
+    "QUOT_SPEC",
+    "QUOT_LIFT_SPEC",
+    "QUOT_IND_SPEC",
+    "QUOT_SOUND_SPEC",
 ]
