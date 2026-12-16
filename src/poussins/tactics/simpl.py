@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-from .._core import (
+from ..core import (
     DefinitionDecl,
     EApp,
     EConst,

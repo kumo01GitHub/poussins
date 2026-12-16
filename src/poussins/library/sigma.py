@@ -1,7 +1,7 @@
 """Dependent-pair declarations."""
 from __future__ import annotations
 
-from .._core import InductiveSpec, app, const_, pi, sort, univ_level_imax
+from ..core import InductiveSpec, app, const_, pi, sort, univ_level_imax
 
 SIGMA_SPEC = InductiveSpec(
     name="Sigma",

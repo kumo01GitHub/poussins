@@ -1,5 +1,5 @@
 """Tactic for applying an expression to the current goal."""
-from .._core import (
+from ..core import (
     EPi,
     Expr,
     Goal,

@@ -6,7 +6,7 @@ from abc import ABC
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from .._core import (
+from ..core import (
     Environment,
     Expr,
     InductiveSpec,

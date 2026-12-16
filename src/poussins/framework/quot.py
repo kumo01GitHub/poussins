@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from .._core import (
+from ..core import (
     Environment,
     EPi,
     Expr,

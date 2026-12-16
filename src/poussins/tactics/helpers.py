@@ -6,7 +6,7 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Concatenate
 
-from .._core import (
+from ..core import (
     CoreError,
     EConst,
     ESort,

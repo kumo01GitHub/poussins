@@ -1,7 +1,7 @@
 """Equality tactics including reflexivity, symmetry, and transitivity."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     Expr,
     ProofManager,
     app,

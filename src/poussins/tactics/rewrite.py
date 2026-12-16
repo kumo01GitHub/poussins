@@ -1,7 +1,7 @@
 """Rewrite tactic for equality substitution."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     EConst,
     Expr,
     LocalDecl,

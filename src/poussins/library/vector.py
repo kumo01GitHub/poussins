@@ -1,7 +1,7 @@
 """Length-indexed vector declarations."""
 from __future__ import annotations
 
-from .._core import InductiveSpec, app, const_, pi, sort
+from ..core import InductiveSpec, app, const_, pi, sort
 
 VECTOR_SPEC = InductiveSpec(
     name="Vector",

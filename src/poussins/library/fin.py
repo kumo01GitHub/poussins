@@ -1,7 +1,7 @@
 """Finite-index declarations."""
 from __future__ import annotations
 
-from .._core import SORT_TYPE, InductiveSpec, app, const_, pi
+from ..core import SORT_TYPE, InductiveSpec, app, const_, pi
 
 FIN_SPEC = InductiveSpec(
     name="Fin",

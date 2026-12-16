@@ -1,7 +1,7 @@
 """Revert one or more hypotheses from the local context back into the goal."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     Expr,
     LocalDecl,
     ProofManager,

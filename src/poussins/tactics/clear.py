@@ -1,7 +1,7 @@
 """Tactic for removing a local hypothesis or binding from the current goal context."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     Expr,
     LocalDecl,
     ProofManager,

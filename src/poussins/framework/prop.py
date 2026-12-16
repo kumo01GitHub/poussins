@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import override
 
-from .._core import SORT_PROP, Expr, app, const_, lam, pi, var
+from ..core import SORT_PROP, Expr, app, const_, lam, pi, var
 from ..library import (
     AND_SPEC,
     EXISTS_SPEC,

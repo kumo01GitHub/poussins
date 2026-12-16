@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from .._core import (
+from ..core import (
     EPi,
     Expr,
     LocalDecl,

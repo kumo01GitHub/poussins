@@ -1,7 +1,7 @@
 """Tactic for performing structural induction over an inductive hypothesis."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     ConstructorDecl,
     EConst,
     EPi,

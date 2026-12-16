@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from .._core import Expr, Goal, ProofManager
+from ..core import Expr, Goal, ProofManager
 from .helpers import catch_core_error, requires_active_goal
 
 

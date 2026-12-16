@@ -1,7 +1,7 @@
 """Tactic for specializing a hypothesis with an argument (specialize h a)."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     EPi,
     Expr,
     LocalDecl,

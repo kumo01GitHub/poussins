@@ -7,7 +7,7 @@ from collections.abc import Callable
 from logging import Logger
 from typing import Concatenate, Final
 
-from .._core import Expr, ProofManager, const_, var
+from ..core import Expr, ProofManager, const_, var
 from ..tactics import (
     CasesPatterns,
     RCasesPattern,

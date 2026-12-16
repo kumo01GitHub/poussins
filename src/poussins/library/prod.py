@@ -1,7 +1,7 @@
 """Direct-product declarations."""
 from __future__ import annotations
 
-from .._core import InductiveSpec, app, const_, pi, sort, univ_level_max
+from ..core import InductiveSpec, app, const_, pi, sort, univ_level_max
 
 PROD_SPEC = InductiveSpec(
     name="Prod",

@@ -1,7 +1,7 @@
 """Sum-type declarations."""
 from __future__ import annotations
 
-from .._core import InductiveSpec, app, const_, pi, sort
+from ..core import InductiveSpec, app, const_, pi, sort
 
 SUM_SPEC = InductiveSpec(
     name="Sum",

@@ -1,7 +1,7 @@
 """Tactic for replacing the current goal or local hypothesis with a equal expression."""
 from __future__ import annotations
 
-from .._core import Expr, ProofManager
+from ..core import Expr, ProofManager
 from .helpers import catch_core_error, requires_active_goal
 
 

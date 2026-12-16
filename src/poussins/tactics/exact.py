@@ -1,7 +1,7 @@
 """Tactics for closing goals with exact terms or assumptions."""
 from __future__ import annotations
 
-from .._core import Expr, ProofManager, is_def_eq, var
+from ..core import Expr, ProofManager, is_def_eq, var
 from ..errors import TacticError
 from .helpers import catch_core_error, require_current_goal, requires_active_goal
 

@@ -5,7 +5,7 @@ from copy import deepcopy
 from typing import Final
 from uuid import uuid4
 
-from .._core import Environment, Expr, ProofManager, TheoremSpec, declare_theorem
+from ..core import Environment, Expr, ProofManager, TheoremSpec, declare_theorem
 from ..errors import FrameworkError
 from ..utils.logging import get_logger
 from .prop import Prop

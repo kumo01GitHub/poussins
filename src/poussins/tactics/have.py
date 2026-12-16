@@ -1,7 +1,7 @@
 """Tactic for introducing intermediate assertions (have h : P)."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     Expr,
     LocalDecl,
     ProofManager,

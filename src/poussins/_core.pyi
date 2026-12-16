@@ -409,9 +409,6 @@ class BuilderError(CoreError):
 
 __all__ = [
     # AST classes
-    "Expr",
-    "Literal",
-    "UnivLevel",
     "UnivLevelZero",
     "UnivLevelSucc",
     "UnivLevelParam",
@@ -467,7 +464,6 @@ __all__ = [
     "ConstructorDecl",
     "RecursorRule",
     "RecursorDecl",
-    "Declaration",
     "Environment",
     "environment",
     # Declaration Specs and Entry Points

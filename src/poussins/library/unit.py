@@ -1,7 +1,7 @@
 """Unit declarations."""
 from __future__ import annotations
 
-from .._core import SORT_TYPE, InductiveSpec, const_
+from ..core import SORT_TYPE, InductiveSpec, const_
 
 UNIT_SPEC = InductiveSpec(
     name="Unit",

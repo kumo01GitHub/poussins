@@ -1,7 +1,7 @@
 """Tactics for basic logical transformations."""
 from __future__ import annotations
 
-from .._core import (
+from ..core import (
     EPi,
     Expr,
     ProofManager,

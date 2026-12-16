@@ -1,5 +1,5 @@
 """Environment factories."""
-from .._core import Environment, environment
+from ..core import Environment, environment
 from ..library import (
     AND_SPEC,
     BOOL_SPEC,

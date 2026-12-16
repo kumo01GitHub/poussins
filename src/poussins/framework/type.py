@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import override
 
-from .._core import SORT_TYPE, Expr, UnivLevel, sort, univ_level, var
+from ..core import SORT_TYPE, Expr, UnivLevel, sort, univ_level, var
 from .bound_var import BindableMixin
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .._core import (
+from ..core import (
     AxiomSpec,
     Expr,
     declare_axiom,

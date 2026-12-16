@@ -1,7 +1,7 @@
 """List declarations."""
 from __future__ import annotations
 
-from .._core import InductiveSpec, app, const_, pi, sort
+from ..core import InductiveSpec, app, const_, pi, sort
 
 LIST_SPEC = InductiveSpec(
     name="List",

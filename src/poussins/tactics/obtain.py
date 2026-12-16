@@ -1,7 +1,7 @@
 """Introduce a hypothesis by destructing a proof term according to a pattern."""
 from __future__ import annotations
 
-from .._core import EFVar, Expr, ProofManager, infer
+from ..core import EFVar, Expr, ProofManager, infer
 from .cases import RCasesPattern, rcases
 from .exact import exact
 from .have import have
