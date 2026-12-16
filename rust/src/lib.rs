@@ -15,6 +15,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     environment::register(m)?;
     state::register(m)?;
     elaborator::register(m)?;
+    error::register(m)?;
 
     Ok(())
 }
