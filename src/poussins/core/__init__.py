@@ -67,6 +67,8 @@ from .._core import (
     KernelStateError,
     KernelValueError,
     BuilderError,
+    SORT_PROP,
+    SORT_TYPE,
 )
 
 
@@ -95,6 +97,9 @@ __all__ = [
     "ELet",
     "ELit",
     "EMVar",
+    # Sort constants
+    "SORT_PROP",
+    "SORT_TYPE",
     # Goal class
     "Goal",
     # Builder functions
