@@ -31,7 +31,7 @@ impl Snapshot {
         goals.insert(id.clone(), root);
         Self {
             goals,
-            goal_queue: vec![id],
+            goal_queue: vec![id.clone()],
         }
     }
 

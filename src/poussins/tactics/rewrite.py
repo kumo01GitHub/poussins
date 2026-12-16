@@ -1,4 +1,5 @@
 """Rewrite tactic for equality substitution."""
+
 from __future__ import annotations
 
 from ..core import (
@@ -17,7 +18,7 @@ from ..core import (
     whnf,
 )
 from ..errors import TacticError
-from ..library import EQ_IND_SPEC, EQ_SYMM_DEF_SPEC
+from ..library import EQ_SPEC, EQ_SYMM_SPEC
 from .helpers import (
     catch_core_error,
     generate_unique_name,
@@ -25,6 +26,8 @@ from .helpers import (
     require_current_goal,
     requires_active_goal,
 )
+
+EQ_APP_ARG_COUNT = 3
 
 
 def _apply_def_eq_rewrite(
@@ -35,7 +38,10 @@ def _apply_def_eq_rewrite(
     manager: ProofManager,
     goal,
 ) -> Expr:
-    """Rewrite `from_expr` -> `to_expr` modulo definitional equality (optionally within `subexpr`)."""
+    """Rewrite one expression modulo definitional equality.
+
+    Optionally restrict rewriting to `subexpr`.
+    """
     if subexpr is not None:
         new_sub, ok_sub = rewrite_def_eq(subexpr, from_expr, to_expr, manager, goal)
         if not ok_sub:
@@ -69,19 +75,23 @@ def rewrite(
 
     term_ty = whnf(infer(term, manager, goal), manager)
     head, args = decompose_app(term_ty)
-    if not (isinstance(head, EConst) and head.name == EQ_IND_SPEC.name and len(args) == 3):
+    if (
+        not isinstance(head, EConst)
+        or head.name != EQ_SPEC.name
+        or len(args) != EQ_APP_ARG_COUNT
+    ):
         raise TacticError("The provided term is not an equality.")
 
     eq_levels, (eq_type, lhs, rhs) = list(head.levels), args
-    recs = manager.env().get_recs(EQ_IND_SPEC.name)
+    recs = manager.env().get_recs(EQ_SPEC.name)
     if not recs:
-        raise TacticError(f"Missing recursor declaration for '{EQ_IND_SPEC.name}'.")
+        raise TacticError(f"Missing recursor declaration for '{EQ_SPEC.name}'.")
     rec_name = recs[0].name
 
     if symm:
         from_expr, to_expr = rhs, lhs
         eq_from_to = app(
-            const_(EQ_SYMM_DEF_SPEC.name, univ_levels=eq_levels),
+            const_(EQ_SYMM_SPEC.name, univ_levels=eq_levels),
             eq_type,
             lhs,
             rhs,
@@ -99,7 +109,8 @@ def rewrite(
             (
                 i
                 for i in range(len(goal.local_context) - 1, -1, -1)
-                if goal.local_context[i].is_hypothesis() and goal.local_context[i].name == hyp_name
+                if goal.local_context[i].is_hypothesis()
+                and goal.local_context[i].name == hyp_name
             ),
             None,
         )
@@ -109,10 +120,12 @@ def rewrite(
             )
 
         old_ty = goal.local_context[hyp_idx].ty
-        new_ty = _apply_def_eq_rewrite(old_ty, from_expr, to_expr, subexpr, manager, goal)
+        new_ty = _apply_def_eq_rewrite(
+            old_ty, from_expr, to_expr, subexpr, manager, goal
+        )
 
         eq_from_y = app(
-            const_(EQ_IND_SPEC.name, univ_levels=eq_levels),
+            const_(EQ_SPEC.name, univ_levels=eq_levels),
             eq_type,
             from_expr,
             var(y_name),
@@ -124,7 +137,7 @@ def rewrite(
 
         minor_var = generate_unique_name("rw.hyp")
         minor_refl = lam([(minor_var, old_ty)], var(minor_var))
-        rec_levels = [infer_sort_level(old_ty, manager), *eq_levels]
+        rec_levels = [*eq_levels, infer_sort_level(old_ty, manager)]
 
         rewritten_hyp = app(
             const_(rec_name, univ_levels=rec_levels),
@@ -139,31 +152,38 @@ def rewrite(
         new_ctx = list(goal.local_context)
         new_ctx[hyp_idx] = LocalDecl(hyp_name, new_ty)
         next_goal, mvar = subgoal(goal.statement, local_context=new_ctx)
-        manager.refine_goal(app(lam([(hyp_name, new_ty)], mvar), rewritten_hyp), [next_goal])
+        manager.refine_goal(
+            app(lam([(hyp_name, new_ty)], mvar), rewritten_hyp), [next_goal]
+        )
         return
 
     new_stmt = _apply_def_eq_rewrite(
         goal.statement, from_expr, to_expr, subexpr, manager, goal
     )
     eq_to_from = app(
-        const_(EQ_SYMM_DEF_SPEC.name, univ_levels=eq_levels),
+        const_(EQ_SYMM_SPEC.name, univ_levels=eq_levels),
         eq_type,
         from_expr,
         to_expr,
         eq_from_to,
     )
     eq_to_y = app(
-        const_(EQ_IND_SPEC.name, univ_levels=eq_levels),
+        const_(EQ_SPEC.name, univ_levels=eq_levels),
         eq_type,
         to_expr,
         var(y_name),
     )
     motive_body = _apply_def_eq_rewrite(
-        new_stmt, to_expr, var(y_name), subexpr, manager, goal
+        goal.statement,
+        from_expr,
+        var(y_name),
+        subexpr,
+        manager,
+        goal,
     )
     motive = lam([(y_name, eq_type), (h_name, eq_to_y)], motive_body)
 
-    rec_levels = [infer_sort_level(goal.statement, manager), *eq_levels]
+    rec_levels = [*eq_levels, infer_sort_level(goal.statement, manager)]
     next_goal, mvar = subgoal(new_stmt, local_context=goal.local_context)
     assignment = app(
         const_(rec_name, univ_levels=rec_levels),

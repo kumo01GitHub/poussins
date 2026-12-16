@@ -1,4 +1,5 @@
 """Tactic for applying an expression to the current goal."""
+
 from ..core import (
     EPi,
     Expr,
@@ -17,7 +18,7 @@ from .helpers import catch_core_error, require_current_goal, requires_active_goa
 @catch_core_error
 @requires_active_goal
 def apply(manager: ProofManager, term: Expr) -> None:
-    """Apply an expression to the current goal, creating subgoals for remaining arguments."""
+    """Apply a term, creating subgoals for any remaining arguments."""
     current_goal = require_current_goal(manager, tactic_name="apply")
     target = current_goal.statement
 

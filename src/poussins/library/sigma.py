@@ -1,7 +1,7 @@
 """Dependent-pair declarations."""
 from __future__ import annotations
 
-from ..core import InductiveSpec, app, const_, pi, sort, univ_level_imax
+from ..core import InductiveSpec, app, const_, pi, sort, univ_level_max
 
 SIGMA_SPEC = InductiveSpec(
     name="Sigma",
@@ -10,7 +10,7 @@ SIGMA_SPEC = InductiveSpec(
             ("A", sort("u")),
             ("B", pi((("_", "A"),), sort("v"))),
         ),
-        sort(univ_level_imax("u", "v")),
+        sort(univ_level_max("u", "v")),
     ),
     constructors=(
         (

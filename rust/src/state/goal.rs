@@ -175,6 +175,7 @@ impl Hash for Goal {
 
 /// Register the `Goal` class into the `poussins._core` Python module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<LocalDecl>()?;
     m.add_class::<Goal>()?;
     Ok(())
 }

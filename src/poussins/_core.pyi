@@ -26,7 +26,7 @@ class UnivLevelIMax:
     @property
     def right(self) -> UnivLevel: ...
 
-type UnivLevel = (
+UnivLevel = (
     UnivLevelZero
     | UnivLevelSucc
     | UnivLevelParam
@@ -92,8 +92,19 @@ class EMVar:
     @property
     def id(self) -> str: ...
 
-type Literal = int | str
-type Expr = ESort | EFVar | EBVar | EConst | EApp | ELam | EPi | ELet | ELit | EMVar
+Literal = int | str
+Expr = (
+    ESort
+    | EFVar
+    | EBVar
+    | EConst
+    | EApp
+    | ELam
+    | EPi
+    | ELet
+    | ELit
+    | EMVar
+)
 
 SORT_PROP: Final[ESort]
 SORT_TYPE: Final[ESort]
@@ -183,6 +194,8 @@ class InductiveDecl:
     @property
     def level_params(self) -> list[str]: ...
     @property
+    def num_params(self) -> int: ...
+    @property
     def mutual_decls(self) -> list[str]: ...
     @property
     def constructor_names(self) -> list[str]: ...
@@ -227,7 +240,7 @@ class RecursorDecl:
     @property
     def rules(self) -> list[RecursorRule]: ...
 
-type Declaration = (
+Declaration = (
     DefinitionDecl
     | AxiomDecl
     | InductiveDecl
@@ -428,6 +441,7 @@ __all__ = [
     "SORT_PROP",
     "SORT_TYPE",
     # Goal class
+    "LocalDecl",
     "Goal",
     # Builder functions
     "univ_level",
@@ -457,6 +471,7 @@ __all__ = [
     "occurs_in_fvar",
     "instantiate_mvars",
     "whnf",
+    "normalize",
     "is_def_eq",
     "infer",
     "rewrite_def_eq",

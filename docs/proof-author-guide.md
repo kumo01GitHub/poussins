@@ -31,13 +31,12 @@ uv run python example/example1.py
 
 Prefer importing from the subpackage that owns the API. The root package `poussins` is intentionally minimal.
 
-- Use `poussins.environment` for `Environment`, declaration specifications (`InductiveSpec`, `DefinitionSpec`, `AxiomSpec`, `TheoremSpec`), and operations like `const`.
 - Use `poussins.framework` for proof-authoring DSL objects: `Prop`, `Type`, `Example`, `Theorem` (and aliases `Lemma`, `Proposition`, `Corollary`, `Fact`, `Remark`, `Property`), `Axiom`, `Definition`, `Inductive`, `Quot`, environment creators (`create_environment`, `create_standard_environment`), and declaration helpers (`declare_axiom`, `declare_definition`, `declare_theorem`, `declare_inductive`, `declare_quot`).
 - Use `poussins.framework.inductive` for the `Inductive` base class and `@inductive_type` decorator.
 - Use `poussins.framework.inductive_types` for built-in inductive types: `Nat`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`.
 - Use `poussins.framework.definitions` for predefined definition helpers such as `Eq`.
 - Use `poussins.tactics` only when you want function-style tactics instead of method-style proof scripts.
-- Use `poussins.ast` and `poussins.kernel` only when you intentionally need low-level implementation APIs.
+- Use `poussins.core` only when you intentionally need low-level expression, environment, or proof-manager APIs.
 
 ## Framework API
 
@@ -47,7 +46,7 @@ The framework layer gives you a friendly, expressive interface:
 - `Prop(name_or_expr)`: proposition DSL (`>>`, `&`, `|`, `~`, `Prop.top()`, `Prop.bottom()`). Supports quantifier construction:
   - `Prop.forall(bound_vars, body)`: universal quantification $\forall$. `bound_vars` can be passed as a single item or sequence of `Prop`, `Type`, `Inductive` instances, or `(name, type)` tuples. If `body` is omitted, it defaults to `Sort.PROP.sort`.
   - `Prop.exists(bound_vars, body)`: existential quantification $\exists$.
-- `Type(name_or_expr, [level])`: universe-level type expression DSL (defaults to `Sort.TYPE.level`).
+- `Type(name_or_expr, [level])`: universe-level type expression DSL (defaults to `SORT_TYPE`).
 - `Inductive`: base class for inductive data types with `.eq(left, right)`, `.type_ref()`, `.type`, `.env()`, and bound variable semantics (`BindableMixin`). Configured via the `@inductive_type(spec)` decorator.
 - `Nat`: natural numbers DSL under `poussins.framework.inductive_types`:
   - Construct with variable name (`Nat("n")`) or integer literal (`Nat(3)`).
@@ -282,8 +281,15 @@ You can define custom inductive types by decorating an `Inductive` subclass with
 ```python
 from dataclasses import dataclass
 from typing import ClassVar
-from poussins.ast import EConst, Expr, Sort, app, pi
-from poussins.environment import Environment, InductiveDeclaration, InductiveSpec, const
+from poussins.core import (
+    EConst,
+    Expr,
+    InductiveSpec,
+    SORT_TYPE,
+    app,
+    const_,
+    pi,
+)
 from poussins.framework import (
     Example,
     Inductive,
@@ -298,7 +304,7 @@ env = create_standard_environment()
 my_nat_type = EConst("MyNat", ())
 my_nat_spec = InductiveSpec(
     name="MyNat",
-    type=Sort.TYPE.sort,
+    ty=SORT_TYPE,
     constructors=(
         ("MyNat.zero", my_nat_type),
         ("MyNat.succ", pi((("n", my_nat_type),), my_nat_type)),
@@ -315,12 +321,12 @@ class MyNat(Inductive):
     @classmethod
     def zero(cls) -> MyNat:
         env = cls.env()
-        return cls(const(env=env, name=cls.SPEC.constructors[cls.ZERO_IDX][0]))
+        return cls(const_(env=env, name=cls.SPEC.constructors[cls.ZERO_IDX][0]))
 
     @classmethod
     def succ(cls, n: MyNat | Expr) -> MyNat:
         env = cls.env()
-        return cls(app(const(env=env, name=cls.SPEC.constructors[cls.SUCC_IDX][0]), cls.to_expr(n)))
+        return cls(app(const_(env=env, name=cls.SPEC.constructors[cls.SUCC_IDX][0]), cls.to_expr(n)))
 
 # 3. Register the inductive type into the environment
 MyNat.declare(env)

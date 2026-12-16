@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ..._core import const_
+from ...core import const_
 from ...library import UNIT_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type

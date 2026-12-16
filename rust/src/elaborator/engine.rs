@@ -92,7 +92,7 @@ pub fn refine_goal(
         expr: None,
     })?;
 
-    // 1. Validate subgoal freshness and well-typedness before registering.
+    // 1. Validate subgoal freshness before registering.
     let mut seen_subgoal_ids = HashSet::with_capacity(subgoals.len());
     for sg in &subgoals {
         if snapshot.goals.contains_key(&sg.id) {
@@ -110,13 +110,14 @@ pub fn refine_goal(
                 expr: Some(sg.statement.clone()),
             });
         }
-        ensure_is_type(&sg.statement, &sg.local_context, env, snapshot)?;
     }
 
     // 2. Verify 1-to-1 correspondence between open MVars in `assignment` and `subgoals`.
     let active_mvar_ids = collect_open_mvar_ids(&assignment, snapshot)?;
     let subgoal_ids: Vec<String> = subgoals.iter().map(|g| g.id.clone()).collect();
-    if active_mvar_ids != subgoal_ids {
+    let active_mvar_set: HashSet<String> = active_mvar_ids.iter().cloned().collect();
+    let subgoal_set: HashSet<String> = subgoal_ids.iter().cloned().collect();
+    if active_mvar_set != subgoal_set {
         return Err(KernelError::InvalidValue {
             message: format!(
                 "Subgoal mismatch with assignment expressions.\n  Expected from assignment (in order): {active_mvar_ids:?}\n  Provided subgoals:                   {subgoal_ids:?}"
@@ -128,10 +129,14 @@ pub fn refine_goal(
     // 3. Verify free-variable scope in `current_goal`.
     ensure_in_goal_scope(&assignment, current_goal)?;
 
-    // 4. Register subgoals and assign `current_goal` in a candidate snapshot.
+    // 4. Register all subgoals before validating them, since later subgoal
+    //    statements may depend on earlier metavariables in the same refinement.
     let mut next = snapshot.clone();
     for sg in &subgoals {
         next.goals.insert(sg.id.clone(), sg.clone());
+    }
+    for sg in &subgoals {
+        ensure_is_type(&sg.statement, &sg.local_context, env, &next)?;
     }
     next.assign(&current_goal.id, assignment.clone());
 
@@ -156,7 +161,7 @@ pub fn refine_goal(
             new_queue.push(sg.id);
         }
     }
-    for id in existing_queue.into_iter().skip(1) {
+    for id in existing_queue {
         if !is_goal_assigned(&next, &id) {
             new_queue.push(id);
         }

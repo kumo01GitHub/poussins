@@ -1,11 +1,17 @@
 """Theorem, Lemma, Example: proof-carrying DSL objects."""
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Final
 from uuid import uuid4
 
-from ..core import Environment, Expr, ProofManager, TheoremSpec, declare_theorem
+from ..core import (
+    Environment,
+    Expr,
+    ProofManager,
+    TheoremSpec,
+    declare_theorem,
+    environment,
+)
 from ..errors import FrameworkError
 from ..utils.logging import get_logger
 from .prop import Prop
@@ -89,5 +95,5 @@ class Example(Theorem):
             self,
             name=f"__example:{uuid4()}__",
             statement=statement,
-            env=deepcopy(env),
+            env=environment(base=env),
         )

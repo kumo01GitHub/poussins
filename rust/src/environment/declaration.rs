@@ -31,6 +31,7 @@ pub struct InductiveDecl {
     pub name: String,
     pub ty: Expr,
     pub level_params: Vec<String>,
+    pub num_params: usize,
     pub mutual_decls: Vec<String>,
     pub constructor_names: Vec<String>,
     pub recursor_names: Vec<String>,

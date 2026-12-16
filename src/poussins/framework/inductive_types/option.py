@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ..._core import Expr, app, const_
+from ...core import Expr, app, const_
 from ...library import OPTION_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
@@ -25,13 +25,22 @@ class Option(Inductive):
             if isinstance(item, type) and issubclass(item, Inductive)
             else item
         )
+        universe_levels = Inductive.universe_levels_for((item,))
 
         @dataclass(frozen=True, init=False)
         class BoundOption(cls):
             @override
             @classmethod
             def type_ref(cls) -> Expr:
-                return app(Option.type_ref(), elem_expr)
+                env = cls.env()
+                return app(
+                    const_(
+                        OPTION_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                        univ_levels=universe_levels,
+                    ),
+                    elem_expr,
+                )
 
             @classmethod
             def none(cls) -> BoundOption:
@@ -41,6 +50,7 @@ class Option(Inductive):
                         const_(
                             cls.constructor_name(cls.NONE_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                     )
@@ -54,6 +64,7 @@ class Option(Inductive):
                         const_(
                             cls.constructor_name(cls.SOME_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                         cls.to_expr(value),

@@ -31,6 +31,11 @@ impl Session {
             .expect("Session history cannot be empty")
     }
 
+    /// Return the immutable initial snapshot containing the root proof goal.
+    pub fn initial_snapshot(&self) -> &Snapshot {
+        &self.history[0]
+    }
+
     /// Check if the proof session is closed (i.e., no active goals remain).
     pub fn is_closed(&self) -> bool {
         self.current_snapshot().is_closed()

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from ..core import (
+    SORT_TYPE,
     Environment,
     EPi,
     Expr,
@@ -54,6 +55,7 @@ class Quot(BindableMixin):
         return const_(
             QUOT_SPEC.name,
             env=env if env is not None else STANDARD_ENV,
+            univ_levels=(SORT_TYPE.level,),
         )
 
     @property
@@ -176,6 +178,7 @@ class Quot(BindableMixin):
                     const_(
                         QUOT_SPEC.constructors[0][0],
                         env=env if env is not None else STANDARD_ENV,
+                        univ_levels=(SORT_TYPE.level,),
                     ),
                     BoundQuot.TYPE_A,
                     rel_expr,
@@ -192,6 +195,7 @@ class Quot(BindableMixin):
                     const_(
                         QUOT_SPEC.name,
                         env=env if env is not None else STANDARD_ENV,
+                        univ_levels=(SORT_TYPE.level,),
                     ),
                     BoundQuot.TYPE_A,
                     rel_expr,
@@ -221,6 +225,7 @@ class Quot(BindableMixin):
                 fn = const_(
                     QUOT_SOUND_SPEC.name,
                     env=env if env is not None else STANDARD_ENV,
+                    univ_levels=(SORT_TYPE.level,),
                 )
                 if h is None:
                     return app(
@@ -299,6 +304,7 @@ class Quot(BindableMixin):
                     const_(
                         EQ_SPEC.name,
                         env=env if env is not None else STANDARD_ENV,
+                        univ_levels=(SORT_TYPE.level,),
                     ),
                     cls.type_ref(),
                     cls.to_expr(left),

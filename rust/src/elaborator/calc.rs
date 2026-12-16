@@ -54,6 +54,44 @@ pub(crate) fn instantiate_mvars_arc(
     instantiate_mvars_inner(expr, snapshot, &mut visited)
 }
 
+static INSTANTIATE_MVAR_FVAR_ID: AtomicU64 = AtomicU64::new(0);
+
+fn fresh_instantiate_mvar_fvar() -> Expr {
+    let id = INSTANTIATE_MVAR_FVAR_ID.fetch_add(1, Ordering::Relaxed);
+    Expr::fvar(format!("#inst.mvar.{id}"))
+}
+
+fn contains_solved_mvar(expr: &Expr, snapshot: &Snapshot) -> bool {
+    match expr {
+        Expr::MVar(m) => snapshot
+            .goals
+            .get(&m.id)
+            .is_some_and(|goal| goal.assignment.is_some()),
+        Expr::App(app) => {
+            contains_solved_mvar(&app.f, snapshot)
+                || contains_solved_mvar(&app.arg, snapshot)
+        }
+        Expr::Lam(lam) => {
+            contains_solved_mvar(&lam.t, snapshot)
+                || contains_solved_mvar(&lam.body, snapshot)
+        }
+        Expr::Pi(pi) => {
+            contains_solved_mvar(&pi.t, snapshot)
+                || contains_solved_mvar(&pi.body, snapshot)
+        }
+        Expr::Let(let_expr) => {
+            contains_solved_mvar(&let_expr.t, snapshot)
+                || contains_solved_mvar(&let_expr.value, snapshot)
+                || contains_solved_mvar(&let_expr.body, snapshot)
+        }
+        Expr::BVar(_)
+        | Expr::FVar(_)
+        | Expr::Sort(_)
+        | Expr::Const(_)
+        | Expr::Lit(_) => false,
+    }
+}
+
 fn instantiate_mvars_inner(
     expr: &Arc<Expr>,
     snapshot: &Snapshot,
@@ -76,7 +114,8 @@ fn instantiate_mvars_inner(
                         expr: Some((**expr).clone()),
                     });
                 }
-                let res = instantiate_mvars_inner(&Arc::new(assigned.clone()), snapshot, visited);
+                let res =
+                    instantiate_mvars_inner(&Arc::new(assigned.clone()), snapshot, visited);
                 visited.remove(&m.id);
                 res
             } else {
@@ -94,7 +133,24 @@ fn instantiate_mvars_inner(
         }
         Expr::Lam(lam) => {
             let t = instantiate_mvars_inner(&lam.t, snapshot, visited)?;
-            let body = instantiate_mvars_inner(&lam.body, snapshot, visited)?;
+            let body = if contains_solved_mvar(&lam.body, snapshot) {
+                let fvar = fresh_instantiate_mvar_fvar();
+                let fvar_name = match &fvar {
+                    Expr::FVar(v) => v.name.clone(),
+                    _ => unreachable!(),
+                };
+                let opened_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
+                let instantiated_body =
+                    instantiate_mvars_inner(&opened_body, snapshot, visited)?;
+                let named_body = if lam.var == "_" {
+                    instantiated_body
+                } else {
+                    Arc::new(bind(&instantiated_body, &lam.var))
+                };
+                Arc::new(bind(&named_body, &fvar_name))
+            } else {
+                Arc::clone(&lam.body)
+            };
             if Arc::ptr_eq(&lam.t, &t) && Arc::ptr_eq(&lam.body, &body) {
                 Ok(Arc::clone(expr))
             } else {
@@ -103,7 +159,24 @@ fn instantiate_mvars_inner(
         }
         Expr::Pi(pi) => {
             let t = instantiate_mvars_inner(&pi.t, snapshot, visited)?;
-            let body = instantiate_mvars_inner(&pi.body, snapshot, visited)?;
+            let body = if contains_solved_mvar(&pi.body, snapshot) {
+                let fvar = fresh_instantiate_mvar_fvar();
+                let fvar_name = match &fvar {
+                    Expr::FVar(v) => v.name.clone(),
+                    _ => unreachable!(),
+                };
+                let opened_body = Arc::new(instantiate_bvar(&pi.body, &fvar));
+                let instantiated_body =
+                    instantiate_mvars_inner(&opened_body, snapshot, visited)?;
+                let named_body = if pi.var == "_" {
+                    instantiated_body
+                } else {
+                    Arc::new(bind(&instantiated_body, &pi.var))
+                };
+                Arc::new(bind(&named_body, &fvar_name))
+            } else {
+                Arc::clone(&pi.body)
+            };
             if Arc::ptr_eq(&pi.t, &t) && Arc::ptr_eq(&pi.body, &body) {
                 Ok(Arc::clone(expr))
             } else {
@@ -113,7 +186,24 @@ fn instantiate_mvars_inner(
         Expr::Let(let_expr) => {
             let t = instantiate_mvars_inner(&let_expr.t, snapshot, visited)?;
             let value = instantiate_mvars_inner(&let_expr.value, snapshot, visited)?;
-            let body = instantiate_mvars_inner(&let_expr.body, snapshot, visited)?;
+            let body = if contains_solved_mvar(&let_expr.body, snapshot) {
+                let fvar = fresh_instantiate_mvar_fvar();
+                let fvar_name = match &fvar {
+                    Expr::FVar(v) => v.name.clone(),
+                    _ => unreachable!(),
+                };
+                let opened_body = Arc::new(instantiate_bvar(&let_expr.body, &fvar));
+                let instantiated_body =
+                    instantiate_mvars_inner(&opened_body, snapshot, visited)?;
+                let named_body = if let_expr.var == "_" {
+                    instantiated_body
+                } else {
+                    Arc::new(bind(&instantiated_body, &let_expr.var))
+                };
+                Arc::new(bind(&named_body, &fvar_name))
+            } else {
+                Arc::clone(&let_expr.body)
+            };
             if Arc::ptr_eq(&let_expr.t, &t)
                 && Arc::ptr_eq(&let_expr.value, &value)
                 && Arc::ptr_eq(&let_expr.body, &body)

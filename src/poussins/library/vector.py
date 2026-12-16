@@ -1,7 +1,7 @@
 """Length-indexed vector declarations."""
 from __future__ import annotations
 
-from ..core import InductiveSpec, app, const_, pi, sort
+from ..core import SORT_TYPE, InductiveSpec, app, const_, pi, sort, univ_level_max
 
 VECTOR_SPEC = InductiveSpec(
     name="Vector",
@@ -10,7 +10,7 @@ VECTOR_SPEC = InductiveSpec(
             ("A", sort("u")),
             ("n", const_("Nat")),
         ),
-        sort("u")
+        sort(univ_level_max("u", SORT_TYPE.level)),
     ),
     constructors=(
         (

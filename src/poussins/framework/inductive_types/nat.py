@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ..._core import Expr, app, const_
+from ...core import Expr, app, const_
 from ...library import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,

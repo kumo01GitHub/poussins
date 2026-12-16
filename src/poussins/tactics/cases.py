@@ -1,4 +1,5 @@
 """Tactic for case-splitting on an inductive hypothesis."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -77,7 +78,11 @@ def _build_constructor_pattern(
     local_used = set(used_names)
     current_type = constructor_type
     while isinstance(current_type, EPi):
-        var_name = generate_local_name(current_type.var, local_used)
+        var_name = generate_local_name(
+            current_type.var,
+            None,
+            used_names=local_used,
+        )
         local_used.add(var_name)
         branch_binders.append((var_name, current_type.t))
         pattern = app(pattern, var(var_name))
@@ -118,11 +123,15 @@ def _subst_local_context(
     updated: list[LocalDecl] = []
     for decl in local_context:
         if decl.name == hyp_name:
-            updated.extend(LocalDecl(b_name, b_type) for b_name, b_type in specialized_binders)
+            updated.extend(
+                LocalDecl(b_name, b_type) for b_name, b_type in specialized_binders
+            )
             updated.append(LocalDecl(hyp_name, subst_fvars(decl.ty, hyp_subst)))
         else:
             new_ty = subst_fvars(decl.ty, hyp_subst)
-            new_val = subst_fvars(decl.value, hyp_subst) if decl.value is not None else None
+            new_val = (
+                subst_fvars(decl.value, hyp_subst) if decl.value is not None else None
+            )
             updated.append(LocalDecl(decl.name, new_ty, new_val))
     return updated
 
@@ -143,7 +152,9 @@ def _build_motive(
         rec_ty_opened = recursor_ty
         for p_idx in range(inductive_param_count):
             if isinstance(rec_ty_opened, EPi):
-                replacement = params[p_idx] if p_idx < len(params) else var(rec_ty_opened.var)
+                replacement = (
+                    params[p_idx] if p_idx < len(params) else var(rec_ty_opened.var)
+                )
                 rec_ty_opened = instantiate_bvar(rec_ty_opened.body, replacement)
         if isinstance(rec_ty_opened, EPi):
             motive_pi = rec_ty_opened.t
@@ -174,9 +185,13 @@ def _split_step(
     hyp_name: str,
     patterns: CasesPatterns,
 ) -> _CaseSplitPlan:
-    """Resolve inductive metadata, constructor branches, motive, and eliminator levels."""
+    """Resolve metadata, constructor branches, motive, and eliminator levels."""
     hyp_ty = next(
-        (decl.ty for decl in reversed(local_context) if decl.value is None and decl.name == hyp_name),
+        (
+            decl.ty
+            for decl in reversed(local_context)
+            if decl.value is None and decl.name == hyp_name
+        ),
         None,
     )
     if hyp_ty is None:
@@ -230,7 +245,9 @@ def _split_step(
 
         rename_subst: dict[str, Expr] = {
             branch_binders[idx][0]: params[idx]
-            for idx in range(min(inductive_param_count, len(params), len(branch_binders)))
+            for idx in range(
+                min(inductive_param_count, len(params), len(branch_binders))
+            )
         }
 
         arg_binders = list(branch_binders[inductive_param_count:])
@@ -331,7 +348,9 @@ def _build_flat_tree(
     branch_terms: list[Expr] = []
 
     for branch in plan.branches:
-        branch_goal, mvar = subgoal(branch.statement, local_context=branch.local_context)
+        branch_goal, mvar = subgoal(
+            branch.statement, local_context=branch.local_context
+        )
         subgoals.append(branch_goal)
         branch_terms.append(lam(branch.binders, mvar))
 
@@ -342,7 +361,7 @@ def _parse_rcases_branches(
     pattern: RCasesPattern,
     constructor_names: Sequence[str],
 ) -> tuple[tuple[tuple[str, ...], ...], dict[str, list[tuple[str, RCasesPattern]]]]:
-    """Parse an `rcases` pattern into flat `cases` patterns and per-constructor nested specs."""
+    """Parse rcases patterns into flat cases and nested constructor specs."""
     if isinstance(pattern, str):
         return ((pattern,),), {}
     if not pattern:
@@ -373,7 +392,8 @@ def _parse_rcases_branches(
         else:
             if len(constructor_names) != 1:
                 raise TacticError(
-                    f"Constructor name required in rcases pattern for multi-constructor type "
+                    "Constructor name required in rcases pattern for "
+                    "a multi-constructor type "
                     f"(expected one of {list(constructor_names)})."
                 )
             ctor_name = constructor_names[0]
@@ -408,7 +428,11 @@ def _build_rcases_tree(
         return mvar, [leaf_goal]
 
     hyp_ty = next(
-        (decl.ty for decl in reversed(local_context) if decl.value is None and decl.name == hyp_name),
+        (
+            decl.ty
+            for decl in reversed(local_context)
+            if decl.value is None and decl.name == hyp_name
+        ),
         None,
     )
     if hyp_ty is None:
@@ -416,7 +440,9 @@ def _build_rcases_tree(
 
     env = manager.env()
     head, _ = decompose_app(whnf(hyp_ty, manager))
-    if not isinstance(head, EConst) or not isinstance(env.get(head.name), InductiveDecl):
+    if not isinstance(head, EConst) or not isinstance(
+        env.get(head.name), InductiveDecl
+    ):
         raise TacticError(f"Hypothesis '{hyp_name}' does not have an inductive type.")
 
     ctor_names = [c.name for c in env.get_ctors(head.name)]
@@ -429,7 +455,9 @@ def _build_rcases_tree(
     for branch in plan.branches:
         nested_specs = nested_by_ctor.get(branch.constructor_name, [])
         if not nested_specs:
-            leaf_goal, mvar = subgoal(branch.statement, local_context=branch.local_context)
+            leaf_goal, mvar = subgoal(
+                branch.statement, local_context=branch.local_context
+            )
             all_leaf_subgoals.append(leaf_goal)
             branch_terms.append(lam(branch.binders, mvar))
         else:
@@ -446,7 +474,11 @@ def _build_rcases_tree(
                 )
                 all_leaf_subgoals.extend(sub_leaves)
                 inner_expr = sub_term
-            assert inner_expr is not None
+            if inner_expr is None:
+                raise TacticError(
+                    f"Could not build a proof term for constructor "
+                    f"'{branch.constructor_name}'."
+                )
             branch_terms.append(lam(branch.binders, inner_expr))
 
     return _compose_eliminator_app(plan, branch_terms), all_leaf_subgoals

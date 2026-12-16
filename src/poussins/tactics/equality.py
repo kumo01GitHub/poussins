@@ -1,4 +1,5 @@
 """Equality tactics including reflexivity, symmetry, and transitivity."""
+
 from __future__ import annotations
 
 from ..core import (
@@ -6,13 +7,13 @@ from ..core import (
     ProofManager,
     app,
     const_,
+    decompose_app,
     is_def_eq,
     subgoal,
     whnf,
 )
 from ..errors import TacticError
-from ..library import EQ_IND_SPEC, EQ_SYMM_DEF_SPEC, EQ_TRANS_DEF_SPEC
-from .apply import apply
+from ..library import EQ_SPEC, EQ_SYMM_SPEC, EQ_TRANS_SPEC
 from .helpers import (
     catch_core_error,
     parse_eq_app,
@@ -34,17 +35,33 @@ def _require_equality_goal(
     return eq_args
 
 
+def _equality_levels(manager: ProofManager) -> list:
+    """Return universe levels from the current Eq application."""
+    goal = require_current_goal(manager, tactic_name="equality")
+    goal_type = whnf(goal.statement, manager)
+    head, _ = decompose_app(goal_type)
+    if not hasattr(head, "levels"):
+        raise TacticError("Goal is not an equality.")
+    return list(head.levels)
+
+
 @catch_core_error
 @requires_active_goal
 def reflexivity(manager: ProofManager) -> None:
-    """Solves a goal of the form `Eq A x y` where `x` and `y` are definitionally equal."""
-    _, lhs, rhs = _require_equality_goal(manager, "reflexivity")
+    """Solve an equality goal whose two sides are definitionally equal."""
+    type_a, lhs, rhs = _require_equality_goal(manager, "reflexivity")
     if not is_def_eq(lhs, rhs, manager):
         raise TacticError("LHS and RHS are not definitionally equal.")
 
     env = manager.env()
-    refl_const = const_(EQ_IND_SPEC.constructors[0][0], env=env)
-    apply(manager, refl_const)
+    eq_levels = _equality_levels(manager)
+    refl_const = const_(
+        EQ_SPEC.constructors[0][0],
+        env=env,
+        univ_levels=eq_levels,
+    )
+    proof = app(refl_const, type_a, lhs)
+    manager.close_goal(proof)
 
 
 # Alias for reflexivity tactic
@@ -58,9 +75,10 @@ def symmetry(manager: ProofManager) -> None:
     type_a, lhs, rhs = _require_equality_goal(manager, "symmetry")
     current_goal = require_current_goal(manager, tactic_name="symmetry")
     env = manager.env()
+    eq_levels = _equality_levels(manager)
 
-    eq_const = const_(EQ_IND_SPEC.name, env=env)
-    eq_symm_const = const_(EQ_SYMM_DEF_SPEC.name, env=env)
+    eq_const = const_(EQ_SPEC.name, env=env, univ_levels=eq_levels)
+    eq_symm_const = const_(EQ_SYMM_SPEC.name, env=env, univ_levels=eq_levels)
 
     swapped_goal, swapped_mvar = subgoal(
         app(eq_const, type_a, rhs, lhs),
@@ -81,9 +99,10 @@ def transitivity(manager: ProofManager, term: Expr) -> None:
     type_a, lhs, rhs = _require_equality_goal(manager, "transitivity")
     current_goal = require_current_goal(manager, tactic_name="transitivity")
     env = manager.env()
+    eq_levels = _equality_levels(manager)
 
-    eq_const = const_(EQ_IND_SPEC.name, env=env)
-    eq_trans_const = const_(EQ_TRANS_DEF_SPEC.name, env=env)
+    eq_const = const_(EQ_SPEC.name, env=env, univ_levels=eq_levels)
+    eq_trans_const = const_(EQ_TRANS_SPEC.name, env=env, univ_levels=eq_levels)
 
     goal1, mvar1 = subgoal(
         app(eq_const, type_a, lhs, term),

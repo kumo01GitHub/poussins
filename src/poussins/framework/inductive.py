@@ -1,18 +1,24 @@
 """Inductive type expressions."""
-
 from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass
-from typing import ClassVar, override
+from typing import ClassVar, cast, override
 
 from ..core import (
+    EConst,
     Environment,
+    ESort,
     Expr,
+    InductiveDecl,
     InductiveSpec,
+    UnivLevel,
     app,
     const_,
     declare_inductive,
+    decompose_app,
+    decompose_pi,
+    instantiate_univ_level,
     var,
 )
 from ..library import EQ_SPEC
@@ -75,6 +81,46 @@ class Inductive(BindableMixin, ABC):
             env=env if env is not None else STANDARD_ENV,
         )
 
+    @classmethod
+    def universe_level(cls) -> UnivLevel:
+        """Return the instantiated universe of this inductive type."""
+        _, tail = decompose_pi(cls.spec().ty)
+        if not isinstance(tail, ESort):
+            raise TypeError(
+                f"Inductive result must be a sort, got {type(tail).__name__}."
+            )
+
+        head, _ = decompose_app(cls.type_ref())
+        env = cls.env() or STANDARD_ENV
+        decl = env.get(head.name) if isinstance(head, EConst) else None
+        if not isinstance(decl, InductiveDecl):
+            raise TypeError(f"Cannot resolve inductive universe for '{cls.__name__}'.")
+
+        resolved = instantiate_univ_level(
+            tail,
+            decl.level_params,
+            head.levels if isinstance(head, EConst) else [],
+        )
+        if not isinstance(resolved, ESort):
+            raise TypeError(
+                f"Instantiated inductive result must be a sort, got "
+                f"{type(resolved).__name__}."
+            )
+        return resolved.level
+
+    @staticmethod
+    def universe_levels_for(
+        items: tuple[type[Inductive] | Expr, ...],
+    ) -> tuple[UnivLevel, ...] | None:
+        """Resolve universes when every item is an inductive type class."""
+        if not all(
+            isinstance(item, type) and issubclass(item, Inductive) for item in items
+        ):
+            return None
+        return tuple(
+            cast(type[Inductive], item).universe_level() for item in items
+        )
+
     @property
     def type(self) -> Expr:
         """Return the type expression of this inductive type instance."""
@@ -88,10 +134,12 @@ class Inductive(BindableMixin, ABC):
     ) -> Expr:
         """Return the equality proposition between two inductive values."""
         env = cls.env()
+        eq_levels = [cls.universe_level()]
         return app(
             const_(
                 EQ_SPEC.name,
                 env=env if env is not None else STANDARD_ENV,
+                univ_levels=eq_levels,
             ),
             cls.type_ref(),
             cls.to_expr(left),

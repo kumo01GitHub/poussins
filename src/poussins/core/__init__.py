@@ -1,81 +1,106 @@
+"""Compatibility facade for the Rust-backed public core API."""
 from .._core import (
-    UnivLevelZero,
-    UnivLevelSucc,
-    UnivLevelParam,
-    UnivLevelMax,
-    UnivLevelIMax,
-    ESort,
-    EFVar,
+    SORT_PROP,
+    SORT_TYPE,
+    AxiomDecl,
+    AxiomSpec,
+    BuilderError,
+    ConstructorDecl,
+    CoreError,
+    DefinitionDecl,
+    DefinitionSpec,
+    EApp,
     EBVar,
     EConst,
-    EApp,
+    EFVar,
     ELam,
-    EPi,
     ELet,
     ELit,
     EMVar,
+    Environment,
+    EPi,
+    ESort,
     Goal,
-    univ_level,
-    univ_levels,
-    univ_level_max,
-    univ_level_imax,
-    sort,
-    var,
-    free_var,
+    InductiveDecl,
+    InductiveSpec,
+    KernelError,
+    KernelStateError,
+    KernelTypeError,
+    KernelValueError,
+    LocalDecl,
+    ProofManager,
+    RecursorDecl,
+    RecursorRule,
+    TheoremSpec,
+    UnivLevelIMax,
+    UnivLevelMax,
+    UnivLevelParam,
+    UnivLevelSucc,
+    UnivLevelZero,
     app,
-    lam,
-    let_,
-    pi,
-    const_,
-    subgoal,
-    decompose_app,
-    decompose_pi,
-    instantiate_bvar,
     bind,
-    shift,
-    subst_expr,
-    subst_fvars,
-    instantiate_univ_level,
     collect_fvar_names,
     collect_mvar_ids,
-    occurs_in_fvar,
-    instantiate_mvars,
-    whnf,
-    is_def_eq,
-    infer,
-    rewrite_def_eq,
-    DefinitionDecl,
-    AxiomDecl,
-    InductiveDecl,
-    ConstructorDecl,
-    RecursorRule,
-    RecursorDecl,
-    Environment,
-    environment,
-    AxiomSpec,
-    DefinitionSpec,
-    TheoremSpec,
-    InductiveSpec,
+    const_,
     declare_axiom,
     declare_definition,
-    declare_theorem,
     declare_inductive,
-    ProofManager,
-    CoreError,
-    KernelError,
-    KernelTypeError,
-    KernelStateError,
-    KernelValueError,
-    BuilderError,
-    SORT_PROP,
-    SORT_TYPE,
+    declare_theorem,
+    decompose_app,
+    decompose_pi,
+    environment,
+    free_var,
+    infer,
+    instantiate_bvar,
+    instantiate_mvars,
+    instantiate_univ_level,
+    is_def_eq,
+    lam,
+    let_,
+    normalize,
+    occurs_in_fvar,
+    pi,
+    rewrite_def_eq,
+    shift,
+    sort,
+    subgoal,
+    subst_expr,
+    subst_fvars,
+    univ_level,
+    univ_level_imax,
+    univ_level_max,
+    univ_levels,
+    var,
+    whnf,
 )
 
-
-type UnivLevel = UnivLevelZero | UnivLevelSucc | UnivLevelParam | UnivLevelMax | UnivLevelIMax
-type Literal = int | str
-type Expr = ESort | EFVar | EBVar | EConst | EApp | ELam | EPi | ELet | ELit | EMVar
-type Declaration = DefinitionDecl | AxiomDecl | InductiveDecl | ConstructorDecl | RecursorRule | RecursorDecl
+UnivLevel = (
+    UnivLevelZero
+    | UnivLevelSucc
+    | UnivLevelParam
+    | UnivLevelMax
+    | UnivLevelIMax
+)
+Literal = int | str
+Expr = (
+    ESort
+    | EFVar
+    | EBVar
+    | EConst
+    | EApp
+    | ELam
+    | EPi
+    | ELet
+    | ELit
+    | EMVar
+)
+Declaration = (
+    DefinitionDecl
+    | AxiomDecl
+    | InductiveDecl
+    | ConstructorDecl
+    | RecursorDecl
+)
 
 __all__ = [
     # AST classes
@@ -101,6 +126,7 @@ __all__ = [
     "SORT_PROP",
     "SORT_TYPE",
     # Goal class
+    "LocalDecl",
     "Goal",
     # Builder functions
     "univ_level",
@@ -130,6 +156,7 @@ __all__ = [
     "occurs_in_fvar",
     "instantiate_mvars",
     "whnf",
+    "normalize",
     "is_def_eq",
     "infer",
     "rewrite_def_eq",

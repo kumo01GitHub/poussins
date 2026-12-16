@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ..._core import Expr, app, const_
+from ...core import Expr, app, const_
 from ...library import SUM_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
@@ -34,13 +34,28 @@ class Sum(Inductive):
             if isinstance(right_item, type) and issubclass(right_item, Inductive)
             else right_item
         )
+        resolved_levels = Inductive.universe_levels_for((left_item, right_item))
+        universe_levels = (
+            resolved_levels[:1]
+            if resolved_levels is not None and resolved_levels[0] == resolved_levels[1]
+            else None
+        )
 
         @dataclass(frozen=True, init=False)
         class BoundSum(cls):
             @override
             @classmethod
             def type_ref(cls) -> Expr:
-                return app(Sum.type_ref(), left_expr, right_expr)
+                env = cls.env()
+                return app(
+                    const_(
+                        SUM_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                        univ_levels=universe_levels,
+                    ),
+                    left_expr,
+                    right_expr,
+                )
 
             @classmethod
             def inl(cls, value: Inductive | Expr) -> BoundSum:
@@ -50,6 +65,7 @@ class Sum(Inductive):
                         const_(
                             cls.constructor_name(cls.INL_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         left_expr,
                         right_expr,
@@ -65,6 +81,7 @@ class Sum(Inductive):
                         const_(
                             cls.constructor_name(cls.INR_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         left_expr,
                         right_expr,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ..._core import Expr, app, const_
+from ...core import Expr, app, const_
 from ...library import LIST_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
@@ -26,13 +26,22 @@ class List(Inductive):
             if isinstance(item, type) and issubclass(item, Inductive)
             else item
         )
+        universe_levels = Inductive.universe_levels_for((item,))
 
         @dataclass(frozen=True, init=False)
         class BoundList(cls):
             @override
             @classmethod
             def type_ref(cls) -> Expr:
-                return app(List.type_ref(), elem_expr)
+                env = cls.env()
+                return app(
+                    const_(
+                        LIST_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                        univ_levels=universe_levels,
+                    ),
+                    elem_expr,
+                )
 
             @classmethod
             def nil(cls) -> BoundList:
@@ -42,6 +51,7 @@ class List(Inductive):
                         const_(
                             cls.constructor_name(cls.NIL_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                     )
@@ -59,6 +69,7 @@ class List(Inductive):
                         const_(
                             cls.constructor_name(cls.CONS_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                         cls.to_expr(head),

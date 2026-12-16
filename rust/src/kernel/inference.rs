@@ -127,6 +127,41 @@ impl<'a> InferScope<'a> {
     }
 }
 
+fn resolve_universe_assignment(
+    expected: &UnivLevel,
+    actual: &UnivLevel,
+    assignments: &mut Vec<(String, UnivLevel)>,
+) -> bool {
+    if expected == actual {
+        return true;
+    }
+    match (expected, actual) {
+        (UnivLevel::Param(p), _) => {
+            if let Some((_, assigned)) = assignments
+                .iter()
+                .find(|(name, _)| name == &p.name)
+            {
+                assigned == actual
+            } else {
+                assignments.push((p.name.clone(), actual.clone()));
+                true
+            }
+        }
+        (UnivLevel::Succ(left), UnivLevel::Succ(right)) => {
+            resolve_universe_assignment(&left.pred, &right.pred, assignments)
+        }
+        (UnivLevel::Max(left), UnivLevel::Max(right)) => {
+            resolve_universe_assignment(&left.left, &right.left, assignments)
+                && resolve_universe_assignment(&left.right, &right.right, assignments)
+        }
+        (UnivLevel::IMax(left), UnivLevel::IMax(right)) => {
+            resolve_universe_assignment(&left.left, &right.left, assignments)
+                && resolve_universe_assignment(&left.right, &right.right, assignments)
+        }
+        _ => false,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Entry Points
 // ---------------------------------------------------------------------------
@@ -226,19 +261,41 @@ where
             };
             let arg_ty = infer_arc_with_mvar(&app.arg, env, scope, resolve_mvar)?;
             let local_context = scope.local_context();
-            if !is_def_eq_arc(
+            if is_def_eq_arc(
                 Arc::clone(&arg_ty),
                 Arc::clone(&pi.t),
                 env,
                 &local_context,
             ) {
-                return Err(KernelError::TypeMismatch {
-                    expected: (*pi.t).clone(),
-                    actual: (*arg_ty).clone(),
-                    context_expr: Some((*app.arg).clone()),
-                });
+                return Ok(Arc::new(instantiate_bvar(&pi.body, &app.arg)));
             }
-            Ok(Arc::new(instantiate_bvar(&pi.body, &app.arg)))
+
+            if let (Expr::Sort(expected), Expr::Sort(actual)) = (&*pi.t, &*arg_ty) {
+                let mut assignments = Vec::new();
+                if resolve_universe_assignment(
+                    &expected.level,
+                    &actual.level,
+                    &mut assignments,
+                ) {
+                    let params: Vec<String> = assignments
+                        .iter()
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    let args: Vec<UnivLevel> = assignments
+                        .iter()
+                        .map(|(_, level)| level.clone())
+                        .collect();
+                    let resolved_body =
+                        instantiate_univ_level(&pi.body, &params, &args);
+                    return Ok(Arc::new(instantiate_bvar(&resolved_body, &app.arg)));
+                }
+            }
+
+            Err(KernelError::TypeMismatch {
+                expected: (*pi.t).clone(),
+                actual: (*arg_ty).clone(),
+                context_expr: Some((*app.arg).clone()),
+            })
         }
         Expr::Lam(lam) => {
             // 1. Domain `lam.t` must be a well-formed type (reduces in WHNF to a `Sort`).
@@ -261,8 +318,13 @@ where
             scope.pop();
             let body_ty = body_ty?;
 
-            // 3. Re-abstract `fvar` back to `BVar(0)` to form `Pi(var, lam.t, body_ty)`.
-            let abstract_body_ty = Arc::new(bind(&body_ty, &fvar_name));
+            // 3. Re-abstract the named lambda binder and the fresh opening variable.
+            let named_body_ty = if lam.var == "_" {
+                body_ty
+            } else {
+                Arc::new(bind(&body_ty, &lam.var))
+            };
+            let abstract_body_ty = Arc::new(bind(&named_body_ty, &fvar_name));
             Ok(Arc::new(Expr::pi(
                 lam.var.clone(),
                 Arc::clone(&lam.t),

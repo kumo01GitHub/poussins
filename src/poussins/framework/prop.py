@@ -13,12 +13,13 @@ can be written naturally in Python code:
 
 Prop is immutable. The underlying Expr is accessible via .statement.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import override
 
-from ..core import SORT_PROP, Expr, app, const_, lam, pi, var
+from ..core import SORT_PROP, SORT_TYPE, Expr, app, const_, lam, pi, var
 from ..library import (
     AND_SPEC,
     EXISTS_SPEC,
@@ -112,7 +113,11 @@ class Prop(BindableMixin):
         expr = cls.to_expr(body if body is not None else SORT_PROP)
         for name, type_ in reversed(normalized):
             expr = app(
-                const_(EXISTS_SPEC.name, env=STANDARD_ENV),
+                const_(
+                    EXISTS_SPEC.name,
+                    env=STANDARD_ENV,
+                    univ_levels=(SORT_TYPE.level,),
+                ),
                 type_,
                 lam(((name, type_),), expr),
             )

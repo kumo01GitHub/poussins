@@ -54,9 +54,16 @@ impl ProofManager {
     /// initial goal assignment in the current snapshot.
     pub fn build_current_term(&self) -> Result<Expr, KernelError> {
         let snapshot = self.session.current_snapshot();
-        let Some(root_goal) = snapshot.goals.get("0") else {
+        let initial_snapshot = self.session.initial_snapshot();
+        let Some(root_id) = initial_snapshot.goal_queue.first() else {
             return Err(KernelError::InvalidValue {
-                message: "Initial goal '?0' is missing from snapshot.".to_string(),
+                message: "Proof snapshot has no initial goal.".to_string(),
+                expr: None,
+            });
+        };
+        let Some(root_goal) = snapshot.goals.get(root_id) else {
+            return Err(KernelError::InvalidValue {
+                message: format!("Initial goal '?{root_id}' is missing from snapshot."),
                 expr: None,
             });
         };

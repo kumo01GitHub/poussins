@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ..._core import Expr, app, const_
+from ...core import Expr, app, const_
 from ...library import VECTOR_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
@@ -30,13 +30,23 @@ class Vector(Inductive):
             else elem_item
         )
         length_expr = cls.to_expr(length_item)
+        universe_levels = Inductive.universe_levels_for((elem_item,))
 
         @dataclass(frozen=True, init=False)
         class BoundVector(cls):
             @override
             @classmethod
             def type_ref(cls) -> Expr:
-                return app(Vector.type_ref(), elem_expr, length_expr)
+                env = cls.env()
+                return app(
+                    const_(
+                        VECTOR_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                        univ_levels=universe_levels,
+                    ),
+                    elem_expr,
+                    length_expr,
+                )
 
             @classmethod
             def nil(cls) -> BoundVector:
@@ -46,6 +56,7 @@ class Vector(Inductive):
                         const_(
                             cls.constructor_name(cls.NIL_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                     )
@@ -64,6 +75,7 @@ class Vector(Inductive):
                         const_(
                             cls.constructor_name(cls.CONS_IDX),
                             env=env if env is not None else STANDARD_ENV,
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                         cls.to_expr(length),

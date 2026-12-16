@@ -18,7 +18,7 @@ The Poussins Spark integration provides a distributed execution layer that evalu
 - **Fail-Fast Error Handling**: Any worker-side tactic failure or unclosed proof immediately propagates back to the driver as a `SparkIntegrationError`, preserving sound verification guarantees.
 
 > [!NOTE]
-> The Spark integration is a distribution harness for scaling verification workloads. Proof authors still write propositions and tactic scripts using the standard Poussins AST and tactic engine documented in the [Proof Author Guide](../proof-author-guide.md).
+> The Spark integration is a distribution harness for scaling verification workloads. Proof authors still write propositions and tactic scripts using the standard Python DSL. Implementation details are documented in the [Developer Guide](../developer-guide.md).
 
 ---
 

@@ -8,12 +8,13 @@ from ..core import (
     app,
     const_,
     is_def_eq,
+    lam,
     subgoal,
     var,
     whnf,
 )
 from ..errors import TacticError
-from ..library import EMPTY_IND_SPEC
+from ..library import FALSE_SPEC
 from .helpers import (
     catch_core_error,
     infer_sort_level,
@@ -29,13 +30,15 @@ def _build_false_elim(
 ) -> Expr:
     """Construct the expression to eliminate False and derive the current goal."""
     env = manager.env()
-    recs = env.get_recs(EMPTY_IND_SPEC.name)
+    recs = env.get_recs(FALSE_SPEC.name)
     if not recs:
-        raise TacticError(f"Missing recursor for '{EMPTY_IND_SPEC.name}'.")
+        raise TacticError(f"Missing recursor for '{FALSE_SPEC.name}'.")
     rec_name = recs[0].name
     elim_level = infer_sort_level(target_statement, manager)
     rec_const = const_(rec_name, env=env, univ_levels=[elim_level])
-    return app(rec_const, target_statement, false_proof)
+    false_type = const_(FALSE_SPEC.name, env=env)
+    motive = lam([("_", false_type)], target_statement)
+    return app(rec_const, motive, false_proof)
 
 
 @catch_core_error
@@ -43,7 +46,7 @@ def _build_false_elim(
 def exfalso(manager: ProofManager) -> None:
     """Replace the current goal with False and derive the target from it."""
     current_goal = require_current_goal(manager, tactic_name="exfalso")
-    false_type = const_(EMPTY_IND_SPEC.name, env=manager.env())
+    false_type = const_(FALSE_SPEC.name, env=manager.env())
     false_goal, false_mvar = subgoal(
         false_type,
         local_context=current_goal.local_context,
@@ -62,7 +65,7 @@ def contradiction(manager: ProofManager) -> None:
         for decl in current_goal.local_context
         if decl.is_hypothesis()
     ]
-    false_type = const_(EMPTY_IND_SPEC.name, env=manager.env())
+    false_type = const_(FALSE_SPEC.name, env=manager.env())
 
     for name, hyp_type in hypotheses:
         if is_def_eq(hyp_type, false_type, manager):
@@ -77,7 +80,7 @@ def contradiction(manager: ProofManager) -> None:
         if not is_def_eq(body_norm, false_type, manager):
             continue
         for name1, type1 in hypotheses:
-            if is_def_eq(type2.domain, type1, manager):
+            if is_def_eq(type2.t, type1, manager):
                 false_proof = app(var(name2), var(name1))
                 proof = _build_false_elim(false_proof, current_goal.statement, manager)
                 manager.refine_goal(proof, [])

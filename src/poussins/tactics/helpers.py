@@ -1,4 +1,5 @@
 """Shared helpers for tactic implementations."""
+
 from __future__ import annotations
 
 import uuid
@@ -20,7 +21,7 @@ from ..core import (
     whnf,
 )
 from ..errors import TacticError
-from ..library import EQ_IND_SPEC
+from ..library import EQ_SPEC
 
 
 def require_current_goal(
@@ -68,11 +69,11 @@ def catch_core_error[**P, R](func: Callable[P, R]) -> Callable[P, R]:
 
 def generate_local_name(
     base: str,
-    goal: Goal,
+    goal: Goal | None,
     used_names: set[str] | None = None,
 ) -> str:
     """Generate a non-colliding name for a goal's local context."""
-    existing = {decl.name for decl in goal.local_context}
+    existing = {decl.name for decl in goal.local_context} if goal is not None else set()
     if used_names:
         existing |= used_names
     candidate = base
@@ -95,6 +96,7 @@ def head_name(expr: Expr) -> str | None:
         return None
     return head.name
 
+
 def infer_sort_level(expr: Expr, manager: ProofManager) -> UnivLevel:
     """Infer the universe level `u` of `expr`'s type (`expr : Sort u`)."""
     ty = whnf(infer(expr, manager), manager)
@@ -102,12 +104,13 @@ def infer_sort_level(expr: Expr, manager: ProofManager) -> UnivLevel:
         raise TacticError(f"Expected a type (Sort), got {ty!r}")
     return ty.level
 
+
 def parse_eq_app(expr: Expr) -> tuple[Expr, Expr, Expr] | None:
     """Decode `Eq A lhs rhs` when the expression has that shape."""
     head, args = decompose_app(expr)
     if not isinstance(head, EConst):
         return None
-    binders, _ = decompose_pi(EQ_IND_SPEC.ty)
-    if head.name != EQ_IND_SPEC.name or len(args) != len(binders):
+    binders, _ = decompose_pi(EQ_SPEC.ty)
+    if head.name != EQ_SPEC.name or len(args) != len(binders):
         return None
     return args[0], args[1], args[2]

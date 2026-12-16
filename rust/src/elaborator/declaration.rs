@@ -237,6 +237,7 @@ pub(crate) fn elaborate_inductive(
         name: spec.name.clone(),
         ty: spec.ty.clone(),
         level_params: level_params.clone(),
+        num_params,
         mutual_decls: Vec::new(),
         constructor_names: ctor_names,
         recursor_names: vec![rec_name.clone()],

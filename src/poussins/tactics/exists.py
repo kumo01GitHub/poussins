@@ -12,8 +12,15 @@ from ..core import (
     whnf,
 )
 from ..errors import TacticError
-from ..library import EXISTS_IND_SPEC
-from .helpers import catch_core_error, require_current_goal, requires_active_goal
+from ..library import EXISTS_SPEC
+from .helpers import (
+    catch_core_error,
+    infer_sort_level,
+    require_current_goal,
+    requires_active_goal,
+)
+
+EXISTS_ARG_COUNT = 2
 
 
 @catch_core_error
@@ -27,8 +34,8 @@ def use(manager: ProofManager, term: Expr) -> None:
     head, args = decompose_app(goal_type)
     if not (
         isinstance(head, EConst)
-        and head.name == EXISTS_IND_SPEC.name
-        and len(args) == 2
+        and head.name == EXISTS_SPEC.name
+        and len(args) == EXISTS_ARG_COUNT
     ):
         raise TacticError("Goal is not an existential statement (Exists).")
 
@@ -38,7 +45,12 @@ def use(manager: ProofManager, term: Expr) -> None:
         local_context=current_goal.local_context,
     )
 
-    intro_const = const_(EXISTS_IND_SPEC.constructors[0][0], env=env)
+    exists_level = infer_sort_level(type_a, manager)
+    intro_const = const_(
+        EXISTS_SPEC.constructors[0][0],
+        env=env,
+        univ_levels=[exists_level],
+    )
     proof = app(intro_const, type_a, predicate, term, mvar)
     manager.refine_goal(proof, [next_goal])
 
