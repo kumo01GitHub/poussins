@@ -64,8 +64,8 @@ def create_standard_environment() -> Environment:
             NAT_ADD_SPEC,
             NAT_SUB_SPEC,
             NAT_MUL_SPEC,
-            NAT_DIV_SPEC,
             NAT_MOD_SPEC,
+            NAT_DIV_SPEC,
             # List
             LIST_SPEC,
             # Vector
