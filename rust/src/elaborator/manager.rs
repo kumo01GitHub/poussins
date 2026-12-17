@@ -7,18 +7,23 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use crate::ast::expr::Expr;
+use crate::diagnostics::logging::emit_event;
 use crate::elaborator::calc::instantiate_mvars_arc;
 use crate::elaborator::engine::{
     change, close_goal as engine_close_goal,
-    create_initial_snapshot as engine_create_initial_snapshot,
-    refine_goal as engine_refine_goal,
+    create_initial_snapshot as engine_create_initial_snapshot, refine_goal as engine_refine_goal,
 };
 use crate::environment::environment::{Environment, PyEnvironment};
 use crate::error::KernelError;
+use crate::kernel::equality::is_def_eq_arc;
+use crate::kernel::inference::infer;
 use crate::state::goal::Goal;
 use crate::state::session::Session;
+use crate::state::snapshot::Snapshot;
 
-fn read_env(env: &Arc<RwLock<Environment>>) -> PyResult<std::sync::RwLockReadGuard<'_, Environment>> {
+fn read_env(
+    env: &Arc<RwLock<Environment>>,
+) -> PyResult<std::sync::RwLockReadGuard<'_, Environment>> {
     env.read()
         .map_err(|_| PyRuntimeError::new_err("Environment read lock poisoned"))
 }
@@ -50,10 +55,13 @@ impl ProofManager {
         Arc::clone(&self.env)
     }
 
-    /// Reconstruct the current proof term by instantiating metavariables from the
-    /// initial goal assignment in the current snapshot.
-    pub fn build_current_term(&self) -> Result<Expr, KernelError> {
-        let snapshot = self.session.current_snapshot();
+    fn build_term_from_snapshot(&self, snapshot: &Snapshot) -> Result<Expr, KernelError> {
+        if !snapshot.is_closed() {
+            return Err(KernelError::InvalidValue {
+                message: "Proof is not complete yet: active goals remain.".to_string(),
+                expr: None,
+            });
+        }
         let initial_snapshot = self.session.initial_snapshot();
         let Some(root_id) = initial_snapshot.goal_queue.first() else {
             return Err(KernelError::InvalidValue {
@@ -74,7 +82,35 @@ impl ProofManager {
             });
         };
         let instantiated = instantiate_mvars_arc(&Arc::new(assignment.clone()), snapshot)?;
-        Ok(Arc::try_unwrap(instantiated).unwrap_or_else(|a| (*a).clone()))
+        let term = Arc::try_unwrap(instantiated).unwrap_or_else(|a| (*a).clone());
+        {
+            let env = self.env.read().map_err(|_| KernelError::InvalidValue {
+                message: "Environment read lock poisoned".to_string(),
+                expr: None,
+            })?;
+            let inferred = Arc::new(infer(&term, &env, &[])?);
+            let expected = Arc::new(root_goal.statement.clone());
+            if !is_def_eq_arc(Arc::clone(&inferred), expected, &env, &[]) {
+                return Err(KernelError::type_mismatch(
+                    root_goal.statement.clone(),
+                    (*inferred).clone(),
+                    Some(term),
+                ));
+            }
+        }
+        Ok(term)
+    }
+
+    fn validate_completed_snapshot(&self, snapshot: &Snapshot) -> Result<(), KernelError> {
+        if snapshot.is_closed() {
+            self.build_term_from_snapshot(snapshot)?;
+        }
+        Ok(())
+    }
+
+    /// Reconstruct and revalidate the current proof term.
+    pub fn build_current_term(&self) -> Result<Expr, KernelError> {
+        self.build_term_from_snapshot(self.session.current_snapshot())
     }
 }
 
@@ -88,10 +124,12 @@ impl ProofManager {
             let env_guard = read_env(&shared_env)?;
             engine_create_initial_snapshot(statement, &env_guard)?
         };
-        Ok(Self {
+        let manager = Self {
             session: Session::new(initial_snapshot),
             env: shared_env,
-        })
+        };
+        emit_event("DEBUG", "proof_manager.new", &[]);
+        Ok(manager)
     }
 
     pub fn env(&self) -> PyEnvironment {
@@ -119,7 +157,9 @@ impl ProofManager {
             let env_guard = read_env(&self.env)?;
             engine_close_goal(self.session.current_snapshot(), assignment, &env_guard)?
         };
+        self.validate_completed_snapshot(&next)?;
         self.session.update_snapshot(next);
+        emit_event("DEBUG", "proof_manager.close_goal", &[]);
         Ok(())
     }
 
@@ -130,6 +170,7 @@ impl ProofManager {
         subgoals: Vec<PyRef<'_, Goal>>,
     ) -> PyResult<()> {
         let owned_subgoals: Vec<Goal> = subgoals.into_iter().map(|g| (*g).clone()).collect();
+        let subgoal_count = owned_subgoals.len().to_string();
         let next = {
             let env_guard = read_env(&self.env)?;
             engine_refine_goal(
@@ -139,11 +180,17 @@ impl ProofManager {
                 &env_guard,
             )?
         };
+        self.validate_completed_snapshot(&next)?;
         self.session.update_snapshot(next);
+        emit_event(
+            "DEBUG",
+            "proof_manager.refine_goal",
+            &[("subgoal_count", subgoal_count)],
+        );
         Ok(())
     }
 
-/// Replace the current goal statement with a definitionally equal expression.
+    /// Replace the current goal statement with a definitionally equal expression.
     pub fn change_goal(&mut self, new_statement: Expr) -> PyResult<()> {
         let next = {
             let env_guard = read_env(&self.env)?;
@@ -154,35 +201,42 @@ impl ProofManager {
                 &env_guard,
             )?
         };
+        self.validate_completed_snapshot(&next)?;
         self.session.update_snapshot(next);
+        emit_event("DEBUG", "proof_manager.change_goal", &[]);
         Ok(())
     }
 
     /// Replace a local hypothesis type with a definitionally equal expression.
     pub fn change_hypothesis(&mut self, hyp_name: String, new_ty: Expr) -> PyResult<()> {
         let updates = [(hyp_name, new_ty)];
+        let hyp_name = updates[0].0.clone();
         let next = {
             let env_guard = read_env(&self.env)?;
-            change(
-                self.session.current_snapshot(),
-                None,
-                &updates,
-                &env_guard,
-            )?
+            change(self.session.current_snapshot(), None, &updates, &env_guard)?
         };
+        self.validate_completed_snapshot(&next)?;
         self.session.update_snapshot(next);
+        emit_event(
+            "DEBUG",
+            "proof_manager.change_hypothesis",
+            &[("hyp_name", hyp_name)],
+        );
         Ok(())
     }
 
     /// Revert the last proof transition.
     pub fn undo(&mut self) -> PyResult<()> {
         self.session.undo()?;
+        emit_event("DEBUG", "proof_manager.undo", &[]);
         Ok(())
     }
 
     /// Reconstruct and return the current proof term once all goals are closed.
     pub fn current_term(&self) -> PyResult<Expr> {
-        Ok(self.build_current_term()?)
+        let term = self.build_current_term()?;
+        emit_event("DEBUG", "proof_manager.current_term", &[]);
+        Ok(term)
     }
 }
 

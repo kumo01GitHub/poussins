@@ -24,13 +24,16 @@ pub enum ErrorCategory {
 /// Structured domain error covering kernel typing/equality, unification,
 /// proof-state transitions, and builder/AST validation.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypeMismatchError {
+    pub expected: Expr,
+    pub actual: Expr,
+    pub context_expr: Option<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KernelError {
     // KernelTypeError family
-    TypeMismatch {
-        expected: Expr,
-        actual: Expr,
-        context_expr: Option<Expr>,
-    },
+    TypeMismatch(Box<TypeMismatchError>),
     DefEqMismatch {
         lhs: Expr,
         rhs: Expr,
@@ -112,10 +115,18 @@ pub enum KernelError {
 }
 
 impl KernelError {
+    pub fn type_mismatch(expected: Expr, actual: Expr, context_expr: Option<Expr>) -> Self {
+        Self::TypeMismatch(Box::new(TypeMismatchError {
+            expected,
+            actual,
+            context_expr,
+        }))
+    }
+
     /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
     pub const fn category(&self) -> ErrorCategory {
         match self {
-            Self::TypeMismatch { .. }
+            Self::TypeMismatch(_)
             | Self::DefEqMismatch { .. }
             | Self::NotAPi { .. }
             | Self::NotASort { .. }

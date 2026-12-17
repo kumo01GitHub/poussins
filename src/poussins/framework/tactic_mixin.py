@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import functools
+import logging
 from abc import ABC
 from collections.abc import Callable
 from logging import Logger
@@ -64,20 +65,24 @@ def log_tactic[**TacticParams](
         *args: TacticParams.args,
         **kwargs: TacticParams.kwargs,
     ) -> None:
-        self.logger.info(
-            f"Executing '{func.__name__}' tactic with: {args} {kwargs}"
+        self.logger.debug(
+            "Executing tactic=%s args=%r kwargs=%r",
+            func.__name__,
+            args,
+            kwargs,
         )
         result = func(self, *args, **kwargs)
-        self.logger.info(f"After '{func.__name__}'")
-        current_goal = self.manager.current_goal()
-        if current_goal is None:
-            self.logger.info("==> None (proof is closed)")
-        else:
-            self.logger.info(f"==> Current goal ID: {current_goal.id}")
-            self.logger.info(f"    {current_goal.statement}")
-            self.logger.info("-" * 50)
-            for decl in current_goal.local_context:
-                self.logger.info(f"    {decl.name}: {decl.ty}")
+        if self.logger.isEnabledFor(logging.INFO):
+            current_goal = self.manager.current_goal()
+            if current_goal is None:
+                self.logger.info("After tactic=%s result=closed", func.__name__)
+            else:
+                self.logger.info(
+                    "After tactic=%s goal_id=%s goal=%s",
+                    func.__name__,
+                    current_goal.id,
+                    current_goal,
+                )
         return result
 
     return wrapper

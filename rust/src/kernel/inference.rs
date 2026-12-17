@@ -16,12 +16,12 @@
 //!
 //! Stage 3 TODOs:
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::cell::Cell;
 
 use crate::ast::expr::{Expr, Literal};
-use crate::ast::ops::{bind, instantiate_bvar, instantiate_univ_level};
+use crate::ast::ops::{bind, collect_mvar_ids, instantiate_bvar, instantiate_univ_level};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
@@ -80,10 +80,8 @@ impl<'a> InferScope<'a> {
     }
 
     fn push(&mut self, name: String, ty: Arc<Expr>) {
-        self.inner.push(LocalDecl::hypothesis(
-            name,
-            Arc::unwrap_or_clone(ty),
-        ));
+        self.inner
+            .push(LocalDecl::hypothesis(name, Arc::unwrap_or_clone(ty)));
     }
 
     fn pop(&mut self) {
@@ -95,7 +93,6 @@ impl<'a> InferScope<'a> {
         context.extend(self.inner.iter().cloned());
         context
     }
-
 
     /// Look up the most recent binding for `name` (inner binders shadow outer hypotheses,
     /// and later entries shadow earlier entries, matching `Goal::lookup_local`).
@@ -137,10 +134,7 @@ fn resolve_universe_assignment(
     }
     match (expected, actual) {
         (UnivLevel::Param(p), _) => {
-            if let Some((_, assigned)) = assignments
-                .iter()
-                .find(|(name, _)| name == &p.name)
-            {
+            if let Some((_, assigned)) = assignments.iter().find(|(name, _)| name == &p.name) {
                 assigned == actual
             } else {
                 assignments.push((p.name.clone(), actual.clone()));
@@ -178,11 +172,7 @@ pub(crate) fn infer(
 }
 
 /// Check whether `expr` has a type that reduces to `Prop` (`Sort(0)`).
-pub(crate) fn is_prop(
-    expr: &Expr,
-    env: &Environment,
-    local_context: &[LocalDecl],
-) -> bool {
+pub(crate) fn is_prop(expr: &Expr, env: &Environment, local_context: &[LocalDecl]) -> bool {
     let mut scope = InferScope::new(local_context);
     let Ok(expr_ty) = infer_arc(&Arc::new(expr.clone()), env, &mut scope) else {
         return false;
@@ -228,9 +218,7 @@ where
     F: FnMut(&str) -> Result<Arc<Expr>, KernelError>,
 {
     let _guard = InferDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
-        message: format!(
-            "Type inference exceeded maximum depth of {MAX_INFER_DEPTH}"
-        ),
+        message: format!("Type inference exceeded maximum depth of {MAX_INFER_DEPTH}"),
         expr: Some((**expr).clone()),
     })?;
     match &**expr {
@@ -261,41 +249,27 @@ where
             };
             let arg_ty = infer_arc_with_mvar(&app.arg, env, scope, resolve_mvar)?;
             let local_context = scope.local_context();
-            if is_def_eq_arc(
-                Arc::clone(&arg_ty),
-                Arc::clone(&pi.t),
-                env,
-                &local_context,
-            ) {
+            if is_def_eq_arc(Arc::clone(&arg_ty), Arc::clone(&pi.t), env, &local_context) {
                 return Ok(Arc::new(instantiate_bvar(&pi.body, &app.arg)));
             }
 
             if let (Expr::Sort(expected), Expr::Sort(actual)) = (&*pi.t, &*arg_ty) {
                 let mut assignments = Vec::new();
-                if resolve_universe_assignment(
-                    &expected.level,
-                    &actual.level,
-                    &mut assignments,
-                ) {
-                    let params: Vec<String> = assignments
-                        .iter()
-                        .map(|(name, _)| name.clone())
-                        .collect();
-                    let args: Vec<UnivLevel> = assignments
-                        .iter()
-                        .map(|(_, level)| level.clone())
-                        .collect();
-                    let resolved_body =
-                        instantiate_univ_level(&pi.body, &params, &args);
+                if resolve_universe_assignment(&expected.level, &actual.level, &mut assignments) {
+                    let params: Vec<String> =
+                        assignments.iter().map(|(name, _)| name.clone()).collect();
+                    let args: Vec<UnivLevel> =
+                        assignments.iter().map(|(_, level)| level.clone()).collect();
+                    let resolved_body = instantiate_univ_level(&pi.body, &params, &args);
                     return Ok(Arc::new(instantiate_bvar(&resolved_body, &app.arg)));
                 }
             }
 
-            Err(KernelError::TypeMismatch {
-                expected: (*pi.t).clone(),
-                actual: (*arg_ty).clone(),
-                context_expr: Some((*app.arg).clone()),
-            })
+            Err(KernelError::type_mismatch(
+                (*pi.t).clone(),
+                (*arg_ty).clone(),
+                Some((*app.arg).clone()),
+            ))
         }
         Expr::Lam(lam) => {
             // 1. Domain `lam.t` must be a well-formed type (reduces in WHNF to a `Sort`).
@@ -310,6 +284,7 @@ where
             };
 
             // 2. Open the body with a fresh FVar `x : lam.t` and infer its type.
+            let bind_display_name = lam.var != "_" && !collect_mvar_ids(&lam.body).is_empty();
             let fvar_name = fresh_infer_fvar_name();
             let fvar = Expr::fvar(fvar_name.clone());
             scope.push(fvar_name.clone(), Arc::clone(&lam.t));
@@ -318,13 +293,16 @@ where
             scope.pop();
             let body_ty = body_ty?;
 
-            // 3. Re-abstract the named lambda binder and the fresh opening variable.
-            let named_body_ty = if lam.var == "_" {
-                body_ty
-            } else {
+            // 3. Re-abstract metavariable statements that use the newly
+            // introduced display name, then abstract the fresh opening
+            // variable. An existing outer name must remain free to avoid
+            // capture by this binder.
+            let body_ty = if bind_display_name {
                 Arc::new(bind(&body_ty, &lam.var))
+            } else {
+                body_ty
             };
-            let abstract_body_ty = Arc::new(bind(&named_body_ty, &fvar_name));
+            let abstract_body_ty = Arc::new(bind(&body_ty, &fvar_name));
             Ok(Arc::new(Expr::pi(
                 lam.var.clone(),
                 Arc::clone(&lam.t),
@@ -388,11 +366,11 @@ where
                 env,
                 &local_context,
             ) {
-                return Err(KernelError::TypeMismatch {
-                    expected: (*let_expr.t).clone(),
-                    actual: (*val_ty).clone(),
-                    context_expr: Some((*let_expr.value).clone()),
-                });
+                return Err(KernelError::type_mismatch(
+                    (*let_expr.t).clone(),
+                    (*val_ty).clone(),
+                    Some((*let_expr.value).clone()),
+                ));
             }
 
             // 3. Substitute `value` into `body` (zeta-style) and infer its type.
@@ -426,12 +404,14 @@ fn fresh_infer_fvar_name() -> String {
 // ---------------------------------------------------------------------------
 
 /// Look up a constant in `env` and instantiate its universe level parameters.
-fn infer_const(name: &str, levels: &[UnivLevel], env: &Environment) -> Result<Arc<Expr>, KernelError> {
-    let decl = env
-        .get(name)
-        .ok_or_else(|| KernelError::UnknownConstant {
-            name: name.to_string(),
-        })?;
+fn infer_const(
+    name: &str,
+    levels: &[UnivLevel],
+    env: &Environment,
+) -> Result<Arc<Expr>, KernelError> {
+    let decl = env.get(name).ok_or_else(|| KernelError::UnknownConstant {
+        name: name.to_string(),
+    })?;
     let (decl_ty, level_params) = match decl {
         Declaration::Definition(d) => (&d.ty, &d.level_params),
         Declaration::Axiom(d) => (&d.ty, &d.level_params),

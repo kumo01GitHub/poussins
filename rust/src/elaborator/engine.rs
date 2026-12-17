@@ -13,7 +13,7 @@ use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::elaborator::unification::unify_arc;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
-use crate::kernel::inference::{infer_arc_with_mvar, InferScope};
+use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
 
@@ -45,10 +45,12 @@ pub fn close_goal(
     assignment: Expr,
     env: &Environment,
 ) -> Result<Snapshot, KernelError> {
-    let current_goal = snapshot.current_goal().ok_or_else(|| KernelError::InvalidValue {
-        message: "No active goal to close.".to_string(),
-        expr: None,
-    })?;
+    let current_goal = snapshot
+        .current_goal()
+        .ok_or_else(|| KernelError::InvalidValue {
+            message: "No active goal to close.".to_string(),
+            expr: None,
+        })?;
 
     let open_mvars = collect_open_mvar_ids(&assignment, snapshot)?;
     if !open_mvars.is_empty() {
@@ -69,11 +71,11 @@ pub fn close_goal(
     let target_ty = Arc::new(current_goal.statement.clone());
 
     if !unify_arc(&inferred_ty, &target_ty, env, &mut next)? {
-        return Err(KernelError::TypeMismatch {
-            expected: current_goal.statement.clone(),
-            actual: (*inferred_ty).clone(),
-            context_expr: Some(assignment),
-        });
+        return Err(KernelError::type_mismatch(
+            current_goal.statement.clone(),
+            (*inferred_ty).clone(),
+            Some(assignment),
+        ));
     }
 
     prune_closed_goals(&mut next);
@@ -87,10 +89,12 @@ pub fn refine_goal(
     subgoals: Vec<Goal>,
     env: &Environment,
 ) -> Result<Snapshot, KernelError> {
-    let current_goal = snapshot.current_goal().ok_or_else(|| KernelError::InvalidValue {
-        message: "No active goal to refine.".to_string(),
-        expr: None,
-    })?;
+    let current_goal = snapshot
+        .current_goal()
+        .ok_or_else(|| KernelError::InvalidValue {
+            message: "No active goal to refine.".to_string(),
+            expr: None,
+        })?;
 
     // 1. Validate subgoal freshness before registering.
     let mut seen_subgoal_ids = HashSet::with_capacity(subgoals.len());
@@ -145,11 +149,11 @@ pub fn refine_goal(
     let target_ty = Arc::new(current_goal.statement.clone());
 
     if !unify_arc(&inferred_ty, &target_ty, env, &mut next)? {
-        return Err(KernelError::TypeMismatch {
-            expected: current_goal.statement.clone(),
-            actual: (*inferred_ty).clone(),
-            context_expr: Some(assignment),
-        });
+        return Err(KernelError::type_mismatch(
+            current_goal.statement.clone(),
+            (*inferred_ty).clone(),
+            Some(assignment),
+        ));
     }
 
     // 6. Prepend newly created open subgoals ahead of remaining active goals,
@@ -179,10 +183,12 @@ pub fn change(
     hypothesis_updates: &[(String, Expr)],
     env: &Environment,
 ) -> Result<Snapshot, KernelError> {
-    let current_goal = snapshot.current_goal().ok_or_else(|| KernelError::InvalidValue {
-        message: "No active goal to change.".to_string(),
-        expr: None,
-    })?;
+    let current_goal = snapshot
+        .current_goal()
+        .ok_or_else(|| KernelError::InvalidValue {
+            message: "No active goal to change.".to_string(),
+            expr: None,
+        })?;
 
     if new_statement.is_none() && hypothesis_updates.is_empty() {
         return Ok(snapshot.clone());
@@ -215,11 +221,11 @@ pub fn change(
         let old_ty_arc = Arc::new(updated_local_context[hyp_pos].ty.clone());
         let new_ty_arc = Arc::new(new_ty.clone());
         if !unify_arc(&new_ty_arc, &old_ty_arc, env, &mut next)? {
-            return Err(KernelError::TypeMismatch {
-                expected: (*old_ty_arc).clone(),
-                actual: new_ty.clone(),
-                context_expr: Some(new_ty.clone()),
-            });
+            return Err(KernelError::type_mismatch(
+                (*old_ty_arc).clone(),
+                new_ty.clone(),
+                Some(new_ty.clone()),
+            ));
         }
 
         updated_local_context[hyp_pos].ty = new_ty.clone();
@@ -232,11 +238,11 @@ pub fn change(
         let old_stmt_arc = Arc::new(current_goal.statement.clone());
         let new_stmt_arc = Arc::new(stmt.clone());
         if !unify_arc(&new_stmt_arc, &old_stmt_arc, env, &mut next)? {
-            return Err(KernelError::TypeMismatch {
-                expected: current_goal.statement.clone(),
-                actual: stmt,
-                context_expr: None,
-            });
+            return Err(KernelError::type_mismatch(
+                current_goal.statement.clone(),
+                stmt,
+                None,
+            ));
         }
         stmt
     } else {
@@ -298,10 +304,13 @@ fn infer_in_goal(
 ) -> Result<Arc<Expr>, KernelError> {
     let mut scope = InferScope::new(local_context);
     infer_arc_with_mvar(&Arc::new(expr.clone()), env, &mut scope, &mut |mvar_id| {
-        let goal = snapshot.goals.get(mvar_id).ok_or_else(|| KernelError::InvalidValue {
-            message: format!("Unknown metavariable '?{mvar_id}'"),
-            expr: Some(expr.clone()),
-        })?;
+        let goal = snapshot
+            .goals
+            .get(mvar_id)
+            .ok_or_else(|| KernelError::InvalidValue {
+                message: format!("Unknown metavariable '?{mvar_id}'"),
+                expr: Some(expr.clone()),
+            })?;
         instantiate_mvars_arc(&Arc::new(goal.statement.clone()), snapshot)
     })
 }

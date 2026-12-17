@@ -7,14 +7,14 @@
 //!   reduces in WHNF to a `Sort`.
 //!
 
-use std::sync::Arc;
 use std::cell::Cell;
+use std::sync::Arc;
 
 use crate::ast::expr::Expr;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
-use crate::kernel::inference::{infer_arc, InferScope};
+use crate::kernel::inference::{InferScope, infer_arc};
 use crate::kernel::reduction::whnf_arc_checked;
 use crate::state::goal::LocalDecl;
 
@@ -74,9 +74,7 @@ pub(crate) fn check_arc(
     local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
     let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
-        message: format!(
-            "Type checking exceeded maximum depth of {MAX_CHECK_DEPTH}"
-        ),
+        message: format!("Type checking exceeded maximum depth of {MAX_CHECK_DEPTH}"),
         expr: Some((**expr).clone()),
     })?;
     let mut scope = InferScope::new(local_context);
@@ -87,11 +85,11 @@ pub(crate) fn check_arc(
         env,
         local_context,
     ) {
-        return Err(KernelError::TypeMismatch {
-            expected: (**expected_ty).clone(),
-            actual: (*actual_ty).clone(),
-            context_expr: Some((**expr).clone()),
-        });
+        return Err(KernelError::type_mismatch(
+            (**expected_ty).clone(),
+            (*actual_ty).clone(),
+            Some((**expr).clone()),
+        ));
     }
     Ok(())
 }
@@ -112,9 +110,7 @@ pub(crate) fn check_is_type_arc(
     local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
     let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
-        message: format!(
-            "Type checking exceeded maximum depth of {MAX_CHECK_DEPTH}"
-        ),
+        message: format!("Type checking exceeded maximum depth of {MAX_CHECK_DEPTH}"),
         expr: Some((**ty).clone()),
     })?;
     let mut scope = InferScope::new(local_context);

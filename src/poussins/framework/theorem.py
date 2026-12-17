@@ -32,13 +32,18 @@ class Theorem(TacticMixin):
         self.statement: Final[Expr] = Prop.to_expr(statement)
         self.env: Final[Environment] = env
 
+        logger = get_logger(__name__)
         TacticMixin.__init__(
             self,
             manager=ProofManager(self.statement, self.env),
-            logger=get_logger(__name__),
+            logger=logger,
         )
 
-        self.logger.info(f"Theorem '{self.name}': {self.statement}")
+        self.logger.info(
+            "Started theorem=%s statement=%s",
+            self.name,
+            self.statement,
+        )
 
     def qed(self) -> None:
         """Qualify the theorem.
@@ -65,9 +70,11 @@ class Theorem(TacticMixin):
             ),
         )
         self.logger.info(
-            f"Theorem '{self.name}' is successfully proved: {self.statement}"
+            "Proved theorem=%s statement=%s term=%s",
+            self.name,
+            self.statement,
+            term,
         )
-        self.logger.info(f"==> {term}")
 
 
 # Stylistic aliases for Theorem.

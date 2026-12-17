@@ -1,8 +1,9 @@
 use std::sync::Arc;
+use std::{fmt, fmt::Display};
 
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::PyAny;
+use pyo3::types::{PyAny, PyTuple};
 
 // ---------------------------------------------------------------------------
 // Struct variants (each is a #[pyclass] exposed to Python)
@@ -37,6 +38,14 @@ impl UnivLevelSucc {
     fn pred(&self) -> UnivLevel {
         (*self.pred).clone()
     }
+
+    fn __str__(&self) -> String {
+        UnivLevel::Succ(Arc::new(self.clone())).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -44,6 +53,17 @@ impl UnivLevelSucc {
 pub struct UnivLevelParam {
     #[pyo3(get)]
     pub name: String,
+}
+
+#[pymethods]
+impl UnivLevelParam {
+    fn __str__(&self) -> String {
+        UnivLevel::Param(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -79,6 +99,14 @@ impl UnivLevelMax {
     fn right(&self) -> UnivLevel {
         (*self.right).clone()
     }
+
+    fn __str__(&self) -> String {
+        UnivLevel::Max(Arc::new(self.clone())).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -113,6 +141,14 @@ impl UnivLevelIMax {
     #[getter]
     fn right(&self) -> UnivLevel {
         (*self.right).clone()
+    }
+
+    fn __str__(&self) -> String {
+        UnivLevel::IMax(Arc::new(self.clone())).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
     }
 }
 
@@ -188,6 +224,83 @@ impl std::hash::Hash for UnivLevel {
             Self::Max(m) => m.hash(state),
             Self::IMax(im) => im.hash(state),
         }
+    }
+}
+
+impl Display for UnivLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const MAX_DISPLAY_TASKS: usize = 250_000;
+        enum Task<'a> {
+            Level(&'a UnivLevel),
+            Text(&'static str),
+            Number(u64),
+        }
+
+        let mut tasks = vec![Task::Level(self)];
+        let mut processed_tasks = 0usize;
+        while let Some(task) = tasks.pop() {
+            processed_tasks += 1;
+            if processed_tasks > MAX_DISPLAY_TASKS {
+                write!(f, "…")?;
+                break;
+            }
+            match task {
+                Task::Level(level) => match level {
+                    UnivLevel::Zero(_) => write!(f, "0")?,
+                    UnivLevel::Succ(_) => {
+                        let mut current = level;
+                        let mut offset = 0u64;
+                        while let UnivLevel::Succ(succ) = current {
+                            offset += 1;
+                            current = &succ.pred;
+                        }
+                        match current {
+                            UnivLevel::Zero(_) => write!(f, "{offset}")?,
+                            _ => {
+                                tasks.push(Task::Text(")"));
+                                tasks.push(Task::Number(offset));
+                                tasks.push(Task::Text(" + "));
+                                tasks.push(Task::Level(current));
+                                tasks.push(Task::Text("("));
+                            }
+                        }
+                    }
+                    UnivLevel::Param(param) => write!(f, "{}", param.name)?,
+                    UnivLevel::Max(max) => {
+                        if Arc::ptr_eq(&max.left, &max.right) {
+                            tasks.push(Task::Level(&max.left));
+                            continue;
+                        }
+                        tasks.push(Task::Text(")"));
+                        tasks.push(Task::Level(&max.right));
+                        tasks.push(Task::Text(", "));
+                        tasks.push(Task::Level(&max.left));
+                        tasks.push(Task::Text("max("));
+                    }
+                    UnivLevel::IMax(imax) => {
+                        tasks.push(Task::Text(")"));
+                        tasks.push(Task::Level(&imax.right));
+                        tasks.push(Task::Text(", "));
+                        tasks.push(Task::Level(&imax.left));
+                        tasks.push(Task::Text("imax("));
+                    }
+                },
+                Task::Text(text) => write!(f, "{text}")?,
+                Task::Number(value) => write!(f, "{value}")?,
+            }
+        }
+        Ok(())
+    }
+}
+
+#[pymethods]
+impl UnivLevelZero {
+    fn __str__(&self) -> String {
+        UnivLevel::Zero(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
     }
 }
 
@@ -297,6 +410,71 @@ impl<'a, 'py> FromPyObject<'a, 'py> for UnivLevel {
     }
 }
 
+pub(crate) fn to_py_data<'py>(py: Python<'py>, level: &UnivLevel) -> PyResult<Py<PyAny>> {
+    let fields: Vec<Py<PyAny>> = match level {
+        UnivLevel::Zero(_) => vec!["zero".into_pyobject(py)?.unbind().into_any()],
+        UnivLevel::Succ(succ) => vec![
+            "succ".into_pyobject(py)?.unbind().into_any(),
+            to_py_data(py, &succ.pred)?,
+        ],
+        UnivLevel::Param(param) => vec![
+            "param".into_pyobject(py)?.unbind().into_any(),
+            param.name.clone().into_pyobject(py)?.unbind().into_any(),
+        ],
+        UnivLevel::Max(max) => vec![
+            "max".into_pyobject(py)?.unbind().into_any(),
+            to_py_data(py, &max.left)?,
+            to_py_data(py, &max.right)?,
+        ],
+        UnivLevel::IMax(imax) => vec![
+            "imax".into_pyobject(py)?.unbind().into_any(),
+            to_py_data(py, &imax.left)?,
+            to_py_data(py, &imax.right)?,
+        ],
+    };
+    Ok(PyTuple::new(py, fields)?.unbind().into_any())
+}
+
+pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<UnivLevel> {
+    let fields = data.extract::<Vec<Py<PyAny>>>()?;
+    let Some(tag) = fields.first() else {
+        return Err(PyTypeError::new_err("Universe level data cannot be empty"));
+    };
+    let tag = tag.bind(data.py()).extract::<String>()?;
+    let child = |index: usize| -> PyResult<UnivLevel> {
+        let item = fields
+            .get(index)
+            .ok_or_else(|| PyTypeError::new_err("Incomplete universe level data"))?;
+        from_py_data(item.bind(data.py()))
+    };
+    match tag.as_str() {
+        "zero" if fields.len() == 1 => Ok(UnivLevel::zero()),
+        "succ" if fields.len() == 2 => Ok(UnivLevel::succ(Arc::new(child(1)?))),
+        "param" if fields.len() == 2 => Ok(UnivLevel::param(
+            fields[1].bind(data.py()).extract::<String>()?,
+        )),
+        "max" if fields.len() == 3 => Ok(UnivLevel::max(Arc::new(child(1)?), Arc::new(child(2)?))),
+        "imax" if fields.len() == 3 => {
+            Ok(UnivLevel::imax(Arc::new(child(1)?), Arc::new(child(2)?)))
+        }
+        _ => Err(PyTypeError::new_err("Invalid universe level data")),
+    }
+}
+
+#[pyfunction(name = "_univ_level_to_data")]
+fn py_univ_level_to_data(
+    py: Python<'_>,
+    level: crate::builders::univ_level::UnivLevelInput,
+) -> PyResult<Py<PyAny>> {
+    let level = crate::builders::univ_level::try_build_univ_level(level)?;
+    to_py_data(py, &level)
+}
+
+#[pyfunction(name = "_univ_level_from_data")]
+fn py_univ_level_from_data(data: &Bound<'_, PyAny>) -> PyResult<UnivLevel> {
+    from_py_data(data)
+}
+
 // ---------------------------------------------------------------------------
 // Module registration
 // ---------------------------------------------------------------------------
@@ -307,5 +485,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<UnivLevelParam>()?;
     m.add_class::<UnivLevelMax>()?;
     m.add_class::<UnivLevelIMax>()?;
+    m.add_function(wrap_pyfunction!(py_univ_level_to_data, m)?)?;
+    m.add_function(wrap_pyfunction!(py_univ_level_from_data, m)?)?;
     Ok(())
 }

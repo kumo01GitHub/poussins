@@ -1,8 +1,9 @@
 use std::sync::{Arc, LazyLock};
+use std::{fmt, fmt::Display};
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBool, PyInt, PyString};
+use pyo3::types::{PyAny, PyBool, PyInt, PyString, PyTuple};
 
 use super::univ_level;
 
@@ -30,6 +31,15 @@ impl std::hash::Hash for Literal {
         match self {
             Self::Nat(n) => n.hash(state),
             Self::String(s) => s.hash(state),
+        }
+    }
+}
+
+impl Display for Literal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Literal::Nat(n) => write!(f, "Nat({n})"),
+            Literal::String(s) => write!(f, "String({s:?})"),
         }
     }
 }
@@ -138,6 +148,14 @@ impl EApp {
     fn arg(&self) -> Expr {
         (*self.arg).clone()
     }
+
+    fn __str__(&self) -> String {
+        Expr::App(Arc::new(self.clone())).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -179,6 +197,14 @@ impl ELam {
     fn body(&self) -> Expr {
         (*self.body).clone()
     }
+
+    fn __str__(&self) -> String {
+        Expr::Lam(Arc::new(self.clone())).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -219,6 +245,14 @@ impl EPi {
     #[getter]
     fn body(&self) -> Expr {
         (*self.body).clone()
+    }
+
+    fn __str__(&self) -> String {
+        Expr::Pi(Arc::new(self.clone())).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
     }
 }
 
@@ -269,6 +303,14 @@ impl ELet {
     fn body(&self) -> Expr {
         (*self.body).clone()
     }
+
+    fn __str__(&self) -> String {
+        Expr::Let(Arc::new(self.clone())).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -283,6 +325,14 @@ impl ELit {
     fn lit(&self) -> Literal {
         self.lit.clone()
     }
+
+    fn __str__(&self) -> String {
+        Expr::Lit(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -290,6 +340,17 @@ impl ELit {
 pub struct EMVar {
     #[pyo3(get)]
     pub id: String,
+}
+
+#[pymethods]
+impl EMVar {
+    fn __str__(&self) -> String {
+        Expr::MVar(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 /// Expression
@@ -359,7 +420,11 @@ impl Expr {
 
     pub fn app(f: Arc<Expr>, arg: Arc<Expr>) -> Self {
         let loose_bvars = f.loose_bvar_range().max(arg.loose_bvar_range());
-        Self::App(Arc::new(EApp { f, arg, loose_bvars }))
+        Self::App(Arc::new(EApp {
+            f,
+            arg,
+            loose_bvars,
+        }))
     }
 
     pub fn lam(var: impl Into<String>, t: Arc<Expr>, body: Arc<Expr>) -> Self {
@@ -386,12 +451,7 @@ impl Expr {
         }))
     }
 
-    pub fn let_(
-        var: impl Into<String>,
-        t: Arc<Expr>,
-        value: Arc<Expr>,
-        body: Arc<Expr>,
-    ) -> Self {
+    pub fn let_(var: impl Into<String>, t: Arc<Expr>, value: Arc<Expr>, body: Arc<Expr>) -> Self {
         let loose_bvars = t
             .loose_bvar_range()
             .max(value.loose_bvar_range())
@@ -461,6 +521,323 @@ impl std::hash::Hash for Expr {
             Self::Lit(l) => l.hash(state),
             Self::MVar(m) => m.hash(state),
         }
+    }
+}
+
+impl Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt_expr(f, self)
+    }
+}
+
+enum ExprFmtTask<'a> {
+    Expr(&'a Expr, u8),
+    Sort(&'a ESort),
+    Level(&'a univ_level::UnivLevel),
+    Text(&'static str),
+    Number(u64),
+    PushBinder(&'a str),
+    PopBinder,
+}
+
+fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
+    const MAX_DISPLAY_TASKS: usize = 250_000;
+    const PREC_BINDER: u8 = 1;
+    const PREC_APP: u8 = 2;
+    const PREC_ATOM: u8 = 3;
+
+    let mut tasks = vec![ExprFmtTask::Expr(root, 0)];
+    let mut binders = Vec::new();
+    let mut processed_tasks = 0usize;
+    while let Some(task) = tasks.pop() {
+        processed_tasks += 1;
+        if processed_tasks > MAX_DISPLAY_TASKS {
+            write!(f, "…")?;
+            break;
+        }
+        match task {
+            ExprFmtTask::Expr(expr, min_precedence) => {
+                let nat = if matches!(expr, Expr::App(_)) {
+                    nat_value(expr)
+                } else {
+                    None
+                };
+                let string = if matches!(expr, Expr::App(_)) {
+                    string_value(expr)
+                } else {
+                    None
+                };
+                let precedence = match expr {
+                    Expr::Lam(_) | Expr::Pi(_) | Expr::Let(_) => PREC_BINDER,
+                    Expr::App(_) if nat.is_some() => PREC_ATOM,
+                    Expr::App(_) if string.is_some() => PREC_ATOM,
+                    Expr::App(_) => PREC_APP,
+                    _ => PREC_ATOM,
+                };
+                let needs_parens = precedence < min_precedence;
+                if needs_parens {
+                    write!(f, "(")?;
+                    tasks.push(ExprFmtTask::Text(")"));
+                }
+
+                match expr {
+                    Expr::Sort(sort) => tasks.push(ExprFmtTask::Sort(sort)),
+                    Expr::FVar(v) => write!(f, "{}", v.name)?,
+                    Expr::BVar(v) => {
+                        if v.idx < binders.len() {
+                            write!(f, "{}", binders[binders.len() - 1 - v.idx])?;
+                        } else {
+                            write!(f, "#{}", v.idx)?;
+                        }
+                    }
+                    Expr::Const(c) => {
+                        write!(f, "{}", c.name)?;
+                        if !c.levels.is_empty() {
+                            write!(f, ".{{")?;
+                            tasks.push(ExprFmtTask::Text("}"));
+                            for (index, level) in c.levels.iter().enumerate().rev() {
+                                tasks.push(ExprFmtTask::Level(level));
+                                if index > 0 {
+                                    tasks.push(ExprFmtTask::Text(", "));
+                                }
+                            }
+                        }
+                    }
+                    Expr::App(_) if nat.is_some() => {
+                        write!(f, "Nat({})", nat.unwrap())?;
+                    }
+                    Expr::App(_) if string.is_some() => {
+                        write!(f, "String({:?})", string.unwrap())?;
+                    }
+                    Expr::App(_) => {
+                        let (head, args) = expr.decompose_app();
+                        for arg in args.into_iter().rev() {
+                            tasks.push(ExprFmtTask::Expr(arg, PREC_ATOM));
+                            tasks.push(ExprFmtTask::Text(" "));
+                        }
+                        tasks.push(ExprFmtTask::Expr(head, PREC_ATOM));
+                    }
+                    Expr::Lam(lam) => {
+                        write!(f, "λ {} : ", lam.var)?;
+                        tasks.push(ExprFmtTask::PopBinder);
+                        tasks.push(ExprFmtTask::Expr(&lam.body, 0));
+                        tasks.push(ExprFmtTask::PushBinder(&lam.var));
+                        tasks.push(ExprFmtTask::Text(" => "));
+                        tasks.push(ExprFmtTask::Expr(&lam.t, 0));
+                    }
+                    Expr::Pi(pi) => {
+                        write!(f, "Π {} : ", pi.var)?;
+                        tasks.push(ExprFmtTask::PopBinder);
+                        tasks.push(ExprFmtTask::Expr(&pi.body, 0));
+                        tasks.push(ExprFmtTask::PushBinder(&pi.var));
+                        tasks.push(ExprFmtTask::Text(", "));
+                        tasks.push(ExprFmtTask::Expr(&pi.t, 0));
+                    }
+                    Expr::Let(let_) => {
+                        write!(f, "let {} : ", let_.var)?;
+                        tasks.push(ExprFmtTask::PopBinder);
+                        tasks.push(ExprFmtTask::Expr(&let_.body, 0));
+                        tasks.push(ExprFmtTask::PushBinder(&let_.var));
+                        tasks.push(ExprFmtTask::Text(" in "));
+                        tasks.push(ExprFmtTask::Expr(&let_.value, 0));
+                        tasks.push(ExprFmtTask::Text(" := "));
+                        tasks.push(ExprFmtTask::Expr(&let_.t, 0));
+                    }
+                    Expr::Lit(lit) => write!(f, "{}", lit.lit)?,
+                    Expr::MVar(v) => write!(f, "?{}", v.id)?,
+                }
+            }
+            ExprFmtTask::Sort(sort) => {
+                let mut level = &sort.level;
+                let mut offset = 0;
+                while let univ_level::UnivLevel::Succ(succ) = level {
+                    offset += 1;
+                    level = &succ.pred;
+                }
+                match level {
+                    univ_level::UnivLevel::Zero(_) if offset == 0 => write!(f, "Prop")?,
+                    univ_level::UnivLevel::Zero(_) => write!(f, "Type {}", offset - 1)?,
+                    univ_level::UnivLevel::Param(param) if offset == 0 => {
+                        write!(f, "Sort({})", param.name)?
+                    }
+                    univ_level::UnivLevel::Param(param) => {
+                        write!(f, "Sort({} + {offset})", param.name)?
+                    }
+                    _ => {
+                        write!(f, "Sort(")?;
+                        tasks.push(ExprFmtTask::Text(")"));
+                        tasks.push(ExprFmtTask::Level(level));
+                    }
+                }
+            }
+            ExprFmtTask::Level(level) => match level {
+                univ_level::UnivLevel::Zero(_) => write!(f, "0")?,
+                univ_level::UnivLevel::Succ(_) => {
+                    let mut current = level;
+                    let mut offset = 0u64;
+                    while let univ_level::UnivLevel::Succ(succ) = current {
+                        offset += 1;
+                        current = &succ.pred;
+                    }
+                    match current {
+                        univ_level::UnivLevel::Zero(_) => write!(f, "{offset}")?,
+                        univ_level::UnivLevel::Param(param) => {
+                            if offset == 0 {
+                                write!(f, "{}", param.name)?;
+                            } else {
+                                write!(f, "({} + {offset})", param.name)?;
+                            }
+                        }
+                        _ => {
+                            write!(f, "(")?;
+                            tasks.push(ExprFmtTask::Text(")"));
+                            tasks.push(ExprFmtTask::Number(offset));
+                            tasks.push(ExprFmtTask::Text(" + "));
+                            tasks.push(ExprFmtTask::Level(current));
+                        }
+                    }
+                }
+                univ_level::UnivLevel::Param(param) => write!(f, "{}", param.name)?,
+                univ_level::UnivLevel::Max(max) => {
+                    if Arc::ptr_eq(&max.left, &max.right) {
+                        tasks.push(ExprFmtTask::Level(&max.left));
+                        continue;
+                    }
+                    tasks.push(ExprFmtTask::Text(")"));
+                    tasks.push(ExprFmtTask::Level(&max.right));
+                    tasks.push(ExprFmtTask::Text(", "));
+                    tasks.push(ExprFmtTask::Level(&max.left));
+                    tasks.push(ExprFmtTask::Text("max("));
+                }
+                univ_level::UnivLevel::IMax(imax) => {
+                    tasks.push(ExprFmtTask::Text(")"));
+                    tasks.push(ExprFmtTask::Level(&imax.right));
+                    tasks.push(ExprFmtTask::Text(", "));
+                    tasks.push(ExprFmtTask::Level(&imax.left));
+                    tasks.push(ExprFmtTask::Text("imax("));
+                }
+            },
+            ExprFmtTask::Text(text) => write!(f, "{text}")?,
+            ExprFmtTask::Number(value) => write!(f, "{value}")?,
+            ExprFmtTask::PushBinder(name) => binders.push(name),
+            ExprFmtTask::PopBinder => {
+                binders.pop();
+            }
+        }
+    }
+    Ok(())
+}
+
+fn nat_value(expr: &Expr) -> Option<u64> {
+    let mut current = expr;
+    let mut successors = 0u64;
+    loop {
+        match current {
+            Expr::Const(c) if c.name == "Nat.zero" => {
+                return Some(successors);
+            }
+            Expr::Lit(lit) => {
+                if let Literal::Nat(value) = lit.lit {
+                    return successors.checked_add(value);
+                }
+                return None;
+            }
+            Expr::App(app) => {
+                let Expr::Const(succ) = &*app.f else {
+                    return None;
+                };
+                if succ.name != "Nat.succ" {
+                    return None;
+                }
+                successors = successors.checked_add(1)?;
+                current = &app.arg;
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn is_nat_const(expr: &Expr) -> bool {
+    matches!(expr, Expr::Const(c) if c.name == "Nat")
+}
+
+fn string_value(expr: &Expr) -> Option<String> {
+    let mut current = expr;
+    let mut chars = String::new();
+    loop {
+        let Expr::App(app3) = current else {
+            return None;
+        };
+
+        if let Expr::Const(nil) = &*app3.f {
+            if nil.name == "List.nil" && is_nat_const(&app3.arg) {
+                return Some(chars);
+            }
+            return None;
+        }
+
+        let Expr::App(app2) = &*app3.f else {
+            return None;
+        };
+        let Expr::App(app1) = &*app2.f else {
+            return None;
+        };
+        let Expr::Const(cons) = &*app1.f else {
+            return None;
+        };
+        if cons.name != "List.cons" || !is_nat_const(&app1.arg) {
+            return None;
+        }
+
+        let code = nat_value(&app2.arg)?;
+        let code = u32::try_from(code).ok()?;
+        let ch = char::from_u32(code)?;
+        chars.push(ch);
+        current = &app3.arg;
+    }
+}
+
+#[pymethods]
+impl ESort {
+    fn __str__(&self) -> String {
+        Expr::Sort(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl EFVar {
+    fn __str__(&self) -> String {
+        Expr::FVar(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl EBVar {
+    fn __str__(&self) -> String {
+        Expr::BVar(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl EConst {
+    fn __str__(&self) -> String {
+        Expr::Const(self.clone()).to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
     }
 }
 
@@ -586,6 +963,143 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Expr {
     }
 }
 
+fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny>> {
+    let fields: Vec<Py<PyAny>> = match expr {
+        Expr::Sort(sort) => vec![
+            "sort".into_pyobject(py)?.unbind().into_any(),
+            univ_level::to_py_data(py, &sort.level)?,
+        ],
+        Expr::FVar(var) => vec![
+            "fvar".into_pyobject(py)?.unbind().into_any(),
+            var.name.clone().into_pyobject(py)?.unbind().into_any(),
+        ],
+        Expr::BVar(var) => vec![
+            "bvar".into_pyobject(py)?.unbind().into_any(),
+            var.idx.into_pyobject(py)?.unbind().into_any(),
+        ],
+        Expr::Const(constant) => {
+            let levels = constant
+                .levels
+                .iter()
+                .map(|level| univ_level::to_py_data(py, level))
+                .collect::<PyResult<Vec<_>>>()?;
+            vec![
+                "const".into_pyobject(py)?.unbind().into_any(),
+                constant.name.clone().into_pyobject(py)?.unbind().into_any(),
+                PyTuple::new(py, levels)?.unbind().into_any(),
+            ]
+        }
+        Expr::App(app) => vec![
+            "app".into_pyobject(py)?.unbind().into_any(),
+            to_py_data(py, &app.f)?,
+            to_py_data(py, &app.arg)?,
+        ],
+        Expr::Lam(lam) => vec![
+            "lam".into_pyobject(py)?.unbind().into_any(),
+            lam.var.clone().into_pyobject(py)?.unbind().into_any(),
+            to_py_data(py, &lam.t)?,
+            to_py_data(py, &lam.body)?,
+        ],
+        Expr::Pi(pi) => vec![
+            "pi".into_pyobject(py)?.unbind().into_any(),
+            pi.var.clone().into_pyobject(py)?.unbind().into_any(),
+            to_py_data(py, &pi.t)?,
+            to_py_data(py, &pi.body)?,
+        ],
+        Expr::Let(let_expr) => vec![
+            "let".into_pyobject(py)?.unbind().into_any(),
+            let_expr.var.clone().into_pyobject(py)?.unbind().into_any(),
+            to_py_data(py, &let_expr.t)?,
+            to_py_data(py, &let_expr.value)?,
+            to_py_data(py, &let_expr.body)?,
+        ],
+        Expr::Lit(lit) => match &lit.lit {
+            Literal::Nat(value) => vec![
+                "lit_nat".into_pyobject(py)?.unbind().into_any(),
+                (*value).into_pyobject(py)?.unbind().into_any(),
+            ],
+            Literal::String(value) => vec![
+                "lit_string".into_pyobject(py)?.unbind().into_any(),
+                value.clone().into_pyobject(py)?.unbind().into_any(),
+            ],
+        },
+        Expr::MVar(var) => vec![
+            "mvar".into_pyobject(py)?.unbind().into_any(),
+            var.id.clone().into_pyobject(py)?.unbind().into_any(),
+        ],
+    };
+    Ok(PyTuple::new(py, fields)?.unbind().into_any())
+}
+
+fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
+    let fields = data.extract::<Vec<Py<PyAny>>>()?;
+    let Some(tag) = fields.first() else {
+        return Err(PyTypeError::new_err("Expression data cannot be empty"));
+    };
+    let py = data.py();
+    let tag = tag.bind(py).extract::<String>()?;
+    let child = |index: usize| -> PyResult<Expr> {
+        let item = fields
+            .get(index)
+            .ok_or_else(|| PyTypeError::new_err("Incomplete expression data"))?;
+        from_py_data(item.bind(py))
+    };
+    let text = |index: usize| -> PyResult<String> {
+        fields
+            .get(index)
+            .ok_or_else(|| PyTypeError::new_err("Incomplete expression data"))?
+            .bind(py)
+            .extract()
+    };
+    match tag.as_str() {
+        "sort" if fields.len() == 2 => {
+            Ok(Expr::sort(univ_level::from_py_data(fields[1].bind(py))?))
+        }
+        "fvar" if fields.len() == 2 => Ok(Expr::fvar(text(1)?)),
+        "bvar" if fields.len() == 2 => Ok(Expr::bvar(fields[1].bind(py).extract()?)),
+        "const" if fields.len() == 3 => {
+            let levels = fields[2]
+                .bind(py)
+                .extract::<Vec<Py<PyAny>>>()?
+                .iter()
+                .map(|level| univ_level::from_py_data(level.bind(py)))
+                .collect::<PyResult<Vec<_>>>()?;
+            Ok(Expr::const_(text(1)?, levels))
+        }
+        "app" if fields.len() == 3 => Ok(Expr::app(Arc::new(child(1)?), Arc::new(child(2)?))),
+        "lam" if fields.len() == 4 => Ok(Expr::lam(
+            text(1)?,
+            Arc::new(child(2)?),
+            Arc::new(child(3)?),
+        )),
+        "pi" if fields.len() == 4 => {
+            Ok(Expr::pi(text(1)?, Arc::new(child(2)?), Arc::new(child(3)?)))
+        }
+        "let" if fields.len() == 5 => Ok(Expr::let_(
+            text(1)?,
+            Arc::new(child(2)?),
+            Arc::new(child(3)?),
+            Arc::new(child(4)?),
+        )),
+        "lit_nat" if fields.len() == 2 => {
+            Ok(Expr::lit(Literal::Nat(fields[1].bind(py).extract()?)))
+        }
+        "lit_string" if fields.len() == 2 => Ok(Expr::lit(Literal::String(text(1)?))),
+        "mvar" if fields.len() == 2 => Ok(Expr::mvar(text(1)?)),
+        _ => Err(PyTypeError::new_err("Invalid expression data")),
+    }
+}
+
+#[pyfunction(name = "_expr_to_data")]
+fn py_expr_to_data(py: Python<'_>, expr: Expr) -> PyResult<Py<PyAny>> {
+    to_py_data(py, &expr)
+}
+
+#[pyfunction(name = "_expr_from_data")]
+fn py_expr_from_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
+    from_py_data(data)
+}
+
 pub static SORT_PROP: LazyLock<ESort> = LazyLock::new(|| ESort {
     level: univ_level::UnivLevel::Zero(univ_level::UnivLevelZero),
 });
@@ -607,6 +1121,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ELet>()?;
     m.add_class::<ELit>()?;
     m.add_class::<EMVar>()?;
+    m.add_function(wrap_pyfunction!(py_expr_to_data, m)?)?;
+    m.add_function(wrap_pyfunction!(py_expr_from_data, m)?)?;
     m.add("SORT_PROP", SORT_PROP.clone())?;
     m.add("SORT_TYPE", SORT_TYPE.clone())?;
     Ok(())

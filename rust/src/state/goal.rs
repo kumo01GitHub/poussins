@@ -69,6 +69,14 @@ impl LocalDecl {
     pub fn is_hypothesis(&self) -> bool {
         self.value.is_none()
     }
+
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.to_string()
+    }
 }
 
 impl LocalDecl {
@@ -96,6 +104,15 @@ impl LocalDecl {
     }
 }
 
+impl std::fmt::Display for LocalDecl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.value {
+            Some(value) => write!(f, "{} : {} := {}", self.name, self.ty, value),
+            None => write!(f, "{} : {}", self.name, self.ty),
+        }
+    }
+}
+
 /// A single proof goal, consisting of a target statement, an ordered local context
 /// of hypotheses and binders, and an optional proof-term assignment.
 #[pyclass(module = "poussins._core", eq, frozen, hash, get_all)]
@@ -119,11 +136,7 @@ impl Goal {
     }
 
     /// Create a new unassigned goal with an explicit ID (useful for deterministic tests).
-    pub fn with_id(
-        id: impl Into<String>,
-        statement: Expr,
-        local_context: Vec<LocalDecl>,
-    ) -> Self {
+    pub fn with_id(id: impl Into<String>, statement: Expr, local_context: Vec<LocalDecl>) -> Self {
         Self {
             id: id.into(),
             statement,
@@ -142,6 +155,15 @@ impl Goal {
     }
 }
 
+impl std::fmt::Display for Goal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for decl in &self.local_context {
+            write!(f, "\n  {decl}")?;
+        }
+        write!(f, "\n⊢ {}", self.statement)
+    }
+}
+
 #[pymethods]
 impl Goal {
     pub fn is_closed(&self) -> bool {
@@ -156,6 +178,14 @@ impl Goal {
 
     pub fn get_local_hypothesis(&self, name: &str) -> Option<Expr> {
         self.lookup_local(name).cloned()
+    }
+
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.to_string()
     }
 }
 

@@ -4,7 +4,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
-use crate::ast::expr::Expr;
+use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
 use crate::ast::univ_level::UnivLevel;
 use crate::builders::univ_level::{try_build_univ_level, UnivLevelInput};
@@ -37,6 +37,12 @@ pub fn sort(level: UnivLevelInput) -> PyResult<Expr> {
 #[pyfunction]
 pub fn free_var(name: String) -> Expr {
     Expr::fvar(name)
+}
+
+/// Build a literal expression.
+#[pyfunction]
+pub fn lit(value: Literal) -> Expr {
+    Expr::lit(value)
 }
 
 /// Shorthand alias for `free_var`.
@@ -147,6 +153,7 @@ pub fn const_(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sort, m)?)?;
+    m.add_function(wrap_pyfunction!(lit, m)?)?;
     m.add_function(wrap_pyfunction!(var, m)?)?;
     m.add_function(wrap_pyfunction!(free_var, m)?)?;
     m.add_function(wrap_pyfunction!(app, m)?)?;

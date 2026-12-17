@@ -8,6 +8,13 @@ distributed execution, see the [Integration Docs](integration/README.md).
 
 ## Local Setup
 
+Required tools:
+
+- Python 3.12+
+- `uv` (recent stable)
+- Rust toolchain with `cargo`/`rustc` 1.85+ (Rust 2024 edition)
+- Native build toolchain (Xcode CLT / GCC or Clang / MSVC)
+
 ```bash
 uv sync
 uv run maturin develop
@@ -95,6 +102,68 @@ The public Python-facing Rust API is re-exported by
 `src/poussins/core/__init__.py` and described by `src/poussins/_core.pyi`.
 Changes to exported Rust classes or functions should update both the Rust
 registration code and this typing surface.
+
+## Mathematical and Kernel Semantics
+
+This section defines the core semantic contract contributors should preserve.
+It is the reference for "what the kernel computes" and "what it intentionally
+does not compute."
+
+### AST node roles (and why `Lit` / `Let` exist)
+
+The kernel expression type is `Expr` with these constructors:
+
+- `Sort`: universe-sorted types (`Prop`, `Type u`).
+- `FVar`: named local/free variables used in contexts and elaboration.
+- `BVar`: de Bruijn bound variables (binder-position based).
+- `Const`: environment declarations (axiom/definition/constructor/recursor).
+- `App`: application spine nodes.
+- `Lam`: lambda abstraction terms.
+- `Pi`: dependent function types.
+- `Let`: local definitions (`let x := v in body`) with explicit typing.
+- `Lit`: compact literal payloads (`Nat`, `String`).
+- `MVar`: metavariables (holes) used by elaboration/proof state.
+
+`Lit` and `Let` are both intentionally retained:
+
+- `Lit` is a compact representation to avoid materializing very large constructor
+  trees (`Nat.succ (... Nat.zero)` chains and char-list strings) in hot paths,
+  reducing allocation and recursion pressure.
+- `Let` preserves sharing and explicit local definitions in typing/equality
+  contexts (`LocalDecl.value`), and is then reduced by zeta only when needed.
+  This avoids immediate term duplication during elaboration-style workflows.
+
+### Reduction relations and equality policy
+
+#### Implemented in kernel WHNF reduction
+
+Kernel WHNF reduction implements:
+
+- **beta**: `(λ x, body) arg  ↦  body[x := arg]`
+- **zeta**: `let x := v in body  ↦  body[x := v]`
+- **delta**: unfold transparent definitions
+- **iota**: recursor computation on constructor major premises
+
+These are implemented in `kernel/reduction.rs` and are the computational
+backbone for inference and definitional equality.
+
+#### Implemented in definitional equality (beyond WHNF)
+
+Definitional equality also includes:
+
+- universe algebra normalization/equality (`max`, `imax`, `succ`);
+- proof irrelevance (for `Prop`);
+- eta-equivalence check (`Lam` vs non-`Lam`);
+- `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings.
+
+#### Intentionally not modeled as kernel reduction steps
+
+- **No standalone alpha-reduction pass**: binder equality is handled through
+  de Bruijn/opening-based comparison in definitional equality.
+- **No eta-reduction normalizer in WHNF**: eta is handled as an equality rule,
+  not as a reduction rule.
+- **No full normalization in the kernel WHNF engine**: WHNF is the kernel
+  contract; deeper normalization is layered in elaborator utilities when needed.
 
 ### Python Library Specs
 
@@ -201,6 +270,27 @@ my_nat_spec = InductiveSpec(
 
 Keep tactics narrow. Do not mutate Rust `Snapshot`, goal lists, or metavariable
 tables directly.
+
+## Logging
+
+- Use Python's standard `logging` API and `%`-style lazy formatting.
+- Poussins installs a default stdout handler only when neither the root logger
+  nor the requested logger already has a handler. Host-configured logging is
+  left unchanged.
+- Rust's `diagnostics::logging` bridge emits named events through the private
+  `_set_log_emitter(...)` dispatcher.
+  `get_logger(...)` installs the emitter only while `poussins.rust` enables
+  DEBUG, avoiding Python callbacks and payload allocation at normal log levels.
+- This bridge intentionally has one process-global callback. Python's logging
+  hierarchy owns fan-out and configuration; external consumers should attach
+  logging handlers rather than replace the bridge. Separate Python processes
+  and Spark workers maintain separate dispatchers.
+- Detailed tactic inputs and internal state transitions use `DEBUG`.
+- The goal and local context after each tactic, session lifecycle, and
+  integration milestones use `INFO`; failures use `ERROR`.
+- Expression and universe-level formatting belongs to the Rust core.
+  Python logging should pass objects to `%s` rather than reimplementing AST
+  traversal.
 
 ## Adding an Inductive Type
 

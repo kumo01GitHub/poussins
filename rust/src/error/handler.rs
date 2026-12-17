@@ -94,7 +94,7 @@ fn build_py_err(py: Python<'_>, err: DomainKernelError) -> PyErr {
 
 fn error_code(err: &DomainKernelError) -> &'static str {
     match err {
-        DomainKernelError::TypeMismatch { .. } => "type_mismatch",
+        DomainKernelError::TypeMismatch(_) => "type_mismatch",
         DomainKernelError::DefEqMismatch { .. } => "def_eq_mismatch",
         DomainKernelError::NotAPi { .. } => "not_a_pi",
         DomainKernelError::NotASort { .. } => "not_a_sort",
@@ -119,34 +119,32 @@ fn error_code(err: &DomainKernelError) -> &'static str {
 
 fn format_message(err: &DomainKernelError) -> String {
     match err {
-        DomainKernelError::TypeMismatch {
-            expected, actual, ..
-        } => {
-            format!("Type mismatch: expected {expected:?}, got {actual:?}")
+        DomainKernelError::TypeMismatch(details) => {
+            let (expected, actual) = (&details.expected, &details.actual);
+            format!("Type mismatch: expected {expected}, got {actual}")
         }
         DomainKernelError::DefEqMismatch { lhs, rhs } => {
-            format!("Expressions are not definitionally equal: {lhs:?} vs {rhs:?}")
+            format!("Expressions are not definitionally equal: {lhs} vs {rhs}")
         }
         DomainKernelError::NotAPi { inferred_type, .. } => {
-            format!("Expected Pi type, got {inferred_type:?}")
+            format!("Expected Pi type, got {inferred_type}")
         }
         DomainKernelError::NotASort { inferred_type, .. } => {
-            format!("Expected Sort, got {inferred_type:?}")
+            format!("Expected Sort, got {inferred_type}")
         }
         DomainKernelError::UniverseMismatch { lhs, rhs } => {
-            format!("Universe level mismatch: {lhs:?} vs {rhs:?}")
+            format!("Universe level mismatch: {lhs} vs {rhs}")
         }
         DomainKernelError::UnificationFailed { lhs, rhs, reason } => {
-            format!("Unification failed between {lhs:?} and {rhs:?}: {reason}")
+            format!("Unification failed between {lhs} and {rhs}: {reason}")
         }
-        DomainKernelError::OccursCheckFailed {
-            mvar_id,
-            candidate,
-        } => {
-            format!("Occurs check failed for ?{mvar_id} in {candidate:?}")
+        DomainKernelError::OccursCheckFailed { mvar_id, candidate } => {
+            format!("Occurs check failed for ?{mvar_id} in {candidate}")
         }
         DomainKernelError::GoalNotFound { goal_id } => format!("Goal not found: {goal_id}"),
-        DomainKernelError::MVarNotFound { mvar_id } => format!("Metavariable not found: ?{mvar_id}"),
+        DomainKernelError::MVarNotFound { mvar_id } => {
+            format!("Metavariable not found: ?{mvar_id}")
+        }
         DomainKernelError::MVarAlreadyAssigned { mvar_id } => {
             format!("Metavariable ?{mvar_id} is already assigned")
         }
@@ -186,14 +184,10 @@ fn format_message(err: &DomainKernelError) -> String {
 
 fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
     match err {
-        DomainKernelError::TypeMismatch {
-            expected,
-            actual,
-            context_expr,
-        } => {
-            let _ = exc.setattr("expected", expected.clone());
-            let _ = exc.setattr("actual", actual.clone());
-            let _ = exc.setattr("expr", context_expr.clone());
+        DomainKernelError::TypeMismatch(details) => {
+            let _ = exc.setattr("expected", details.expected.clone());
+            let _ = exc.setattr("actual", details.actual.clone());
+            let _ = exc.setattr("expr", details.context_expr.clone());
         }
         DomainKernelError::DefEqMismatch { lhs, rhs } => {
             let _ = exc.setattr("lhs", lhs.clone());
@@ -218,10 +212,7 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
             let _ = exc.setattr("lhs", lhs.clone());
             let _ = exc.setattr("rhs", rhs.clone());
         }
-        DomainKernelError::OccursCheckFailed {
-            mvar_id,
-            candidate,
-        } => {
+        DomainKernelError::OccursCheckFailed { mvar_id, candidate } => {
             let _ = exc.setattr("mvar_id", mvar_id.as_str());
             let _ = exc.setattr("expr", candidate.clone());
         }

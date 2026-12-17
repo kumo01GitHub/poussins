@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 
 pub mod ast;
 pub mod builders;
+pub mod diagnostics;
 pub mod elaborator;
 pub mod environment;
 pub mod error;
@@ -16,6 +17,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     state::register(m)?;
     elaborator::register(m)?;
     error::register(m)?;
+    diagnostics::register(m)?;
 
     Ok(())
 }

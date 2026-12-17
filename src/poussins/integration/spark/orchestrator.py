@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Final, cast
+from typing import Final
 
 from pyspark.sql import SparkSession
 
-from ...environment import Environment, TheoremDeclaration
+from ...core import Environment, TheoremSpec, declare_theorem
 from ...errors import SparkIntegrationError
-from ...kernel import register_theorem
 from ...utils.logging import get_logger
 from .task import ProofTaskDAG
 from .task_executor import ProofTaskExecutor, TaskExecutionResult
@@ -44,12 +43,16 @@ class ProofOrchestrator:
         stages = dag.compute_execution_stages()
 
         self.logger.info(
-            f"Starting orchestrator run for DAG with {len(stages)} execution stages"
+            "Starting orchestrator run stage_count=%d",
+            len(stages),
         )
 
         for stage_idx, stage in enumerate(stages):
             self.logger.info(
-                f"Executing Stage {stage_idx + 1}/{len(stages)} with {len(stage)} tasks"
+                "Executing stage=%d/%d task_count=%d",
+                stage_idx + 1,
+                len(stages),
+                len(stage),
             )
 
             broadcast_env = self.spark.sparkContext.broadcast(self.env)
@@ -68,15 +71,22 @@ class ProofOrchestrator:
                         f"Proof task '{res['task_name']}' failed"
                         f" at stage {stage_idx + 1}: {res['error_message']}"
                     )
-                    self.logger.error(error_msg)
+                    self.logger.error("%s", error_msg)
                     raise SparkIntegrationError(error_msg)
 
-                decl = cast(TheoremDeclaration, res["declaration"])
-                register_theorem(self.env, decl)
+                name, statement, term = res["declaration"]
+                declare_theorem(
+                    self.env,
+                    TheoremSpec(name=name, ty=statement, value=term),
+                )
                 self.logger.info(
-                    f"Registered declaration for theorem '{res['task_name']}'"
-                    " into staging Environment"
+                    "Registered theorem declaration task=%s stage=%d",
+                    res["task_name"],
+                    stage_idx + 1,
                 )
 
-        self.logger.info("Successfully executed all tasks in proof DAG.")
+        self.logger.info(
+            "Successfully executed proof DAG stage_count=%d",
+            len(stages),
+        )
         return self.env

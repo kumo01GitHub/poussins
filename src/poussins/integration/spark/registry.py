@@ -1,7 +1,7 @@
 """Registry for managing proof tasks and constructing execution DAGs."""
 from __future__ import annotations
 
-from ...ast import Expr
+from ...core import Expr
 from ...errors import SparkIntegrationError
 from ...framework import Prop, Theorem
 from .task import (

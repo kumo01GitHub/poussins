@@ -18,9 +18,7 @@ def _decl_uses_fvar(decl: LocalDecl, name: str) -> bool:
     """Return True if `name` appears free in `decl.ty` or `decl.value`."""
     if name in collect_fvar_names(decl.ty):
         return True
-    if decl.value is not None and name in collect_fvar_names(decl.value):
-        return True
-    return False
+    return decl.value is not None and name in collect_fvar_names(decl.value)
 
 
 @catch_core_error

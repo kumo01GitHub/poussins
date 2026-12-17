@@ -138,6 +138,15 @@ impl PyEnvironment {
         Ok(self.read_guard()?.iter().map(|(k, _)| k.clone()).collect())
     }
 
+    /// Return all registered declarations in one boundary crossing.
+    pub fn items(&self) -> PyResult<Vec<(String, Declaration)>> {
+        Ok(self
+            .read_guard()?
+            .iter()
+            .map(|(name, declaration)| (name.clone(), declaration.clone()))
+            .collect())
+    }
+
     fn __contains__(&self, name: &str) -> PyResult<bool> {
         self.has(name)
     }

@@ -50,7 +50,8 @@ def revert(manager: ProofManager, hyp_names: str | list[str]) -> None:
         trailing = working_context[hyp_idx + 1 :]
         if any(decl.name == hyp_name for decl in trailing):
             raise TacticError(
-                f"Cannot revert '{hyp_name}' because it is shadowed by a later declaration."
+                f"Cannot revert '{hyp_name}' because it is shadowed by "
+                "a later declaration."
             )
 
         for decl in trailing:

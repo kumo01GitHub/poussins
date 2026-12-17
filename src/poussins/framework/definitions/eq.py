@@ -35,11 +35,6 @@ class Eq(Definition):
             if isinstance(type_a, type) and issubclass(type_a, Inductive)
             else None
         )
-        type_expr = (
-            type_a.type_ref()
-            if isinstance(type_a, type) and issubclass(type_a, Inductive)
-            else type_a
-        )
         super().__init__(
             name=name,
             type_=pi(normalized, SORT_PROP),

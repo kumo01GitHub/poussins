@@ -380,8 +380,7 @@ fn check_constructor(
     // 1. Check leading parameter binders match `ind_params` up to definitional equality.
     let mut param_rename: Vec<(String, Expr)> = Vec::with_capacity(num_params);
     let mut local_ctx: Vec<LocalDecl> = Vec::with_capacity(ctor_binders.len());
-    for ((c_var, c_dom), (i_var, i_dom)) in
-        ctor_binders[..num_params].iter().zip(ind_params.iter())
+    for ((c_var, c_dom), (i_var, i_dom)) in ctor_binders[..num_params].iter().zip(ind_params.iter())
     {
         let expected_dom = subst_fvars(i_dom, &param_rename);
         if !is_def_eq(c_dom, &expected_dom, env, &[]) {
@@ -418,18 +417,18 @@ fn check_constructor(
     let expected_head = Expr::const_(ind.name.clone(), expected_levels.clone());
     let (head, target_args) = decompose_app(&target);
     let Expr::Const(head_const) = head else {
-        return Err(KernelError::TypeMismatch {
-            expected: expected_head,
-            actual: target.clone(),
-            context_expr: Some(ctor.ty.clone()),
-        });
+        return Err(KernelError::type_mismatch(
+            expected_head,
+            target.clone(),
+            Some(ctor.ty.clone()),
+        ));
     };
     if head_const.name != ind.name {
-        return Err(KernelError::TypeMismatch {
-            expected: expected_head,
-            actual: head.clone(),
-            context_expr: Some(ctor.ty.clone()),
-        });
+        return Err(KernelError::type_mismatch(
+            expected_head,
+            head.clone(),
+            Some(ctor.ty.clone()),
+        ));
     }
     if head_const.levels != expected_levels {
         return Err(KernelError::InvalidUniverseArity {
@@ -505,8 +504,7 @@ fn check_large_elimination(
         })
         .collect();
 
-    let mut local_ctx =
-        LocalDecl::from_hypotheses(&ctor_binders[..rec.num_params]);
+    let mut local_ctx = LocalDecl::from_hypotheses(&ctor_binders[..rec.num_params]);
     for (f_var, f_dom) in &ctor_binders[rec.num_params..] {
         let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !is_zero_univ_level(&field_univ) && !index_vars.contains(f_var) {
@@ -558,7 +556,8 @@ fn build_expected_minor_type(
         // whenever the field is recursive (direct or higher-order ending in `ind_name`).
         let (field_pi_binders, field_ret) = open_pi_telescope(&field_dom, env)?;
         let (ret_head, ret_args) = decompose_app(&field_ret);
-        if matches!(ret_head, Expr::Const(c) if c.name == ind_name) && ret_args.len() >= num_params {
+        if matches!(ret_head, Expr::Const(c) if c.name == ind_name) && ret_args.len() >= num_params
+        {
             let ih_name = fresh_kernel_fvar(&format!("ih_{f_var}"));
             let mut ih_motive_args: Vec<Expr> = ret_args[num_params..]
                 .iter()
@@ -666,8 +665,9 @@ fn check_recursor_header(
     // 1. Check parameter binders match `ind_binders[..num_params]`.
     let param_binders = &binders[..rec.num_params];
     let mut param_rename: Vec<(String, Expr)> = Vec::with_capacity(rec.num_params);
-    for ((r_var, r_dom), (i_var, i_dom)) in
-        param_binders.iter().zip(ind_binders[..rec.num_params].iter())
+    for ((r_var, r_dom), (i_var, i_dom)) in param_binders
+        .iter()
+        .zip(ind_binders[..rec.num_params].iter())
     {
         let expected_dom = subst_fvars(i_dom, &param_rename);
         if !is_def_eq(r_dom, &expected_dom, env, &[]) {
@@ -767,8 +767,10 @@ fn check_recursor_header(
             .iter()
             .map(|(v, _)| Expr::fvar(v.clone())),
     );
-    let expected_major_dom =
-        build_app(Expr::const_(ind.name.clone(), ind_levels), expected_major_args);
+    let expected_major_dom = build_app(
+        Expr::const_(ind.name.clone(), ind_levels),
+        expected_major_args,
+    );
     if !is_def_eq(actual_major_dom, &expected_major_dom, env, &[]) {
         return Err(KernelError::DefEqMismatch {
             lhs: actual_major_dom.clone(),
