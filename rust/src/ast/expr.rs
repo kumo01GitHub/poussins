@@ -557,20 +557,12 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
         }
         match task {
             ExprFmtTask::Expr(expr, min_precedence) => {
-                let nat = if matches!(expr, Expr::App(_)) {
-                    nat_value(expr)
-                } else {
-                    None
-                };
-                let string = if matches!(expr, Expr::App(_)) {
-                    string_value(expr)
-                } else {
-                    None
-                };
+                let nat = nat_value(expr);
+                let string = string_value(expr);
                 let precedence = match expr {
                     Expr::Lam(_) | Expr::Pi(_) | Expr::Let(_) => PREC_BINDER,
-                    Expr::App(_) if nat.is_some() => PREC_ATOM,
-                    Expr::App(_) if string.is_some() => PREC_ATOM,
+                    _ if nat.is_some() => PREC_ATOM,
+                    _ if string.is_some() => PREC_ATOM,
                     Expr::App(_) => PREC_APP,
                     _ => PREC_ATOM,
                 };
@@ -590,6 +582,12 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                             write!(f, "#{}", v.idx)?;
                         }
                     }
+                    _ if nat.is_some() => {
+                        write!(f, "Nat({})", nat.unwrap())?;
+                    }
+                    _ if string.is_some() => {
+                        write!(f, "String({:?})", string.unwrap())?;
+                    }
                     Expr::Const(c) => {
                         write!(f, "{}", c.name)?;
                         if !c.levels.is_empty() {
@@ -602,12 +600,6 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                                 }
                             }
                         }
-                    }
-                    Expr::App(_) if nat.is_some() => {
-                        write!(f, "Nat({})", nat.unwrap())?;
-                    }
-                    Expr::App(_) if string.is_some() => {
-                        write!(f, "String({:?})", string.unwrap())?;
                     }
                     Expr::App(_) => {
                         let (head, args) = expr.decompose_app();

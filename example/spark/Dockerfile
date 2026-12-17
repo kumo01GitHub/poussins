@@ -1,4 +1,4 @@
-FROM rust:1.89.0-bookworm AS rust-toolchain
+FROM rust:latest AS rust-toolchain
 
 FROM apache/spark:4.2.0-python3
 
@@ -22,6 +22,8 @@ RUN apt-get update && \
     add-apt-repository ppa:deadsnakes/ppa -y && \
     apt-get update && \
     apt-get install -y --no-install-recommends python3.14 python3.14-dev python3.14-venv && \
+    update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.14 1 && \
+    update-alternatives --set python3 /usr/bin/python3.14 && \
     rm -rf /var/lib/apt/lists/* && \
     uv pip install --python /usr/bin/python3.14 --system --no-cache .[spark]
 

@@ -274,6 +274,7 @@ tables directly.
 ## Logging
 
 - Use Python's standard `logging` API and `%`-style lazy formatting.
+- Do not use f-strings in logging calls; pass values as logger arguments.
 - Poussins installs a default stdout handler only when neither the root logger
   nor the requested logger already has a handler. Host-configured logging is
   left unchanged.
@@ -288,7 +289,7 @@ tables directly.
 - Detailed tactic inputs and internal state transitions use `DEBUG`.
 - The goal and local context after each tactic, session lifecycle, and
   integration milestones use `INFO`; failures use `ERROR`.
-- Expression and universe-level formatting belongs to the Rust core.
+- Expression, universe-level, and declaration formatting belongs to the Rust core.
   Python logging should pass objects to `%s` rather than reimplementing AST
   traversal.
 

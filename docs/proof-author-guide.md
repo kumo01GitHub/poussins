@@ -78,6 +78,21 @@ Typical authoring loop:
 
 Use `Example` when you do not want to pollute the caller environment. Use `Theorem` when you want a named declaration that later proofs can reference.
 
+### Logging Rule for Proof Scripts
+
+When adding logs to proof/example scripts, use Python `logging` with `%`-style
+arguments, not f-strings.
+
+```python
+logger.info("Verified theorem: %s", theorem_decl)
+logger.error("Proof failed: %s", err)
+```
+
+```python
+# Avoid in this project:
+logger.info(f"Verified theorem: {theorem_decl}")
+```
+
 ## Tactic Playbook
 
 You can call tactics as methods on `Example` / `Theorem`.

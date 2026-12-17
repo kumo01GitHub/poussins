@@ -15,6 +15,16 @@ pub struct DefinitionDecl {
     pub is_opaque: bool,
 }
 
+impl std::fmt::Display for DefinitionDecl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.is_opaque {
+            write!(f, "theorem {} : {}", self.name, self.ty)
+        } else {
+            write!(f, "def {} : {} := {}", self.name, self.ty, self.value)
+        }
+    }
+}
+
 /// An axiom declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
 #[derive(Clone, Debug)]
@@ -22,6 +32,12 @@ pub struct AxiomDecl {
     pub name: String,
     pub ty: Expr,
     pub level_params: Vec<String>,
+}
+
+impl std::fmt::Display for AxiomDecl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "axiom {} : {}", self.name, self.ty)
+    }
 }
 
 /// An inductive type declaration in the environment.
@@ -37,6 +53,12 @@ pub struct InductiveDecl {
     pub recursor_names: Vec<String>,
 }
 
+impl std::fmt::Display for InductiveDecl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "inductive {} : {}", self.name, self.ty)
+    }
+}
+
 /// A constructor declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
 #[derive(Clone, Debug)]
@@ -47,6 +69,12 @@ pub struct ConstructorDecl {
     pub inductive_name: String,
 }
 
+impl std::fmt::Display for ConstructorDecl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "constructor {} : {}", self.name, self.ty)
+    }
+}
+
 /// A computation rule for a recursor applied to a specific constructor.
 #[pyclass(module = "poussins._core", frozen, get_all)]
 #[derive(Clone, Debug)]
@@ -54,6 +82,16 @@ pub struct RecursorRule {
     pub constructor_name: String,
     pub num_fields: usize,
     pub rhs: Expr,
+}
+
+impl std::fmt::Display for RecursorRule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}(num_fields={}) => {}",
+            self.constructor_name, self.num_fields, self.rhs
+        )
+    }
 }
 
 /// A recursor declaration in the environment.
@@ -69,6 +107,78 @@ pub struct RecursorDecl {
     pub num_motives: usize,
     pub num_minors: usize,
     pub rules: Vec<RecursorRule>,
+}
+
+impl std::fmt::Display for RecursorDecl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "recursor {} : {}", self.name, self.ty)
+    }
+}
+
+#[pymethods]
+impl DefinitionDecl {
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl AxiomDecl {
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl InductiveDecl {
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl ConstructorDecl {
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl RecursorRule {
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
+}
+
+#[pymethods]
+impl RecursorDecl {
+    fn __str__(&self) -> String {
+        self.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.__str__()
+    }
 }
 
 /// Represents a declaration in the environment.

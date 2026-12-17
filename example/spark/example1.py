@@ -1,5 +1,4 @@
 """Verification script for Poussins distributed proof execution on Spark."""
-
 from __future__ import annotations
 
 from pyspark.sql import SparkSession
@@ -51,9 +50,9 @@ def main() -> None:
         final_env = runner.run(registry, env, main_theorem_name="main_theorem")
 
         main_decl = final_env.get("main_theorem")
-        logger.info(f"🎉 Success! Main theorem verified: {main_decl}")
+        logger.info("🎉 Success! Main theorem verified: %s", main_decl)
     except Exception as e:
-        logger.error(f"❌ Proof execution failed: {e}")
+        logger.error("❌ Proof execution failed: %s", e)
         raise
     finally:
         logger.info("=== 4. Stopping Spark Session ===")

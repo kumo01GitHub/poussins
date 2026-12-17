@@ -310,7 +310,7 @@ def main() -> None:
 
         # 8. Query the verified theorem declaration from the updated environment
         theorem_decl = verified_env.get("main_theorem")
-        print(f"Verified: {theorem_decl.name}: {theorem_decl.type}")
+        print("Verified: {}: {}".format(theorem_decl.name, theorem_decl.type))
 
 if __name__ == "__main__":
     main()
