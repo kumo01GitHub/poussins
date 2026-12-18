@@ -40,7 +40,7 @@ class Theorem(TacticMixin):
         )
 
         self.logger.info(
-            "Started theorem=%s statement=%s",
+            "Starting proof '%s': %s",
             self.name,
             self.statement,
         )
@@ -70,9 +70,8 @@ class Theorem(TacticMixin):
             ),
         )
         self.logger.info(
-            "Proved theorem=%s statement=%s term=%s",
+            "Theorem '%s' is proved: %s",
             self.name,
-            self.statement,
             term,
         )
 

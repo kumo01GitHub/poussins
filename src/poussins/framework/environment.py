@@ -31,18 +31,15 @@ from ..library import (
     UNIT_SPEC,
     VECTOR_SPEC,
 )
-from ..utils.logging import get_logger
 
 
 def create_environment() -> Environment:
     """Create an empty environment."""
-    get_logger(__name__)
     return environment()
 
 
 def create_standard_environment() -> Environment:
     """Create a standard environment with common declarations."""
-    get_logger(__name__)
     return environment(
         [
             # Equality

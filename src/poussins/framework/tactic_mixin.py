@@ -66,7 +66,7 @@ def log_tactic[**TacticParams](
         **kwargs: TacticParams.kwargs,
     ) -> None:
         self.logger.debug(
-            "Executing tactic=%s args=%r kwargs=%r",
+            "Executing %s(args=%r, kwargs=%r)",
             func.__name__,
             args,
             kwargs,
@@ -75,10 +75,10 @@ def log_tactic[**TacticParams](
         if self.logger.isEnabledFor(logging.INFO):
             current_goal = self.manager.current_goal()
             if current_goal is None:
-                self.logger.info("After tactic=%s result=closed", func.__name__)
+                self.logger.info("After '%s': closed", func.__name__)
             else:
                 self.logger.info(
-                    "After tactic=%s goal_id=%s goal=%s",
+                    "After '%s' %s: %s",
                     func.__name__,
                     current_goal.id,
                     current_goal,

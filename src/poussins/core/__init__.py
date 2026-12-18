@@ -81,6 +81,7 @@ from .._core import (
     var,
     whnf,
 )
+from ..utils.logging import setup_core_logger
 
 UnivLevel = (
     UnivLevelZero
@@ -328,3 +329,5 @@ __all__ = [
     "KernelValueError",
     "BuilderError",
 ]
+
+setup_core_logger()
