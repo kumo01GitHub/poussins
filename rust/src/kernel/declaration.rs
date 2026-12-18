@@ -12,6 +12,7 @@ use crate::ast::ops::{
     collect_univ_level_params, decompose_app, instantiate_bvar, occurs_in_const, subst_fvars,
 };
 use crate::ast::univ_level::UnivLevel;
+use crate::diagnostics::logging::emit_event;
 use crate::environment::declaration::{
     AxiomDecl, ConstructorDecl, Declaration, DefinitionDecl, InductiveDecl, RecursorDecl,
 };
@@ -939,7 +940,16 @@ where
 /// Validate and atomically register an [`AxiomDecl`] in `env`.
 pub(crate) fn register_axiom(env: &mut Environment, decl: AxiomDecl) -> Result<(), KernelError> {
     check_axiom(env, &decl)?;
-    env.insert(decl.name.clone(), Declaration::Axiom(decl));
+    env.insert(decl.name.clone(), Declaration::Axiom(decl.clone()));
+    emit_event(
+        "DEBUG",
+        "kernel.declaration_registered",
+        &[
+            ("name", decl.name.clone()),
+            ("kind", "axiom".to_string()),
+            ("declaration", decl.to_string()),
+        ],
+    );
     Ok(())
 }
 
@@ -951,7 +961,19 @@ pub(crate) fn register_definition(
     let mut def_decl = decl;
     def_decl.is_opaque = false;
     check_definition(env, &def_decl)?;
-    env.insert(def_decl.name.clone(), Declaration::Definition(def_decl));
+    env.insert(
+        def_decl.name.clone(),
+        Declaration::Definition(def_decl.clone()),
+    );
+    emit_event(
+        "DEBUG",
+        "kernel.declaration_registered",
+        &[
+            ("name", def_decl.name.clone()),
+            ("kind", "definition".to_string()),
+            ("declaration", def_decl.to_string()),
+        ],
+    );
     Ok(())
 }
 
@@ -963,7 +985,19 @@ pub(crate) fn register_theorem(
     let mut thm_decl = decl;
     thm_decl.is_opaque = true;
     check_definition(env, &thm_decl)?;
-    env.insert(thm_decl.name.clone(), Declaration::Definition(thm_decl));
+    env.insert(
+        thm_decl.name.clone(),
+        Declaration::Definition(thm_decl.clone()),
+    );
+    emit_event(
+        "DEBUG",
+        "kernel.declaration_registered",
+        &[
+            ("name", thm_decl.name.clone()),
+            ("kind", "theorem".to_string()),
+            ("declaration", thm_decl.to_string()),
+        ],
+    );
     Ok(())
 }
 
@@ -1019,5 +1053,35 @@ pub(crate) fn register_inductive(
             )?;
         }
         check_recursor(check_env, &decl, &ctors, &ind_binders, &ind_univ, &rec)
-    })
+    })?;
+    emit_event(
+        "DEBUG",
+        "kernel.declaration_registered",
+        &[
+            ("name", decl.name.clone()),
+            ("kind", "inductive".to_string()),
+            ("declaration", decl.to_string()),
+        ],
+    );
+    for ctor in &ctors {
+        emit_event(
+            "DEBUG",
+            "kernel.declaration_registered",
+            &[
+                ("name", ctor.name.clone()),
+                ("kind", "constructor".to_string()),
+                ("declaration", ctor.to_string()),
+            ],
+        );
+    }
+    emit_event(
+        "DEBUG",
+        "kernel.declaration_registered",
+        &[
+            ("name", rec.name.clone()),
+            ("kind", "recursor".to_string()),
+            ("declaration", rec.to_string()),
+        ],
+    );
+    Ok(())
 }

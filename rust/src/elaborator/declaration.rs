@@ -74,14 +74,8 @@ fn infer_num_params(
 
     for (_, cty) in constructors {
         let (ctor_binders, ctor_target) = open_pi_telescope(cty, env)?;
-        let target_args: Vec<Expr> = decompose_app(&ctor_target)
-            .1
-            .into_iter()
-            .cloned()
-            .collect();
-        max_candidate = max_candidate
-            .min(ctor_binders.len())
-            .min(target_args.len());
+        let target_args: Vec<Expr> = decompose_app(&ctor_target).1.into_iter().cloned().collect();
+        max_candidate = max_candidate.min(ctor_binders.len()).min(target_args.len());
         opened_ctors.push((ctor_binders, target_args));
     }
 
@@ -214,8 +208,13 @@ pub(crate) fn elaborate_inductive(
 
     // 2. Determine whether large elimination applies (Prop without singleton elimination
     //    restricts elimination target sort to `Prop` = `Sort(0)`).
-    let allow_large_elim =
-        check_supports_large_elimination(env, &spec.name, &ind_univ, num_params, &spec.constructors)?;
+    let allow_large_elim = check_supports_large_elimination(
+        env,
+        &spec.name,
+        &ind_univ,
+        num_params,
+        &spec.constructors,
+    )?;
 
     let (rec_level_params, elim_univ) = if allow_large_elim {
         let elim_param = fresh_elim_level_param(&level_params);
@@ -452,10 +451,14 @@ fn build_recursor_info(
 
             let (field_pi_binders, field_ret) = open_pi_telescope(&f_dom, env)?;
             let (ret_head, ret_args) = decompose_app(&field_ret);
-            if matches!(ret_head, Expr::Const(c) if c.name == ind_name) && ret_args.len() >= num_params
+            if matches!(ret_head, Expr::Const(c) if c.name == ind_name)
+                && ret_args.len() >= num_params
             {
                 let ih_var = fresh_elab_fvar("ih");
-                let rec_indices: Vec<Expr> = ret_args[num_params..].iter().map(|a| (*a).clone()).collect();
+                let rec_indices: Vec<Expr> = ret_args[num_params..]
+                    .iter()
+                    .map(|a| (*a).clone())
+                    .collect();
                 let mut ih_motive_args = rec_indices.clone();
                 let applied_field = build_app(
                     Expr::fvar(f_var.clone()),
@@ -520,7 +523,10 @@ fn build_recursor_info(
         major_args,
     );
 
-    let mut tail_args: Vec<Expr> = index_binders.iter().map(|(v, _)| Expr::fvar(v.clone())).collect();
+    let mut tail_args: Vec<Expr> = index_binders
+        .iter()
+        .map(|(v, _)| Expr::fvar(v.clone()))
+        .collect();
     tail_args.push(Expr::fvar(major_var.clone()));
     let tail_ty = build_app(Expr::fvar(motive_var.clone()), tail_args);
 
@@ -636,7 +642,11 @@ fn build_rec_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
         .collect();
     rec_call_args.push(Expr::fvar(info.motive_var.clone()));
     rec_call_args.extend(info.minor_vars.iter().map(|(v, _)| Expr::fvar(v.clone())));
-    rec_call_args.extend(info.index_binders.iter().map(|(v, _)| Expr::fvar(v.clone())));
+    rec_call_args.extend(
+        info.index_binders
+            .iter()
+            .map(|(v, _)| Expr::fvar(v.clone())),
+    );
     rec_call_args.push(Expr::fvar(info.major_var.clone()));
     let call = build_app(
         Expr::const_(info.decl.name.clone(), rec_levels),
@@ -703,7 +713,11 @@ fn build_cases_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
         .collect();
     rec_call_args.push(Expr::fvar(info.motive_var.clone()));
     rec_call_args.extend(wrapped_minors);
-    rec_call_args.extend(info.index_binders.iter().map(|(v, _)| Expr::fvar(v.clone())));
+    rec_call_args.extend(
+        info.index_binders
+            .iter()
+            .map(|(v, _)| Expr::fvar(v.clone())),
+    );
     rec_call_args.push(Expr::fvar(info.major_var.clone()));
     let call = build_app(
         Expr::const_(info.decl.name.clone(), rec_levels),

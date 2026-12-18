@@ -22,16 +22,16 @@
 //!   `Arc::ptr_eq(&t, &s)` (or leaf nodes) unless structural hashing/size metadata is cached on `Expr`.
 //! - Deep recursion is guarded by an explicit per-thread depth limit.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::cell::Cell;
 
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::instantiate_bvar;
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
-use crate::kernel::inference::{infer, is_prop, InferScope};
+use crate::kernel::inference::{InferScope, infer, is_prop};
 use crate::kernel::reduction::whnf_arc_with_context_checked;
 use crate::state::goal::LocalDecl;
 
@@ -289,18 +289,16 @@ fn is_def_eq_univ_level_with_splits(
     is_def_eq_univ_level_with_splits(&l1_succ, &l2_succ, params, idx + 1)
 }
 
-fn subst_univ_level_param(
-    level: &UnivLevel,
-    target: &str,
-    replacement: &UnivLevel,
-) -> UnivLevel {
+fn subst_univ_level_param(level: &UnivLevel, target: &str, replacement: &UnivLevel) -> UnivLevel {
     match level {
         UnivLevel::Zero(_) => level.clone(),
         UnivLevel::Param(p) if p.name == target => replacement.clone(),
         UnivLevel::Param(_) => level.clone(),
-        UnivLevel::Succ(s) => {
-            UnivLevel::succ(Arc::new(subst_univ_level_param(&s.pred, target, replacement)))
-        }
+        UnivLevel::Succ(s) => UnivLevel::succ(Arc::new(subst_univ_level_param(
+            &s.pred,
+            target,
+            replacement,
+        ))),
         UnivLevel::Max(m) => UnivLevel::max(
             Arc::new(subst_univ_level_param(&m.left, target, replacement)),
             Arc::new(subst_univ_level_param(&m.right, target, replacement)),
@@ -324,12 +322,7 @@ fn fresh_eq_fvar() -> Expr {
 }
 
 /// Check whether two expressions `t` and `s` are definitionally equal under `env`.
-pub fn is_def_eq(
-    t: &Expr,
-    s: &Expr,
-    env: &Environment,
-    local_context: &[LocalDecl],
-) -> bool {
+pub fn is_def_eq(t: &Expr, s: &Expr, env: &Environment, local_context: &[LocalDecl]) -> bool {
     is_def_eq_arc(Arc::new(t.clone()), Arc::new(s.clone()), env, local_context)
 }
 
@@ -424,17 +417,15 @@ fn same_const_args_are_def_eq(
     let (Some(s_name), mut s_args, Some(s_levels)) = unwind(s) else {
         return false;
     };
-    if t_name != s_name
-        || t_levels != s_levels
-        || t_args.len() != s_args.len()
-    {
+    if t_name != s_name || t_levels != s_levels || t_args.len() != s_args.len() {
         return false;
     }
     t_args.reverse();
     s_args.reverse();
-    t_args.iter().zip(s_args.iter()).all(|(ta, sa)| {
-        is_def_eq_arc_ref(ta, sa, env, local_context)
-    })
+    t_args
+        .iter()
+        .zip(s_args.iter())
+        .all(|(ta, sa)| is_def_eq_arc_ref(ta, sa, env, local_context))
 }
 
 fn is_prop_irrelevant(
@@ -510,12 +501,7 @@ fn is_nat_literal_equivalent(t: &Arc<Expr>, s: &Arc<Expr>) -> bool {
 }
 
 /// Compare two expressions that are already in Weak Head Normal Form.
-fn is_def_eq_whnf(
-    t: &Expr,
-    s: &Expr,
-    env: &Environment,
-    local_context: &[LocalDecl],
-) -> bool {
+fn is_def_eq_whnf(t: &Expr, s: &Expr, env: &Environment, local_context: &[LocalDecl]) -> bool {
     match (t, s) {
         (Expr::Sort(s1), Expr::Sort(s2)) => is_def_eq_univ_level(&s1.level, &s2.level),
         (Expr::FVar(v1), Expr::FVar(v2)) => v1.name == v2.name,

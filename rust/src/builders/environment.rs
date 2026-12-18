@@ -8,9 +8,7 @@ use crate::elaborator::declaration::{
 };
 use crate::elaborator::spec::{AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec};
 use crate::environment::environment::{Environment, PyEnvironment};
-use crate::kernel::declaration::{
-    register_axiom, register_definition, register_theorem,
-};
+use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
 #[pyfunction]
 #[pyo3(signature = (specs = None, *, base = None))]
@@ -45,8 +43,7 @@ pub fn environment(
                 let decl = elaborate_theorem(&spec);
                 register_theorem(&mut env, decl)?;
             } else if let Ok(spec) = item.extract::<PyRef<'_, InductiveSpec>>() {
-                let (ind_decl, ctor_decls, rec_decl, aux_defs) =
-                    elaborate_inductive(&env, &spec)?;
+                let (ind_decl, ctor_decls, rec_decl, aux_defs) = elaborate_inductive(&env, &spec)?;
                 register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decl, aux_defs)?;
             } else {
                 return Err(PyTypeError::new_err(

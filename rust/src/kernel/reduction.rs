@@ -10,8 +10,8 @@
 //! - Copy-on-Write sharing and O(1) early returns via `loose_bvar_range`.
 //!
 
-use std::sync::Arc;
 use std::cell::Cell;
+use std::sync::Arc;
 
 use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal};
 use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
@@ -201,9 +201,7 @@ pub(crate) fn whnf_checked(expr: &Expr, env: &Environment) -> Result<Expr, Kerne
         Some(guard) => guard,
         None => {
             return Err(KernelError::InvalidValue {
-                message: format!(
-                    "WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"
-                ),
+                message: format!("WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"),
                 expr: Some(expr.clone()),
             });
         }
@@ -235,9 +233,7 @@ pub(crate) fn whnf_arc_checked(
         Some(guard) => guard,
         None => {
             return Err(KernelError::InvalidValue {
-                message: format!(
-                    "WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"
-                ),
+                message: format!("WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"),
                 expr: Some((*expr).clone()),
             });
         }
@@ -269,9 +265,7 @@ pub(crate) fn whnf_arc_with_context_checked(
         Some(guard) => guard,
         None => {
             return Err(KernelError::InvalidValue {
-                message: format!(
-                    "WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"
-                ),
+                message: format!("WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"),
                 expr: Some((*expr).clone()),
             });
         }
@@ -308,15 +302,8 @@ fn whnf_core_checked(
                     .iter()
                     .rev()
                     .find(|binding| binding.name == v.name)
-                    .or_else(|| {
-                        outer
-                            .iter()
-                            .rev()
-                            .find(|binding| binding.name == v.name)
-                    });
-                if let Some(value) = binding
-                    .and_then(|binding| binding.value.as_ref())
-                {
+                    .or_else(|| outer.iter().rev().find(|binding| binding.name == v.name));
+                if let Some(value) = binding.and_then(|binding| binding.value.as_ref()) {
                     curr = Arc::new(value.clone());
                     reduced_any = true;
                 } else {

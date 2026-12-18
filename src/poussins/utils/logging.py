@@ -43,6 +43,7 @@ def _register_rust_emitter() -> None:
 def get_logger(name: str) -> logging.Logger:
     """Get a logger."""
     logger = logging.getLogger(name)
+    rust_logger = logging.getLogger("poussins.core")
     level = getattr(
         logging,
         os.getenv("POUSSINS_LOG_LEVEL", "INFO").upper(),
@@ -52,7 +53,7 @@ def get_logger(name: str) -> logging.Logger:
     has_external_handler = bool(root.handlers) or bool(logger.handlers)
     if logger.level == logging.NOTSET:
         logger.setLevel(level)
-        logging.getLogger("poussins.rust").setLevel(level)
+        rust_logger.setLevel(level)
     if not has_external_handler:
         handler = logging.StreamHandler(sys.stdout)
         handler.setFormatter(
@@ -61,6 +62,8 @@ def get_logger(name: str) -> logging.Logger:
             )
         )
         logger.addHandler(handler)
+        if rust_logger is not logger and not rust_logger.handlers:
+            rust_logger.addHandler(handler)
     _register_rust_emitter()
 
     return logger

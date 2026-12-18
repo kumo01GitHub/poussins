@@ -7,7 +7,7 @@ use pyo3::types::PyAny;
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
 use crate::ast::univ_level::UnivLevel;
-use crate::builders::univ_level::{try_build_univ_level, UnivLevelInput};
+use crate::builders::univ_level::{UnivLevelInput, try_build_univ_level};
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::PyEnvironment;
 

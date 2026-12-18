@@ -144,7 +144,12 @@ fn assign_goal(
         });
     };
     if let Some(existing) = &goal.assignment {
-        return unify_arc(&Arc::new(existing.clone()), &Arc::new(rhs_inst), env, snapshot);
+        return unify_arc(
+            &Arc::new(existing.clone()),
+            &Arc::new(rhs_inst),
+            env,
+            snapshot,
+        );
     }
     if occurs_in_goal(goal_id, &rhs_inst, snapshot)? {
         return Ok(false);
@@ -196,23 +201,17 @@ fn occurs_inner(
             }
             Ok(false)
         }
-        Expr::App(app) => {
-            Ok(occurs_inner(target_goal_id, &app.f, snapshot, visited)?
-                || occurs_inner(target_goal_id, &app.arg, snapshot, visited)?)
-        }
-        Expr::Lam(lam) => {
-            Ok(occurs_inner(target_goal_id, &lam.t, snapshot, visited)?
-                || occurs_inner(target_goal_id, &lam.body, snapshot, visited)?)
-        }
-        Expr::Pi(pi) => {
-            Ok(occurs_inner(target_goal_id, &pi.t, snapshot, visited)?
-                || occurs_inner(target_goal_id, &pi.body, snapshot, visited)?)
-        }
-        Expr::Let(let_expr) => {
-            Ok(occurs_inner(target_goal_id, &let_expr.t, snapshot, visited)?
+        Expr::App(app) => Ok(occurs_inner(target_goal_id, &app.f, snapshot, visited)?
+            || occurs_inner(target_goal_id, &app.arg, snapshot, visited)?),
+        Expr::Lam(lam) => Ok(occurs_inner(target_goal_id, &lam.t, snapshot, visited)?
+            || occurs_inner(target_goal_id, &lam.body, snapshot, visited)?),
+        Expr::Pi(pi) => Ok(occurs_inner(target_goal_id, &pi.t, snapshot, visited)?
+            || occurs_inner(target_goal_id, &pi.body, snapshot, visited)?),
+        Expr::Let(let_expr) => Ok(
+            occurs_inner(target_goal_id, &let_expr.t, snapshot, visited)?
                 || occurs_inner(target_goal_id, &let_expr.value, snapshot, visited)?
-                || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?)
-        }
+                || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?,
+        ),
         Expr::Lit(lit) => match &lit.lit {
             Literal::Nat(_) | Literal::String(_) => Ok(false),
         },

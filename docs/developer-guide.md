@@ -276,12 +276,16 @@ tables directly.
 - Use Python's standard `logging` API and `%`-style lazy formatting.
 - Do not use f-strings in logging calls; pass values as logger arguments.
 - Poussins installs a default stdout handler only when neither the root logger
-  nor the requested logger already has a handler. Host-configured logging is
-  left unchanged.
+  nor the requested logger already has a handler. In that case the same handler
+  is attached to `poussins.rust` so bridged Rust events are visible too.
+  Host-configured logging is left unchanged.
 - Rust's `diagnostics::logging` bridge emits named events through the private
   `_set_log_emitter(...)` dispatcher.
   `get_logger(...)` installs the emitter only while `poussins.rust` enables
   DEBUG, avoiding Python callbacks and payload allocation at normal log levels.
+- Framework environment factories call `get_logger(...)` before invoking Rust
+  `environment(specs=[...])`, so DEBUG declaration events from standard-library
+  registration are visible when debug logging is enabled.
 - This bridge intentionally has one process-global callback. Python's logging
   hierarchy owns fan-out and configuration; external consumers should attach
   logging handlers rather than replace the bridge. Separate Python processes
@@ -292,6 +296,10 @@ tables directly.
 - Expression, universe-level, and declaration formatting belongs to the Rust core.
   Python logging should pass objects to `%s` rather than reimplementing AST
   traversal.
+- Successful kernel declaration registrations emit a DEBUG
+  `kernel.declaration_registered` event with `name`, `kind`, and formatted
+  `declaration` fields. This covers both `declare_*` entry points and bulk
+  registration through `environment(specs=[...])`.
 
 ## Adding an Inductive Type
 

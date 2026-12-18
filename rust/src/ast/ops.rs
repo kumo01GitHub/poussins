@@ -12,10 +12,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PySet};
 
-use crate::ast::expr::{EApp, EBVar, EFVar, ELet, ELam, EPi, Expr};
+use crate::ast::expr::{EApp, EBVar, EFVar, ELam, ELet, EPi, Expr};
 use crate::ast::univ_level::UnivLevel;
 use crate::builders::expr::ExprInput;
-use crate::builders::univ_level::{try_build_univ_level, UnivLevelInput};
+use crate::builders::univ_level::{UnivLevelInput, try_build_univ_level};
 
 // ---------------------------------------------------------------------------
 // Common iterative traversal framework with Copy-on-Write (Maximal Sharing)
@@ -354,11 +354,7 @@ pub(crate) fn subst_fvars(expr: &Expr, subst: &[(String, Expr)]) -> Expr {
 
 /// Push unique universe level parameter (`UnivLevel::Param`) names occurring in
 /// `level` into `ordered` and `seen` in left-to-right pre-order.
-fn push_level_params(
-    level: &UnivLevel,
-    ordered: &mut Vec<String>,
-    seen: &mut HashSet<String>,
-) {
+fn push_level_params(level: &UnivLevel, ordered: &mut Vec<String>, seen: &mut HashSet<String>) {
     let mut stack = vec![level];
     while let Some(cur) = stack.pop() {
         match cur {
@@ -382,10 +378,7 @@ fn push_level_params(
 }
 
 /// Collect unique universe level parameter names occurring in `level`.
-pub fn collect_univ_level_params_from_level(
-    level: &UnivLevel,
-    initial: &[String],
-) -> Vec<String> {
+pub fn collect_univ_level_params_from_level(level: &UnivLevel, initial: &[String]) -> Vec<String> {
     let mut ordered: Vec<String> = initial.to_vec();
     let mut seen: HashSet<String> = initial.iter().cloned().collect();
     push_level_params(level, &mut ordered, &mut seen);
@@ -442,7 +435,11 @@ fn walk_expr<'a>(expr: &'a Expr, visit: &mut dyn FnMut(&'a Expr) -> bool) {
                 stack.push(&let_expr.value);
                 stack.push(&let_expr.t);
             }
-            Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_)
+            Expr::BVar(_)
+            | Expr::FVar(_)
+            | Expr::Sort(_)
+            | Expr::Const(_)
+            | Expr::MVar(_)
             | Expr::Lit(_) => {}
         }
     }
@@ -526,10 +523,7 @@ pub(crate) fn decompose_app(expr: &Expr) -> (&Expr, Vec<&Expr>) {
 ///
 /// Note: `body` (and later domain types) still retain their de Bruijn indices relative
 /// to the stripped binders; callers instantiating them should use `instantiate_bvar`.
-pub(crate) fn decompose_pi(
-    expr: &Expr,
-    max_binders: Option<usize>,
-) -> (Vec<(&str, &Expr)>, &Expr) {
+pub(crate) fn decompose_pi(expr: &Expr, max_binders: Option<usize>) -> (Vec<(&str, &Expr)>, &Expr) {
     let limit = max_binders.unwrap_or(usize::MAX);
     let mut binders = Vec::new();
     let mut cur = expr;
