@@ -1,32 +1,39 @@
 """Tactic for case-splitting on an inductive hypothesis."""
+
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
-from ..ast import (
-    EApp,
+from ..core import (
+    ConstructorDecl,
+    DefinitionDecl,
     EConst,
-    EFVar,
-    EMetaVar,
     EPi,
     Expr,
-    UnivLevelParam,
+    Goal,
+    InductiveDecl,
+    LocalDecl,
+    ProofManager,
+    RecursorDecl,
+    UnivLevel,
     app,
+    const_,
     decompose_app,
-    instantiate_binder,
+    instantiate_bvar,
+    instantiate_univ_level,
     lam,
-    substitute_var,
-)
-from ..environment import (
-    ConstructorDeclaration,
-    InductiveDeclaration,
-    RecursorDeclaration,
+    subgoal,
+    subst_fvars,
+    var,
+    whnf,
 )
 from ..errors import TacticError
-from ..kernel import Goal, ProofManager, whnf
 from .helpers import (
-    const_head_name,
-    fresh_binder_name,
+    catch_core_error,
+    generate_local_name,
+    generate_unique_name,
+    infer_sort_level,
     require_current_goal,
     requires_active_goal,
 )
@@ -35,42 +42,66 @@ type CasesPatterns = tuple[tuple[str, ...], ...] | None
 type RCasesPattern = str | tuple[str | RCasesPattern, ...]
 
 
+@dataclass(frozen=True)
+class _BranchSpec:
+    """Data produced for a single constructor branch during a case split."""
+
+    constructor_name: str
+    statement: Expr
+    local_context: list[LocalDecl]
+    binders: list[tuple[str, Expr]]
+
+
+@dataclass(frozen=True)
+class _CaseSplitPlan:
+    """Intermediate plan for a single case-split step."""
+
+    branches: list[_BranchSpec]
+    motive: Expr
+    head_name: str
+    params: list[Expr]
+    indices: list[Expr]
+    hyp_name: str
+    recursor_decl: RecursorDecl
+    cases_on_decl: DefinitionDecl | None
+    elim_levels: list[UnivLevel]
+
+
 def _build_constructor_pattern(
-    constructor: EConst,
+    constructor: Expr,
     constructor_type: Expr,
-    context: dict[str, Expr],
     used_names: set[str],
 ) -> tuple[Expr, list[tuple[str, Expr]]]:
-    """Build a constructor application and the list of branch binders for one case."""
+    """Build a constructor application and fresh branch binders from its Pi type."""
     pattern = constructor
     branch_binders: list[tuple[str, Expr]] = []
-    current_context = dict(context)
+    local_used = set(used_names)
     current_type = constructor_type
-
     while isinstance(current_type, EPi):
-        var_name = fresh_binder_name(current_type.var, current_context, used_names)
-        current_context[var_name] = current_type.domain
-        branch_binders.append((var_name, current_type.domain))
-        pattern = EApp(pattern, EFVar(var_name))
-        current_type = instantiate_binder(
-            current_type.body, EFVar(var_name)
+        var_name = generate_local_name(
+            current_type.var,
+            None,
+            used_names=local_used,
         )
-
+        local_used.add(var_name)
+        branch_binders.append((var_name, current_type.t))
+        pattern = app(pattern, var(var_name))
+        current_type = instantiate_bvar(current_type.body, var(var_name))
     return pattern, branch_binders
 
 
 def _normalize_patterns(
-    patterns: tuple[tuple[str, ...], ...] | None,
+    patterns: CasesPatterns,
     constructor_names: Sequence[str],
 ) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Normalize user-provided patterns into (constructor, binder_names) pairs."""
+    """Normalize user-provided patterns into `(constructor, binder_names)` pairs."""
     if patterns is None:
         return tuple((name, ()) for name in constructor_names)
 
     by_constructor: dict[str, tuple[str, ...]] = {}
     for pattern in patterns:
         if not pattern:
-            raise TacticError("empty patterns are not supported.")
+            raise TacticError("Empty patterns are not supported.")
         constructor_name = pattern[0]
         if constructor_name not in constructor_names:
             raise TacticError(f"Unknown constructor '{constructor_name}' in patterns.")
@@ -81,67 +112,379 @@ def _normalize_patterns(
     return tuple((name, by_constructor.get(name, ())) for name in constructor_names)
 
 
-def _specialize_with_parameter_substitutions(
-    expr: Expr,
-    substitutions: dict[str, Expr]
-) -> Expr:
-    """Specialize an expression by substituting inferred inductive parameters."""
-    specialized_expr = expr
-    for param_name, param_value in substitutions.items():
-        specialized_expr = substitute_var(
-            specialized_expr, param_name, param_value
-        )
-
-    return specialized_expr
-
-
-def _build_branch_local_context(
-    current_goal: Goal,
+def _subst_local_context(
+    local_context: Sequence[LocalDecl],
     hyp_name: str,
     constructor_pattern: Expr,
-    branch_binders: list[tuple[str, Expr]],
-    branch_alias_spec: tuple[
-        list[tuple[str, Expr]], tuple[str, ...], dict[str, Expr]
-    ],
-) -> dict[str, Expr]:
-    """Build the local context for one constructor branch."""
-    (
-        constructor_arg_binders,
-        names_for_branch,
-        parameter_substitutions,
-    ) = branch_alias_spec
-    branch_local_context = {
-        name: substitute_var(type_expr, hyp_name, constructor_pattern)
-        for name, type_expr in current_goal.local_context.items()
-        if name != hyp_name
-    }
-    for var_name, var_type in branch_binders:
-        branch_local_context[var_name] = _specialize_with_parameter_substitutions(
-            var_type,
-            parameter_substitutions
-        )
+    specialized_binders: Sequence[tuple[str, Expr]],
+) -> list[LocalDecl]:
+    """Build the updated local context for a branch after substituting `hyp_name`."""
+    hyp_subst = {hyp_name: constructor_pattern}
+    updated: list[LocalDecl] = []
+    for decl in local_context:
+        if decl.name == hyp_name:
+            updated.extend(
+                LocalDecl(b_name, b_type) for b_name, b_type in specialized_binders
+            )
+            updated.append(LocalDecl(hyp_name, subst_fvars(decl.ty, hyp_subst)))
+        else:
+            new_ty = subst_fvars(decl.ty, hyp_subst)
+            new_val = (
+                subst_fvars(decl.value, hyp_subst) if decl.value is not None else None
+            )
+            updated.append(LocalDecl(decl.name, new_ty, new_val))
+    return updated
 
-    if len(names_for_branch) > len(constructor_arg_binders):
-        raise TacticError("Too many branch names for constructor pattern.")
 
-    for branch_name, (_, binder_type) in zip(
-        names_for_branch,
-        constructor_arg_binders[-len(names_for_branch):],
-        strict=False,
-    ):
-        branch_local_context[branch_name] = _specialize_with_parameter_substitutions(
-            binder_type, parameter_substitutions
-        )
+def _build_motive(
+    statement: Expr,
+    hyp_name: str,
+    head_name: str,
+    head_levels: Sequence[UnivLevel],
+    params: Sequence[Expr],
+    inductive_param_count: int,
+    inductive_index_count: int,
+    recursor_ty: Expr,
+) -> Expr:
+    """Construct the eliminator motive over indices (if any) and the major premise."""
+    motive_binders: list[tuple[str, Expr]] = []
+    if inductive_index_count > 0:
+        rec_ty_opened = recursor_ty
+        for p_idx in range(inductive_param_count):
+            if isinstance(rec_ty_opened, EPi):
+                replacement = (
+                    params[p_idx] if p_idx < len(params) else var(rec_ty_opened.var)
+                )
+                rec_ty_opened = instantiate_bvar(rec_ty_opened.body, replacement)
+        if isinstance(rec_ty_opened, EPi):
+            motive_pi = rec_ty_opened.t
+            for _ in range(inductive_index_count):
+                if isinstance(motive_pi, EPi):
+                    idx_var = generate_unique_name("cases.idx")
+                    motive_binders.append((idx_var, motive_pi.t))
+                    motive_pi = instantiate_bvar(motive_pi.body, var(idx_var))
 
-    branch_local_context[hyp_name] = substitute_var(
-        current_goal.local_context[hyp_name],
-        hyp_name,
-        constructor_pattern
+    motive_major_ty = app(
+        const_(head_name, univ_levels=list(head_levels)),
+        *params,
+        *(var(idx_name) for idx_name, _ in motive_binders),
+    )
+    case_var = generate_unique_name("cases.x")
+    motive_binders.append((case_var, motive_major_ty))
+
+    return lam(
+        motive_binders,
+        subst_fvars(statement, {hyp_name: var(case_var)}),
     )
 
-    return branch_local_context
+
+def _split_step(
+    manager: ProofManager,
+    statement: Expr,
+    local_context: Sequence[LocalDecl],
+    hyp_name: str,
+    patterns: CasesPatterns,
+) -> _CaseSplitPlan:
+    """Resolve metadata, constructor branches, motive, and eliminator levels."""
+    hyp_ty = next(
+        (
+            decl.ty
+            for decl in reversed(local_context)
+            if decl.value is None and decl.name == hyp_name
+        ),
+        None,
+    )
+    if hyp_ty is None:
+        raise TacticError(f"Unknown hypothesis '{hyp_name}'.")
+
+    env = manager.env()
+    hypothesis_type = whnf(hyp_ty, manager)
+    head, hypothesis_args = decompose_app(hypothesis_type)
+    if not isinstance(head, EConst):
+        raise TacticError(
+            "Hypothesis type must be an inductive type, "
+            f"but found non-constant head: {hypothesis_type}"
+        )
+
+    head_name = head.name
+    if not isinstance(env.get(head_name), InductiveDecl):
+        raise TacticError(f"'{head_name}' is not an inductive type.")
+
+    head_levels = list(head.levels)
+    ctors: list[ConstructorDecl] = env.get_ctors(head_name)
+    recs = env.get_recs(head_name)
+    if not recs:
+        raise TacticError(f"Missing recursor declaration for '{head_name}'.")
+    recursor_decl = recs[0]
+
+    inductive_param_count = recursor_decl.num_params
+    inductive_index_count = recursor_decl.num_indices
+    params = hypothesis_args[:inductive_param_count]
+    indices = hypothesis_args[
+        inductive_param_count : inductive_param_count + inductive_index_count
+    ]
+
+    ctor_map = {c.name: c for c in ctors}
+    normalized_patterns = _normalize_patterns(patterns, [c.name for c in ctors])
+    context_names = {decl.name for decl in local_context}
+
+    branches: list[_BranchSpec] = []
+    for constructor_name, names_for_branch in normalized_patterns:
+        constructor_decl = ctor_map[constructor_name]
+        ctor_ty = instantiate_univ_level(
+            constructor_decl.ty,
+            constructor_decl.level_params,
+            head_levels,
+        )
+        constructor = const_(constructor_name, univ_levels=head_levels)
+        constructor_pattern, branch_binders = _build_constructor_pattern(
+            constructor=constructor,
+            constructor_type=ctor_ty,
+            used_names=context_names,
+        )
+
+        rename_subst: dict[str, Expr] = {
+            branch_binders[idx][0]: params[idx]
+            for idx in range(
+                min(inductive_param_count, len(params), len(branch_binders))
+            )
+        }
+
+        arg_binders = list(branch_binders[inductive_param_count:])
+        if len(names_for_branch) > len(arg_binders):
+            raise TacticError("Too many branch names for constructor pattern.")
+
+        if names_for_branch:
+            offset = len(arg_binders) - len(names_for_branch)
+            for i, new_name in enumerate(names_for_branch):
+                old_name, old_type = arg_binders[offset + i]
+                arg_binders[offset + i] = (new_name, old_type)
+                rename_subst[old_name] = var(new_name)
+
+        constructor_pattern = subst_fvars(constructor_pattern, rename_subst)
+        specialized_binders = [
+            (b_name, subst_fvars(b_type, rename_subst))
+            for b_name, b_type in arg_binders
+        ]
+
+        branches.append(
+            _BranchSpec(
+                constructor_name=constructor_name,
+                statement=subst_fvars(statement, {hyp_name: constructor_pattern}),
+                local_context=_subst_local_context(
+                    local_context,
+                    hyp_name,
+                    constructor_pattern,
+                    specialized_binders,
+                ),
+                binders=specialized_binders,
+            )
+        )
+
+    motive = _build_motive(
+        statement=statement,
+        hyp_name=hyp_name,
+        head_name=head_name,
+        head_levels=head_levels,
+        params=params,
+        inductive_param_count=inductive_param_count,
+        inductive_index_count=inductive_index_count,
+        recursor_ty=recursor_decl.ty,
+    )
+
+    elim_level = infer_sort_level(statement, manager)
+    elim_levels = (
+        [elim_level, *head_levels]
+        if len(recursor_decl.level_params) == len(head_levels) + 1
+        else head_levels
+    )
+
+    cases_on_decl = env.get(f"{head_name}.casesOn")
+    cases_on = cases_on_decl if isinstance(cases_on_decl, DefinitionDecl) else None
+
+    return _CaseSplitPlan(
+        branches=branches,
+        motive=motive,
+        head_name=head_name,
+        params=params,
+        indices=indices,
+        hyp_name=hyp_name,
+        recursor_decl=recursor_decl,
+        cases_on_decl=cases_on,
+        elim_levels=elim_levels,
+    )
 
 
+def _compose_eliminator_app(plan: _CaseSplitPlan, branch_terms: Sequence[Expr]) -> Expr:
+    """Build the `casesOn` or recursor application from minor branch expressions."""
+    if plan.cases_on_decl is not None:
+        return app(
+            const_(plan.cases_on_decl.name, univ_levels=plan.elim_levels),
+            *plan.params,
+            plan.motive,
+            *plan.indices,
+            var(plan.hyp_name),
+            *branch_terms,
+        )
+    return app(
+        const_(plan.recursor_decl.name, univ_levels=plan.elim_levels),
+        *plan.params,
+        plan.motive,
+        *plan.indices,
+        var(plan.hyp_name),
+    )
+
+
+def _build_flat_tree(
+    manager: ProofManager,
+    statement: Expr,
+    local_context: Sequence[LocalDecl],
+    hyp_name: str,
+    patterns: CasesPatterns,
+) -> tuple[Expr, list[Goal]]:
+    """Build a single-step proof term and subgoals for `cases`."""
+    plan = _split_step(manager, statement, local_context, hyp_name, patterns)
+    subgoals: list[Goal] = []
+    branch_terms: list[Expr] = []
+
+    for branch in plan.branches:
+        branch_goal, mvar = subgoal(
+            branch.statement, local_context=branch.local_context
+        )
+        subgoals.append(branch_goal)
+        branch_terms.append(lam(branch.binders, mvar))
+
+    return _compose_eliminator_app(plan, branch_terms), subgoals
+
+
+def _parse_rcases_branches(
+    pattern: RCasesPattern,
+    constructor_names: Sequence[str],
+) -> tuple[tuple[tuple[str, ...], ...], dict[str, list[tuple[str, RCasesPattern]]]]:
+    """Parse rcases patterns into flat cases and nested constructor specs."""
+    if isinstance(pattern, str):
+        return ((pattern,),), {}
+    if not pattern:
+        raise TacticError("Empty rcases pattern is not supported.")
+
+    is_multi_branch = all(
+        isinstance(item, tuple)
+        and bool(item)
+        and isinstance(item[0], str)
+        and item[0] in constructor_names
+        for item in pattern
+    )
+    branches: Sequence[tuple[str | RCasesPattern, ...]] = (
+        pattern if is_multi_branch else (pattern,)  # type: ignore[arg-type]
+    )
+
+    flat_patterns: list[tuple[str, ...]] = []
+    nested_by_ctor: dict[str, list[tuple[str, RCasesPattern]]] = {}
+
+    for branch in branches:
+        if not branch:
+            raise TacticError("Empty rcases branch pattern is not supported.")
+
+        first = branch[0]
+        if isinstance(first, str) and first in constructor_names:
+            ctor_name = first
+            raw_binders = branch[1:]
+        else:
+            if len(constructor_names) != 1:
+                raise TacticError(
+                    "Constructor name required in rcases pattern for "
+                    "a multi-constructor type "
+                    f"(expected one of {list(constructor_names)})."
+                )
+            ctor_name = constructor_names[0]
+            raw_binders = branch
+
+        bound_names: list[str] = []
+        nested_specs: list[tuple[str, RCasesPattern]] = []
+        for sub in raw_binders:
+            if isinstance(sub, str):
+                bound_names.append(sub)
+            else:
+                sub_target_name = generate_unique_name("rcases.sub")
+                bound_names.append(sub_target_name)
+                nested_specs.append((sub_target_name, sub))
+
+        flat_patterns.append((ctor_name, *bound_names))
+        nested_by_ctor[ctor_name] = nested_specs
+
+    return tuple(flat_patterns), nested_by_ctor
+
+
+def _build_rcases_tree(
+    manager: ProofManager,
+    statement: Expr,
+    local_context: Sequence[LocalDecl],
+    hyp_name: str,
+    pattern: RCasesPattern,
+) -> tuple[Expr, list[Goal]]:
+    """Recursively assemble a single proof expression and leaf subgoals for `rcases`."""
+    if isinstance(pattern, str):
+        leaf_goal, mvar = subgoal(statement, local_context=list(local_context))
+        return mvar, [leaf_goal]
+
+    hyp_ty = next(
+        (
+            decl.ty
+            for decl in reversed(local_context)
+            if decl.value is None and decl.name == hyp_name
+        ),
+        None,
+    )
+    if hyp_ty is None:
+        raise TacticError(f"Unknown hypothesis '{hyp_name}'.")
+
+    env = manager.env()
+    head, _ = decompose_app(whnf(hyp_ty, manager))
+    if not isinstance(head, EConst) or not isinstance(
+        env.get(head.name), InductiveDecl
+    ):
+        raise TacticError(f"Hypothesis '{hyp_name}' does not have an inductive type.")
+
+    ctor_names = [c.name for c in env.get_ctors(head.name)]
+    flat_patterns, nested_by_ctor = _parse_rcases_branches(pattern, ctor_names)
+    plan = _split_step(manager, statement, local_context, hyp_name, flat_patterns)
+
+    all_leaf_subgoals: list[Goal] = []
+    branch_terms: list[Expr] = []
+
+    for branch in plan.branches:
+        nested_specs = nested_by_ctor.get(branch.constructor_name, [])
+        if not nested_specs:
+            leaf_goal, mvar = subgoal(
+                branch.statement, local_context=branch.local_context
+            )
+            all_leaf_subgoals.append(leaf_goal)
+            branch_terms.append(lam(branch.binders, mvar))
+        else:
+            work_stmt = branch.statement
+            work_ctx = branch.local_context
+            inner_expr: Expr | None = None
+            for sub_hyp_name, sub_pattern in nested_specs:
+                sub_term, sub_leaves = _build_rcases_tree(
+                    manager=manager,
+                    statement=work_stmt,
+                    local_context=work_ctx,
+                    hyp_name=sub_hyp_name,
+                    pattern=sub_pattern,
+                )
+                all_leaf_subgoals.extend(sub_leaves)
+                inner_expr = sub_term
+            if inner_expr is None:
+                raise TacticError(
+                    f"Could not build a proof term for constructor "
+                    f"'{branch.constructor_name}'."
+                )
+            branch_terms.append(lam(branch.binders, inner_expr))
+
+    return _compose_eliminator_app(plan, branch_terms), all_leaf_subgoals
+
+
+@catch_core_error
 @requires_active_goal
 def cases(
     manager: ProofManager,
@@ -149,231 +492,18 @@ def cases(
     patterns: CasesPatterns = None,
 ) -> None:
     """Case-split on an inductive hypothesis."""
-    state = manager.current_state
-    current_goal = require_current_goal(manager)
-
-    if not current_goal.has_local_hypothesis(hyp_name):
-        raise TacticError(f"Unknown hypothesis '{hyp_name}'.")
-
-    hypothesis_type = whnf(
-        current_goal.local_context[hyp_name],
-        state.metavars,
-        manager.env
-    )
-    head_name = const_head_name(hypothesis_type)
-    if head_name is None:
-        raise TacticError(
-            "Hypothesis type must be an inductive type, "
-            + f"but found non-constant head: {hypothesis_type}"
-        )
-
-    inductive_decl = manager.env.get(head_name)
-    if not isinstance(inductive_decl, InductiveDeclaration):
-        raise TacticError(f"'{head_name}' is not an inductive type.")
-    if not inductive_decl.constructor_names:
-        raise TacticError(f"Inductive type '{head_name}' has no constructors.")
-
-    _, hypothesis_args = decompose_app(hypothesis_type)
-
-    recursor_decl = manager.env.get(inductive_decl.recursor_names[0])
-    if not isinstance(recursor_decl, RecursorDeclaration):
-        raise TacticError(f"Missing recursor declaration for '{head_name}'.")
-
-    inductive_param_count = recursor_decl.num_params
-    inductive_index_count = recursor_decl.num_indices
-
-    normalized_patterns = _normalize_patterns(
-        patterns,
-        inductive_decl.constructor_names
-    )
-
-    subgoals: list[Goal] = []
-    branch_terms: list[Expr] = []
-
-    for constructor_name, names_for_branch in normalized_patterns:
-        constructor_decl = manager.env.get(constructor_name)
-        if not isinstance(constructor_decl, ConstructorDeclaration):
-            raise TacticError(f"'{constructor_name}' is not a constructor declaration.")
-
-        constructor = EConst(
-            name=constructor_name,
-            levels=tuple(
-                UnivLevelParam(param)
-                for param in constructor_decl.level_params
-            ),
-        )
-        constructor_pattern, branch_binders = _build_constructor_pattern(
-            constructor=constructor,
-            constructor_type=constructor_decl.type,
-            context=current_goal.context,
-            used_names=set(current_goal.context.keys()),
-        )
-
-        parameter_substitutions: dict[str, Expr] = {}
-        for idx in range(
-            min(inductive_param_count, len(hypothesis_args), len(branch_binders))
-        ):
-            p_var_name = branch_binders[idx][0]
-            parameter_substitutions[p_var_name] = hypothesis_args[idx]
-
-        constructor_arg_binders = branch_binders[inductive_param_count:]
-        specialized_constructor_arg_binders = [
-            (
-                binder_name,
-                _specialize_with_parameter_substitutions(
-                    binder_type, parameter_substitutions
-                ),
-            )
-            for binder_name, binder_type in constructor_arg_binders
-        ]
-
-        final_branch_binders = list(constructor_arg_binders)
-        if names_for_branch:
-            num_to_rename = len(names_for_branch)
-            for i in range(num_to_rename):
-                target_idx = len(final_branch_binders) - num_to_rename + i
-                old_name, old_type = final_branch_binders[target_idx]
-                new_name = names_for_branch[i]
-                final_branch_binders[target_idx] = (new_name, old_type)
-                constructor_pattern = substitute_var(
-                    constructor_pattern, old_name, EFVar(new_name)
-                )
-
-        for p_name, p_value in parameter_substitutions.items():
-            constructor_pattern = substitute_var(constructor_pattern, p_name, p_value)
-
-        specialized_branch_binders = [
-            (
-                b_name,
-                _specialize_with_parameter_substitutions(
-                    b_type,
-                    parameter_substitutions
-                )
-            )
-            for b_name, b_type in final_branch_binders
-        ]
-
-        branch_goal_statement = substitute_var(
-            current_goal.statement,
-            hyp_name,
-            constructor_pattern
-        )
-        branch_local_context = _build_branch_local_context(
-            current_goal=current_goal,
-            hyp_name=hyp_name,
-            constructor_pattern=constructor_pattern,
-            branch_binders=specialized_branch_binders,
-            branch_alias_spec=(
-                specialized_constructor_arg_binders,
-                names_for_branch,
-                parameter_substitutions,
-            ),
-        )
-
-        branch_goal = Goal(
-            statement=branch_goal_statement,
-            context=current_goal.global_context | branch_local_context,
-            local_hypothesis_names=frozenset(branch_local_context.keys()),
-        )
-        subgoals.append(branch_goal)
-        branch_terms.append(
-            lam(
-                specialized_branch_binders,
-                EMetaVar(branch_goal.id),
-            )
-        )
-
-    motive = lam(
-        (("_case", hypothesis_type),),
-        substitute_var(current_goal.statement, hyp_name, EFVar("_case")),
-    )
-    assignment = app(
-        EConst(f"{head_name}.casesOn", ()),
-        *hypothesis_args[:inductive_param_count],
-        *hypothesis_args[
-            inductive_param_count:inductive_param_count
-            + inductive_index_count
-        ],
-        EFVar(hyp_name),
-        motive,
-        *branch_terms,
+    current_goal = require_current_goal(manager, tactic_name="cases")
+    assignment, subgoals = _build_flat_tree(
+        manager=manager,
+        statement=current_goal.statement,
+        local_context=current_goal.local_context,
+        hyp_name=hyp_name,
+        patterns=patterns,
     )
     manager.refine_goal(assignment, subgoals)
 
 
-def _apply_rcases_pattern(
-    manager: ProofManager,
-    hyp_name: str,
-    pattern: RCasesPattern,
-) -> None:
-    """Recursively destruct a hypothesis according to the given pattern structure."""
-    if isinstance(pattern, str):
-        return
-    if not pattern:
-        return
-
-    if isinstance(pattern[0], str) and "." in pattern[0]:
-        constructor_name = pattern[0]
-        raw_binders = list(pattern[1:])
-    else:
-        constructor_name = None
-        raw_binders = list(pattern)
-
-    current_goal = require_current_goal(manager)
-    used_names = set(current_goal.local_context.keys())
-    bound_names: list[str] = []
-    nested_targets: list[tuple[str, RCasesPattern]] = []
-
-    for idx, sub in enumerate(raw_binders):
-        if isinstance(sub, str):
-            bound_names.append(sub)
-        else:
-            tmp_sub_name = fresh_binder_name(
-                f"_rcases{idx}", current_goal.context, used_names
-            )
-            used_names.add(tmp_sub_name)
-            bound_names.append(tmp_sub_name)
-            nested_targets.append((tmp_sub_name, sub))
-
-    branch_pattern = (
-        (constructor_name, *bound_names)
-        if constructor_name else tuple(bound_names)
-    )
-
-    cases(manager, hyp_name=hyp_name, patterns=(branch_pattern,))
-
-    for sub_name, sub_pattern in nested_targets:
-        target_goal = None
-        state_after = manager.current_state
-        for g in state_after.goals:
-            if g.has_local_hypothesis(sub_name):
-                target_goal = g
-                break
-
-        if target_goal is not None:
-            current_state = manager.current_state
-            if current_state.goals and current_state.goals[0].id != target_goal.id:
-                idx = next(
-                    (
-                        i for i, g in enumerate(current_state.goals)
-                        if g.id == target_goal.id
-                    ),
-                    -1,
-                )
-                if idx != -1:
-                    rotated = tuple(
-                        list(current_state.goals[idx:])
-                        + list(current_state.goals[:idx])
-                    )
-                    manager.session.update_state(
-                        current_state.__class__(
-                            goals=rotated, metavars=current_state.metavars
-                        )
-                    )
-
-            _apply_rcases_pattern(manager, sub_name, sub_pattern)
-
-
+@catch_core_error
 @requires_active_goal
 def rcases(
     manager: ProofManager,
@@ -381,4 +511,12 @@ def rcases(
     pattern: RCasesPattern,
 ) -> None:
     """Destruct a hypothesis recursively using a nested pattern structure."""
-    _apply_rcases_pattern(manager, hyp_name, pattern)
+    current_goal = require_current_goal(manager, tactic_name="rcases")
+    assignment, subgoals = _build_rcases_tree(
+        manager=manager,
+        statement=current_goal.statement,
+        local_context=current_goal.local_context,
+        hyp_name=hyp_name,
+        pattern=pattern,
+    )
+    manager.refine_goal(assignment, subgoals)

@@ -4,14 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ...environment import const
-from ...environment.library import UNIT_IND_SPEC
+from ...core import const_
+from ...library import UNIT_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=UNIT_IND_SPEC)
+@inductive_type(spec=UNIT_SPEC)
 class Unit(Inductive):
     """Immutable wrapper for unit expressions."""
 
@@ -22,8 +22,8 @@ class Unit(Inductive):
         """Construct the unique unit value."""
         env = cls.env()
         return cls(
-            const(
+            const_(
+                cls.constructor_name(cls.UNIT_IDX),
                 env=env if env is not None else STANDARD_ENV,
-                name=cls.constructor_name(cls.UNIT_IDX),
             )
         )

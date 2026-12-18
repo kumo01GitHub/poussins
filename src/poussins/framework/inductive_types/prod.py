@@ -4,15 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ...ast import Expr, app
-from ...environment import const
-from ...environment.library import PROD_IND_SPEC
+from ...core import Expr, app, const_
+from ...library import PROD_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=PROD_IND_SPEC)
+@inductive_type(spec=PROD_SPEC)
 class Prod(Inductive):
     """Immutable wrapper for direct-product expressions."""
 
@@ -34,22 +33,37 @@ class Prod(Inductive):
             if isinstance(right_item, type) and issubclass(right_item, Inductive)
             else right_item
         )
+        universe_levels = Inductive.universe_levels_for((left_item, right_item))
 
         @dataclass(frozen=True, init=False)
         class BoundProd(cls):
             @override
             @classmethod
             def type_ref(cls) -> Expr:
-                return app(Prod.type_ref(), left_expr, right_expr)
+                env = cls.env()
+                return app(
+                    const_(
+                        PROD_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                        univ_levels=universe_levels,
+                    ),
+                    left_expr,
+                    right_expr,
+                )
 
             @classmethod
-            def mk(cls, left: Inductive | Expr, right: Inductive | Expr) -> BoundProd:
+            def mk(
+                cls,
+                left: Inductive | Expr,
+                right: Inductive | Expr,
+            ) -> BoundProd:
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.MK_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=PROD_IND_SPEC.constructors[cls.MK_IDX][0],
+                            univ_levels=universe_levels,
                         ),
                         left_expr,
                         right_expr,

@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from typing import cast
 
-from ..ast import EFVar, Expr
+from ..core import EFVar, Expr
 
 type BoundVar = tuple[str, Expr]
 type BoundVarLike = Sequence[BoundVar | BindableMixin] | BoundVar | BindableMixin

@@ -1,8 +1,7 @@
-"""Base class for proof errors."""
-from abc import ABC
+"""Base class for Python-layer proof errors."""
 
 
-class ProofError(Exception, ABC):
-    """Base class for proof errors."""
+class ProofError(Exception):
+    """Base class for Python-layer proof errors."""
 
     pass

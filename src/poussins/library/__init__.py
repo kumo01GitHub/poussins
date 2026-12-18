@@ -1,0 +1,68 @@
+"""Standard declarations."""
+from .bool import BOOL_SPEC
+from .empty import EMPTY_SPEC
+from .equality import EQ_SPEC, EQ_SYMM_SPEC, EQ_TRANS_SPEC
+from .fin import FIN_SPEC
+from .list import LIST_SPEC
+from .logic import (
+    AND_SPEC,
+    EXISTS_SPEC,
+    FALSE_SPEC,
+    NOT_SPEC,
+    OR_SPEC,
+    TRUE_SPEC,
+)
+from .nat import (
+    NAT_ADD_SPEC,
+    NAT_DIV_SPEC,
+    NAT_MOD_SPEC,
+    NAT_MUL_SPEC,
+    NAT_SPEC,
+    NAT_SUB_SPEC,
+)
+from .option import OPTION_SPEC
+from .prod import PROD_SPEC
+from .quot import (
+    QUOT_IND_SPEC,
+    QUOT_LIFT_SPEC,
+    QUOT_SOUND_SPEC,
+    QUOT_SPEC,
+)
+from .sigma import SIGMA_SPEC
+from .sum import SUM_SPEC
+from .unit import UNIT_SPEC
+from .vector import VECTOR_SPEC
+
+__all__ = [
+    # Inductive declarations
+    "EQ_SPEC",
+    "EQ_SYMM_SPEC",
+    "EQ_TRANS_SPEC",
+    "TRUE_SPEC",
+    "FALSE_SPEC",
+    "AND_SPEC",
+    "OR_SPEC",
+    "NOT_SPEC",
+    "EXISTS_SPEC",
+    "EMPTY_SPEC",
+    "UNIT_SPEC",
+    "BOOL_SPEC",
+    "NAT_SPEC",
+    "NAT_ADD_SPEC",
+    "NAT_SUB_SPEC",
+    "NAT_MUL_SPEC",
+    "NAT_DIV_SPEC",
+    "NAT_MOD_SPEC",
+    "LIST_SPEC",
+    "VECTOR_SPEC",
+    "FIN_SPEC",
+    "PROD_SPEC",
+    "SIGMA_SPEC",
+    "SUM_SPEC",
+    "OPTION_SPEC",
+    # Quotient declarations
+    "QUOT_SPEC",
+    "QUOT_LIFT_SPEC",
+    "QUOT_IND_SPEC",
+    "QUOT_SOUND_SPEC",
+]

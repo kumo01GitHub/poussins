@@ -1,16 +1,16 @@
 """Tactic for replacing the current goal or local hypothesis with a equal expression."""
 from __future__ import annotations
 
-from ..ast import Expr
-from ..kernel import ProofManager
-from .helpers import requires_active_goal
+from ..core import Expr, ProofManager
+from .helpers import catch_core_error, requires_active_goal
 
 
+@catch_core_error
 @requires_active_goal
 def change(
     manager: ProofManager,
     term: Expr,
-    hyp_name: str | None = None
+    hyp_name: str | None = None,
 ) -> None:
     """Replace the current goal with a definitionally equal expression."""
     if hyp_name is None:

@@ -1,14 +1,11 @@
 """Spark worker node executor for ProofTaskNode."""
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import TypedDict
 
-from ...environment import Environment, TheoremDeclaration, TheoremSpec
+from ...core import Environment, Expr, ProofManager, environment
 from ...errors import SparkIntegrationError
-from ...framework import declare_theorem
 from ...framework.tactic_mixin import TacticMixin
-from ...kernel import ProofManager
 from ...utils.logging import get_logger
 from ..tactic import TacticPlan
 from .task import ProofTaskNode
@@ -19,7 +16,7 @@ class TaskExecutionResult(TypedDict):
 
     task_name: str
     success: bool
-    declaration: TheoremDeclaration | None
+    declaration: tuple[str, Expr, Expr] | None
     error_message: str | None
 
 
@@ -28,15 +25,15 @@ class ProofTaskExecutor(TacticMixin):
 
     def __init__(self, task: ProofTaskNode, env: Environment) -> None:
         """Initialize worker-local proof state for a single task execution."""
-        worker_env = deepcopy(env)
+        worker_env = environment(base=env)
+        logger = get_logger(__name__)
         TacticMixin.__init__(
             self,
             manager=ProofManager(task.statement, worker_env),
-            logger=get_logger(__name__),
+            logger=logger,
         )
         self._task_name = task.name
         self._task: ProofTaskNode = task
-        self._env: Environment = worker_env
 
     def execute_plan(self, plan: list[TacticPlan] | None = None) -> None:
         """Sequentially execute serialized tactics for the current task."""
@@ -50,41 +47,29 @@ class ProofTaskExecutor(TacticMixin):
                 )
             tactic_fn(**kwargs)
 
-    def declare(self) -> TheoremDeclaration:
-        """Validate closure and declare theorem in the worker-local environment."""
+    def completed_proof(self) -> tuple[str, Expr, Expr]:
+        """Return a closed proof for trusted registration on the driver."""
         if not self.is_closed:
             raise SparkIntegrationError(
                 f"Theorem '{self._task_name}' cannot be closed:"
                 + " The proof is not finished."
             )
 
-        term = self.manager.current_term
-        if term is None:
-            raise SparkIntegrationError(
-                f"Theorem '{self._task_name}' internal error:"
-                + " Failed to extract a valid proof term."
-            )
-
-        return declare_theorem(
-            self._env,
-            TheoremSpec(
-                name=self._task_name,
-                statement=self._task.statement,
-                term=term,
-            ),
-        )
+        return self._task_name, self._task.statement, self.manager.current_term()
 
     def execute(self) -> TaskExecutionResult:
         """Run the assigned task and return a structured worker result."""
         try:
             self.logger.info(
-                f"Starting proof task execution on Worker: '{self._task_name}'"
+                "Starting proof task execution on worker task=%s",
+                self._task_name,
             )
             self.execute_plan()
-            declaration = self.declare()
+            declaration = self.completed_proof()
 
             self.logger.info(
-                f"Successfully completed proof task: '{self._task_name}'"
+                "Proof task completed successfully task=%s",
+                self._task_name,
             )
             return {
                 "task_name": self._task_name,
@@ -93,9 +78,9 @@ class ProofTaskExecutor(TacticMixin):
                 "error_message": None,
             }
         except Exception as e:
-            self.logger.error(
-                f"Failed to execute proof task '{self._task_name}': {e}",
-                exc_info=True,
+            self.logger.exception(
+                "Failed to execute proof task task=%s",
+                self._task_name,
             )
             return {
                 "task_name": self._task_name,

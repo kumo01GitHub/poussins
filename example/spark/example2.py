@@ -1,5 +1,4 @@
 """Verification script for a dependency-based proof DAG with two lemmas."""
-
 from __future__ import annotations
 
 from pyspark.sql import SparkSession
@@ -61,9 +60,9 @@ def main() -> None:
         final_env = runner.run(registry, env, main_theorem_name="theorem")
 
         theorem_decl = final_env.get("theorem")
-        logger.info(f"🎉 Success! Theorem verified: {theorem_decl}")
+        logger.info("🎉 Success! Theorem verified: %s", theorem_decl)
     except Exception as e:
-        logger.error(f"❌ Proof execution failed: {e}")
+        logger.error("❌ Proof execution failed: %s", e)
         raise
     finally:
         logger.info("=== 4. Stopping Spark Session ===")

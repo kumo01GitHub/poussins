@@ -1,14 +1,27 @@
 """Shared helpers for tactic implementations."""
+
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from functools import wraps
 from typing import Concatenate
 
-from ..ast import EConst, Expr, count_pi_binders, decompose_app
-from ..environment.library import EQ_IND_SPEC
+from ..core import (
+    CoreError,
+    EConst,
+    ESort,
+    Expr,
+    Goal,
+    ProofManager,
+    UnivLevel,
+    decompose_app,
+    decompose_pi,
+    infer,
+    whnf,
+)
 from ..errors import TacticError
-from ..kernel import Goal, ProofManager
+from ..library import EQ_SPEC
 
 
 def require_current_goal(
@@ -20,14 +33,11 @@ def require_current_goal(
     msg = "No active goals remain."
     if tactic_name is not None:
         msg = f"{tactic_name} failed: No active goals remain."
-
-    if manager.is_closed:
+    if manager.is_closed():
         raise TacticError(msg)
-
-    current_goal = manager.current_state.current_goal
+    current_goal = manager.current_goal()
     if current_goal is None:
         raise TacticError(msg)
-
     return current_goal
 
 
@@ -44,19 +54,42 @@ def requires_active_goal[**P, R](
     return wrapper
 
 
-def fresh_binder_name(
-    base: str, context: dict[str, Expr], used_names: set[str]
+def catch_core_error[**P, R](func: Callable[P, R]) -> Callable[P, R]:
+    """Catch `CoreError` from `_core` calls and re-raise it as `TacticError`."""
+
+    @wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return func(*args, **kwargs)
+        except CoreError as e:
+            raise TacticError(str(e)) from e
+
+    return wrapper
+
+
+def generate_local_name(
+    base: str,
+    goal: Goal | None,
+    used_names: set[str] | None = None,
 ) -> str:
-    """Produce a fresh binder name that does not collide with context."""
+    """Generate a non-colliding name for a goal's local context."""
+    existing = {decl.name for decl in goal.local_context} if goal is not None else set()
+    if used_names:
+        existing |= used_names
     candidate = base
     counter = 0
-    while candidate in context or candidate in used_names:
+    while candidate in existing:
         counter += 1
         candidate = f"{base}{counter}"
     return candidate
 
 
-def const_head_name(expr: Expr) -> str | None:
+def generate_unique_name(prefix: str) -> str:
+    """Generate a globally unique identifier name for synthesized expressions."""
+    return f"#{prefix}.{uuid.uuid4().hex[:8]}"
+
+
+def head_name(expr: Expr) -> str | None:
     """Return the head constant name of an application chain, if any."""
     head, _ = decompose_app(expr)
     if not isinstance(head, EConst):
@@ -64,16 +97,20 @@ def const_head_name(expr: Expr) -> str | None:
     return head.name
 
 
+def infer_sort_level(expr: Expr, manager: ProofManager) -> UnivLevel:
+    """Infer the universe level `u` of `expr`'s type (`expr : Sort u`)."""
+    ty = whnf(infer(expr, manager), manager)
+    if not isinstance(ty, ESort):
+        raise TacticError(f"Expected a type (Sort), got {ty!r}")
+    return ty.level
+
+
 def parse_eq_app(expr: Expr) -> tuple[Expr, Expr, Expr] | None:
     """Decode `Eq A lhs rhs` when the expression has that shape."""
     head, args = decompose_app(expr)
     if not isinstance(head, EConst):
         return None
-    if (
-        head.name != EQ_IND_SPEC.name
-        or len(args) != count_pi_binders(
-            EQ_IND_SPEC.type
-        )
-    ):
+    binders, _ = decompose_pi(EQ_SPEC.ty)
+    if head.name != EQ_SPEC.name or len(args) != len(binders):
         return None
     return args[0], args[1], args[2]

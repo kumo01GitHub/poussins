@@ -1,51 +1,70 @@
 """Tactics for introducing local variables into the current goal."""
 from __future__ import annotations
 
-from ..ast import EFVar, ELam, EMetaVar, EPi, instantiate_binder
+from collections.abc import Sequence
+
+from ..core import (
+    EPi,
+    Expr,
+    LocalDecl,
+    ProofManager,
+    instantiate_bvar,
+    lam,
+    subgoal,
+    var,
+    whnf,
+)
 from ..errors import TacticError
-from ..kernel import Goal, ProofManager, whnf
-from .helpers import require_current_goal, requires_active_goal
+from .helpers import catch_core_error, require_current_goal, requires_active_goal
 
 
+def _intros_impl(manager: ProofManager, names: Sequence[str]) -> None:
+    """Introduce multiple variables from a dependent product goal in a single step."""
+    if not names:
+        return
+
+    current_goal = require_current_goal(manager, tactic_name="intros")
+    existing_names = {decl.name for decl in current_goal.local_context}
+    seen_new_names: set[str] = set()
+
+    cur_stmt = current_goal.statement
+    binders: list[tuple[str, Expr]] = []
+    extended_local_context = list(current_goal.local_context)
+
+    for name in names:
+        if name in existing_names or name in seen_new_names:
+            raise TacticError(
+                f"Identifier '{name}' already exists in the local context."
+            )
+        seen_new_names.add(name)
+
+        goal_expr = whnf(cur_stmt, manager)
+        if not isinstance(goal_expr, EPi):
+            raise TacticError(
+                f"Current goal is not a product type (EPi). Found: {goal_expr!r}"
+            )
+
+        binders.append((name, goal_expr.t))
+        extended_local_context.append(LocalDecl(name, goal_expr.t))
+        cur_stmt = instantiate_bvar(goal_expr.body, var(name))
+
+    new_goal, mvar = subgoal(
+        cur_stmt,
+        local_context=extended_local_context,
+    )
+    assignment = lam(binders, mvar)
+    manager.refine_goal(assignment, [new_goal])
+
+
+@catch_core_error
+@requires_active_goal
+def intros(manager: ProofManager, names: Sequence[str]) -> None:
+    """Introduce multiple variables from a dependent product goal in a single step."""
+    _intros_impl(manager, names)
+
+
+@catch_core_error
 @requires_active_goal
 def intro(manager: ProofManager, name: str) -> None:
     """Introduce one variable from a dependent product goal."""
-    state = manager.current_state
-    current_goal = require_current_goal(manager)
-
-    goal_expr = whnf(current_goal.statement, state.metavars, manager.env)
-    if not isinstance(goal_expr, EPi):
-        raise TacticError(
-            f"Current goal is not a product type (EPi). Found: {goal_expr}"
-        )
-
-    if current_goal.has_local_hypothesis(name):
-        raise TacticError(
-            f"Identifier '{name}' already exists in the local context."
-        )
-
-    new_subgoal_statement = instantiate_binder(
-        expr=goal_expr.body,
-        replacement=EFVar(name),
-    )
-
-    extended_local_context = current_goal.local_context | {name: goal_expr.domain}
-    new_subgoal = Goal(
-        statement=new_subgoal_statement,
-        context=current_goal.global_context | extended_local_context,
-        local_hypothesis_names=frozenset(extended_local_context.keys()),
-    )
-
-    assignment = ELam(
-        var=name,
-        domain=goal_expr.domain,
-        body=EMetaVar(new_subgoal.id)
-    )
-
-    manager.refine_goal(assignment, [new_subgoal])
-
-
-def intros(manager: ProofManager, names: list[str]) -> None:
-    """Introduce multiple variables from a dependent product goal."""
-    for name in names:
-        intro(manager, name)
+    _intros_impl(manager, [name])

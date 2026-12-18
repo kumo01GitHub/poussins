@@ -18,7 +18,7 @@ The Poussins Spark integration provides a distributed execution layer that evalu
 - **Fail-Fast Error Handling**: Any worker-side tactic failure or unclosed proof immediately propagates back to the driver as a `SparkIntegrationError`, preserving sound verification guarantees.
 
 > [!NOTE]
-> The Spark integration is a distribution harness for scaling verification workloads. Proof authors still write propositions and tactic scripts using the standard Poussins AST and tactic engine documented in the [Proof Author Guide](../proof-author-guide.md).
+> The Spark integration is a distribution harness for scaling verification workloads. Proof authors still write propositions and tactic scripts using the standard Python DSL. Implementation details are documented in the [Developer Guide](../developer-guide.md).
 
 ---
 
@@ -43,7 +43,7 @@ The repository includes a preconfigured Docker Compose environment defining a Sp
 
 ```bash
 cd example/spark
-docker compose up -d
+docker compose up -d --build
 ```
 
 Verify that all containers are healthy:
@@ -189,7 +189,7 @@ The integration code resides under `src/poussins/integration/spark/`. The table 
 | `ProofTaskRegistry` | `registry.py` | Driver | Fluent builder for authoring, registering, and organizing proof tasks. |
 | `ProofRunner` | `runner.py` | Driver | High-level facade managing `SparkSession` lifecycle and execution invocation. |
 | `ProofOrchestrator` | `orchestrator.py` | Driver | Coordinates staged broadcast, task dispatch, error collection, and environment staging. |
-| `ProofTaskExecutor` | `task_executor.py` | Worker | `TacticMixin`-based worker harness that deep-copies `Environment`, executes tactic plans, and declares the theorem for kernel validation before returning `TaskExecutionResult`. |
+| `ProofTaskExecutor` | `task_executor.py` | Worker | `TacticMixin`-based worker harness that restores an environment snapshot, executes tactic plans, and returns a closed proof term for driver-side registration. |
 
 ### 1. `ProofTaskNode`
 - **Location**: [`src/poussins/integration/spark/task.py`](file:///Users/kumo01/Projects/poussins/src/poussins/integration/spark/task.py)
@@ -233,17 +233,22 @@ The integration code resides under `src/poussins/integration/spark/`. The table 
   4. Collects results back to the driver with `.collect()`.
   5. Unpersists the broadcast variable from memory (`broadcast_env.unpersist()`).
   6. Checks every `TaskExecutionResult`: if any task failed, raises `SparkIntegrationError`.
-  7. Inserts completed `TheoremDeclaration` objects into the local `Environment` via `register_theorem`.
+  7. Validates and registers each returned proof term in the local driver
+     `Environment` with `declare_theorem`.
 
 ### 6. `ProofTaskExecutor`
 - **Location**: [`src/poussins/integration/spark/task_executor.py`](file:///Users/kumo01/Projects/poussins/src/poussins/integration/spark/task_executor.py)
 - **Role**: Worker-side execution engine.
 - **Workflow**:
   1. Constructs `ProofTaskExecutor(task, env)` on each worker task.
-  2. Constructor deep-copies the broadcast `Environment` and initializes a `ProofManager` through `TacticMixin`.
+  2. The broadcast `Environment` is deserialized through its primitive snapshot
+     protocol and copied with `environment(base=...)`; the executor then
+     initializes a `ProofManager` through `TacticMixin`.
   3. Calls `execute_plan()`, mapping each tuple in `tactic_plan` to its corresponding tactic method (`rfl`, `exact`, `intro`, etc.).
-  4. Calls `declare()`, which checks closure and declares the theorem into the worker-local environment (kernel validation + registration) and returns the resulting `TheoremDeclaration`.
-  5. Returns a `TaskExecutionResult` containing the verified `TheoremDeclaration`.
+  4. Checks that the proof is closed and extracts its complete proof term.
+  5. Returns a `TaskExecutionResult` containing the theorem name, statement, and
+     proof term. The driver re-validates this untrusted worker result before
+     registering it.
 
 ---
 
@@ -305,7 +310,7 @@ def main() -> None:
 
         # 8. Query the verified theorem declaration from the updated environment
         theorem_decl = verified_env.get("main_theorem")
-        print(f"Verified: {theorem_decl.name}: {theorem_decl.type}")
+        print("Verified: {}: {}".format(theorem_decl.name, theorem_decl.type))
 
 if __name__ == "__main__":
     main()

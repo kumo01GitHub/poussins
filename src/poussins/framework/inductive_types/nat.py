@@ -8,22 +8,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ...ast import Expr, app
-from ...environment import const
-from ...environment.library import (
-    NAT_ADD_DEF_SPEC,
-    NAT_DIV_DEF_SPEC,
-    NAT_IND_SPEC,
-    NAT_MOD_DEF_SPEC,
-    NAT_MUL_DEF_SPEC,
-    NAT_SUB_DEF_SPEC,
+from ...core import Expr, app, const_
+from ...library import (
+    NAT_ADD_SPEC,
+    NAT_DIV_SPEC,
+    NAT_MOD_SPEC,
+    NAT_MUL_SPEC,
+    NAT_SPEC,
+    NAT_SUB_SPEC,
 )
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=NAT_IND_SPEC)
+@inductive_type(spec=NAT_SPEC)
 class Nat(Inductive):
     """Immutable wrapper for natural number expressions."""
 
@@ -39,7 +38,6 @@ class Nat(Inductive):
             for _ in range(value):
                 expr = Nat.succ(expr).value
             value = expr
-
         super().__init__(value)
 
     @classmethod
@@ -47,9 +45,9 @@ class Nat(Inductive):
         """Construct zero."""
         env = cls.env()
         return cls(
-            const(
+            const_(
+                cls.constructor_name(cls.ZERO_IDX),
                 env=env if env is not None else STANDARD_ENV,
-                name=NAT_IND_SPEC.constructors[cls.ZERO_IDX][0],
             )
         )
 
@@ -59,11 +57,11 @@ class Nat(Inductive):
         env = cls.env()
         return cls(
             app(
-                const(
+                const_(
+                    cls.constructor_name(cls.SUCC_IDX),
                     env=env if env is not None else STANDARD_ENV,
-                    name=NAT_IND_SPEC.constructors[cls.SUCC_IDX][0],
                 ),
-                cls.to_expr(n)
+                cls.to_expr(n),
             )
         )
 
@@ -73,9 +71,9 @@ class Nat(Inductive):
         env = cls.env()
         return cls(
             app(
-                const(
+                const_(
+                    NAT_ADD_SPEC.name,
                     env=env if env is not None else STANDARD_ENV,
-                    name=NAT_ADD_DEF_SPEC.name,
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -88,9 +86,9 @@ class Nat(Inductive):
         env = cls.env()
         return cls(
             app(
-                const(
+                const_(
+                    NAT_SUB_SPEC.name,
                     env=env if env is not None else STANDARD_ENV,
-                    name=NAT_SUB_DEF_SPEC.name,
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -103,9 +101,9 @@ class Nat(Inductive):
         env = cls.env()
         return cls(
             app(
-                const(
+                const_(
+                    NAT_MUL_SPEC.name,
                     env=env if env is not None else STANDARD_ENV,
-                    name=NAT_MUL_DEF_SPEC.name,
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -118,9 +116,9 @@ class Nat(Inductive):
         env = cls.env()
         return cls(
             app(
-                const(
+                const_(
+                    NAT_DIV_SPEC.name,
                     env=env if env is not None else STANDARD_ENV,
-                    name=NAT_DIV_DEF_SPEC.name,
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -133,9 +131,9 @@ class Nat(Inductive):
         env = cls.env()
         return cls(
             app(
-                const(
+                const_(
+                    NAT_MOD_SPEC.name,
                     env=env if env is not None else STANDARD_ENV,
-                    name=NAT_MOD_DEF_SPEC.name,
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),

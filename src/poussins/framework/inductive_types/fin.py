@@ -4,15 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ...ast import Expr, app
-from ...environment import const
-from ...environment.library import FIN_IND_SPEC
+from ...core import Expr, app, const_
+from ...library import FIN_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=FIN_IND_SPEC)
+@inductive_type(spec=FIN_SPEC)
 class Fin(Inductive):
     """Immutable wrapper for finite-index expressions."""
 
@@ -35,9 +34,9 @@ class Fin(Inductive):
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.ZERO_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=FIN_IND_SPEC.constructors[cls.ZERO_IDX][0],
                         ),
                         index_expr,
                     )
@@ -48,9 +47,9 @@ class Fin(Inductive):
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.SUCC_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=FIN_IND_SPEC.constructors[cls.SUCC_IDX][0],
                         ),
                         index_expr,
                         cls.to_expr(value),

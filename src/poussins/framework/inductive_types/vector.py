@@ -4,15 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ...ast import Expr, app
-from ...environment import const
-from ...environment.library import VECTOR_IND_SPEC
+from ...core import Expr, app, const_
+from ...library import VECTOR_SPEC
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=VECTOR_IND_SPEC)
+@inductive_type(spec=VECTOR_SPEC)
 class Vector(Inductive):
     """Immutable wrapper for length-indexed vector expressions."""
 
@@ -31,22 +30,33 @@ class Vector(Inductive):
             else elem_item
         )
         length_expr = cls.to_expr(length_item)
+        universe_levels = Inductive.universe_levels_for((elem_item,))
 
         @dataclass(frozen=True, init=False)
         class BoundVector(cls):
             @override
             @classmethod
             def type_ref(cls) -> Expr:
-                return app(Vector.type_ref(), elem_expr, length_expr)
+                env = cls.env()
+                return app(
+                    const_(
+                        VECTOR_SPEC.name,
+                        env=env if env is not None else STANDARD_ENV,
+                        univ_levels=universe_levels,
+                    ),
+                    elem_expr,
+                    length_expr,
+                )
 
             @classmethod
             def nil(cls) -> BoundVector:
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.NIL_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=VECTOR_IND_SPEC.constructors[cls.NIL_IDX][0],
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                     )
@@ -62,9 +72,10 @@ class Vector(Inductive):
                 env = cls.env()
                 return cls(
                     app(
-                        const(
+                        const_(
+                            cls.constructor_name(cls.CONS_IDX),
                             env=env if env is not None else STANDARD_ENV,
-                            name=VECTOR_IND_SPEC.constructors[cls.CONS_IDX][0],
+                            univ_levels=universe_levels,
                         ),
                         elem_expr,
                         cls.to_expr(length),

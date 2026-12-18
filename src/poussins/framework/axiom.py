@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..ast import Expr
-from ..environment import AxiomDeclaration, AxiomSpec
-from .declaration import declare_axiom
+from ..core import (
+    AxiomSpec,
+    Expr,
+    declare_axiom,
+)
 from .prop import Prop
 
 
@@ -25,9 +27,9 @@ class Axiom:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "statement", Prop.to_expr(statement))
 
-    def declare(self, env) -> AxiomDeclaration:
+    def declare(self, env) -> None:
         """Declare the axiom in the environment."""
-        return declare_axiom(
+        declare_axiom(
             env=env,
             spec=AxiomSpec(
                 name=self.name,
