@@ -5,6 +5,7 @@ on:
 
 env:
   TARGET: '^example/[^/]+\.py$'
+  PYTHONUTF8: "1"
 
 jobs:
   integration:
