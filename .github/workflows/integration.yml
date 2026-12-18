@@ -28,8 +28,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install .
       - name: Run tests
+        shell: python
         run: |
-          python - <<'EOF'
           import os, pathlib, re, subprocess, sys
 
           pat = re.compile(os.environ["TARGET"])
@@ -41,4 +41,3 @@ jobs:
 
           for p in targets:
               subprocess.run([sys.executable, str(p)], check=True)
-          EOF
