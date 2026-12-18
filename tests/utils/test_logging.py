@@ -1,4 +1,6 @@
+"""Tests for the logging utility functions."""
 import logging
+
 from poussins.utils import logging as poussins_logging
 
 
