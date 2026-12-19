@@ -14,7 +14,10 @@ from ..core import (
     Expr,
     Goal,
     ProofManager,
+    RecursorDecl,
     UnivLevel,
+    UnivLevelMax,
+    UnivLevelZero,
     decompose_app,
     decompose_pi,
     infer,
@@ -103,6 +106,41 @@ def infer_sort_level(expr: Expr, manager: ProofManager) -> UnivLevel:
     if not isinstance(ty, ESort):
         raise TacticError(f"Expected a type (Sort), got {ty!r}")
     return ty.level
+
+
+def is_zero_level(level: UnivLevel) -> bool:
+    """Whether a universe level is definitely `0` (`Prop`).
+
+    Universe parameters range over levels >= 1, so a level is zero iff it is
+    built from `Zero` and `Max` of zero levels only.
+    """
+    if isinstance(level, UnivLevelZero):
+        return True
+    if isinstance(level, UnivLevelMax):
+        return is_zero_level(level.left) and is_zero_level(level.right)
+    return False
+
+
+def select_recursor(
+    recs: list[RecursorDecl],
+    elim_level: UnivLevel,
+    ind_levels: list[UnivLevel],
+) -> tuple[RecursorDecl, list[UnivLevel]]:
+    """Pick the recursor for eliminating into `Sort(elim_level)`.
+
+    Large-elimination inductives have two recursors: `<name>.rec` with an
+    elim universe parameter (levels >= 1, for Type elimination) and
+    `<name>.ind` with the elim level fixed to `Prop`. Prop-only inductives
+    have a single recursor without an elim parameter.
+    """
+    if is_zero_level(elim_level):
+        for rec in recs:
+            if len(rec.level_params) == len(ind_levels):
+                return rec, list(ind_levels)
+    for rec in recs:
+        if len(rec.level_params) == len(ind_levels) + 1:
+            return rec, [*ind_levels, elim_level]
+    return recs[0], list(ind_levels)
 
 
 def parse_eq_app(expr: Expr) -> tuple[Expr, Expr, Expr] | None:
