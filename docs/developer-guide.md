@@ -139,6 +139,30 @@ The kernel expression type is `Expr` with these constructors:
   contexts (`LocalDecl.value`), and is then reduced by zeta only when needed.
   This avoids immediate term duplication during elaboration-style workflows.
 
+### Universe levels
+
+Universes lean toward Coq semantics in a unified `Sort(level)` representation:
+
+- `Sort(0)` is `Prop` (impredicative, proof-irrelevant); `Sort(1)`, `Sort(2)`, ...
+  are the predicative Type hierarchy.
+- Universe parameters range over levels `>= 1` (Type levels) only and cannot be
+  instantiated with `Prop`. Universe-polymorphic declarations therefore span
+  Type levels only; a declaration needed at both `Prop` and `Type` requires
+  separate declarations.
+- Level expressions are built from `0`, parameters, `succ`, and `max` only.
+  There is no `imax`: every level is either definitely `0` or definitely
+  `>= 1`, so level equality and `<=` are decided by normal-form comparison
+  without case-splitting on parameters.
+- The Pi sort rule is impredicative for `Prop`: `Pi(x : A, B)` with
+  `A : Sort(u)` and `B : Sort(v)` has sort `Sort(0)` when `v` is `0`, and
+  `Sort(max(u, v))` otherwise.
+- Inductive elimination follows the same split. When large elimination
+  applies, elaboration generates `<name>.rec` (Type elimination, elim
+  universe parameter `>= 1`) and `<name>.ind` (`Prop` elimination, elim level
+  fixed to `Sort(0)`). Prop-only inductives get a single `<name>.rec`.
+  `casesOn`/`recOn` are Type-elimination auxiliaries; tactics select `.ind`
+  vs `.rec` by the goal's sort.
+
 ### Reduction relations and equality policy
 
 #### Implemented in kernel WHNF reduction
