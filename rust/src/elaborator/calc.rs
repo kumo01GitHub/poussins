@@ -26,9 +26,7 @@ use crate::environment::environment::{Environment, PyEnvironment};
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
-use crate::kernel::reduction::{
-    beta, delta, iota, whnf_arc as kernel_whnf_arc, zeta,
-};
+use crate::kernel::reduction::{beta, delta, iota, whnf_arc as kernel_whnf_arc, zeta};
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
 

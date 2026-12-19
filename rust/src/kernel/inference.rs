@@ -179,9 +179,7 @@ pub(crate) fn is_prop(expr: &Expr, env: &Environment, local_context: &[LocalDecl
     let Ok(expr_ty_sort) = infer_arc(&expr_ty, env, &mut scope) else {
         return false;
     };
-    let Ok(expr_ty_sort) =
-        whnf_arc(expr_ty_sort, env, scope.outer(), scope.inner())
-    else {
+    let Ok(expr_ty_sort) = whnf_arc(expr_ty_sort, env, scope.outer(), scope.inner()) else {
         return false;
     };
     matches!(
@@ -238,8 +236,7 @@ where
         Expr::Const(c) => infer_const(&c.name, &c.levels, env),
         Expr::App(app) => {
             let fn_ty = infer_arc_with_mvar(&app.f, env, scope, resolve_mvar)?;
-            let fn_ty_whnf =
-                whnf_arc(fn_ty, env, scope.outer(), scope.inner())?;
+            let fn_ty_whnf = whnf_arc(fn_ty, env, scope.outer(), scope.inner())?;
             let Expr::Pi(pi) = &*fn_ty_whnf else {
                 return Err(KernelError::NotAPi {
                     expr: (*app.f).clone(),
@@ -273,8 +270,7 @@ where
         Expr::Lam(lam) => {
             // 1. Domain `lam.t` must be a well-formed type (reduces in WHNF to a `Sort`).
             let dom_ty = infer_arc_with_mvar(&lam.t, env, scope, resolve_mvar)?;
-            let dom_ty_whnf =
-                whnf_arc(dom_ty, env, scope.outer(), scope.inner())?;
+            let dom_ty_whnf = whnf_arc(dom_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(_) = &*dom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*lam.t).clone(),
@@ -311,8 +307,7 @@ where
         Expr::Pi(pi) => {
             // 1. Domain `pi.t : Sort(u)`
             let dom_ty = infer_arc_with_mvar(&pi.t, env, scope, resolve_mvar)?;
-            let dom_ty_whnf =
-                whnf_arc(dom_ty, env, scope.outer(), scope.inner())?;
+            let dom_ty_whnf = whnf_arc(dom_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(u_sort) = &*dom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*pi.t).clone(),
@@ -328,8 +323,7 @@ where
             let codom_ty = infer_arc_with_mvar(&opened_body, env, scope, resolve_mvar);
             scope.pop();
             let codom_ty = codom_ty?;
-            let codom_ty_whnf =
-                whnf_arc(codom_ty, env, scope.outer(), scope.inner())?;
+            let codom_ty_whnf = whnf_arc(codom_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(v_sort) = &*codom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*opened_body).clone(),
@@ -347,8 +341,7 @@ where
         Expr::Let(let_expr) => {
             // 1. Declared type `let_expr.t` must be a valid `Sort`.
             let decl_ty = infer_arc_with_mvar(&let_expr.t, env, scope, resolve_mvar)?;
-            let decl_ty_whnf =
-                whnf_arc(decl_ty, env, scope.outer(), scope.inner())?;
+            let decl_ty_whnf = whnf_arc(decl_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(_) = &*decl_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*let_expr.t).clone(),
@@ -466,8 +459,7 @@ pub(crate) fn infer_sort_level(
 ) -> Result<UnivLevel, KernelError> {
     let mut scope = InferScope::new(local_context);
     let sort_ty = infer_arc(&Arc::new(ty.clone()), env, &mut scope)?;
-    let sort_whnf =
-        whnf_arc(sort_ty, env, scope.outer(), scope.inner())?;
+    let sort_whnf = whnf_arc(sort_ty, env, scope.outer(), scope.inner())?;
     match &*sort_whnf {
         Expr::Sort(s) => Ok(s.level.clone()),
         _ => Err(KernelError::NotASort {
