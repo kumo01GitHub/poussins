@@ -100,7 +100,7 @@ QUOT_IND_SPEC = DefinitionSpec(
             ("q", _quot_const("A", "r")),
         ),
         app(
-            const_("Quot.rec", univ_levels=("u", SORT_PROP.level)),
+            const_("Quot.ind", univ_levels=("u",)),
             "A",
             "r",
             "P",
