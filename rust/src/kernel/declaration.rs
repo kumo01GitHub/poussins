@@ -5,7 +5,6 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ast::expr::Expr;
 use crate::ast::ops::{
@@ -28,7 +27,6 @@ use crate::state::goal::LocalDecl;
 // ---------------------------------------------------------------------------
 // 1. Common reusable validation primitives
 // ---------------------------------------------------------------------------
-static KERNEL_FVAR_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Ensure `name` is non-empty and not already registered in `env`.
 fn check_fresh_name(env: &Environment, name: &str) -> Result<(), KernelError> {
@@ -102,11 +100,14 @@ fn check_level_params<'a>(
     Ok(())
 }
 
-/// Generate a collision-free fresh free variable name for kernel binder opening.
+/// Generate a fresh free variable name for kernel binder opening.
+///
+/// The `#` namespace is reserved for kernel-internal names; the UUID suffix
+/// makes the name unpredictable, so a caller-supplied `FVar` cannot collide
+/// with (and be captured by) a binder opened here.
 #[inline]
 fn fresh_kernel_fvar(prefix: &str) -> String {
-    let id = KERNEL_FVAR_ID.fetch_add(1, Ordering::Relaxed);
-    format!("#k.{prefix}.{id}")
+    format!("#k.{prefix}.{}", uuid::Uuid::new_v4())
 }
 
 // ---------------------------------------------------------------------------
