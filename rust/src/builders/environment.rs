@@ -43,8 +43,8 @@ pub fn environment(
                 let decl = elaborate_theorem(&spec);
                 register_theorem(&mut env, decl)?;
             } else if let Ok(spec) = item.extract::<PyRef<'_, InductiveSpec>>() {
-                let (ind_decl, ctor_decls, rec_decl, aux_defs) = elaborate_inductive(&env, &spec)?;
-                register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decl, aux_defs)?;
+                let (ind_decl, ctor_decls, rec_decls, aux_defs) = elaborate_inductive(&env, &spec)?;
+                register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decls, aux_defs)?;
             } else {
                 return Err(PyTypeError::new_err(
                     "Expected one of: AxiomSpec, DefinitionSpec, TheoremSpec, InductiveSpec",
