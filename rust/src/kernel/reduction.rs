@@ -98,6 +98,8 @@ pub(crate) fn iota(
     env: &Environment,
     rec_const: &EConst,
     spine: &mut Vec<Arc<Expr>>,
+    outer: &[LocalDecl],
+    inner: &[LocalDecl],
 ) -> Result<Option<Expr>, KernelError> {
     let Some(decl) = env.get(&rec_const.name) else {
         return Ok(None);
@@ -116,7 +118,7 @@ pub(crate) fn iota(
 
     // Access major premise at logical index `major_idx` without draining `spine` yet.
     let major_pos = spine.len() - 1 - major_idx;
-    let major_whnf = whnf_arc_checked(Arc::clone(&spine[major_pos]), env)?;
+    let major_whnf = whnf_arc(Arc::clone(&spine[major_pos]), env, outer, inner)?;
     let major_whnf = if let Expr::Lit(lit) = &*major_whnf {
         match &lit.lit {
             Literal::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),
@@ -195,67 +197,8 @@ pub(crate) fn iota(
 // WHNF (Weak Head Normal Form) Engine
 // ---------------------------------------------------------------------------
 
-/// Checked WHNF that returns `KernelError` on depth-limit overflow.
-pub(crate) fn whnf_checked(expr: &Expr, env: &Environment) -> Result<Expr, KernelError> {
-    let _guard = match WhnfDepthGuard::enter() {
-        Some(guard) => guard,
-        None => {
-            return Err(KernelError::InvalidValue {
-                message: format!("WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"),
-                expr: Some(expr.clone()),
-            });
-        }
-    };
-    // Fast path: atomic and canonical head forms cannot be reduced at the head.
-    match expr {
-        Expr::Sort(_)
-        | Expr::FVar(_)
-        | Expr::BVar(_)
-        | Expr::Lam(_)
-        | Expr::Pi(_)
-        | Expr::Lit(_)
-        | Expr::MVar(_) => {
-            return Ok(expr.clone());
-        }
-        _ => {}
-    }
-
-    let arc_res = whnf_core_checked(Arc::new(expr.clone()), env, &[], &[])?;
-    Ok(Arc::try_unwrap(arc_res).unwrap_or_else(|a| (*a).clone()))
-}
-
-/// Checked `Arc<Expr>` WHNF that returns `KernelError` on depth-limit overflow.
-pub(crate) fn whnf_arc_checked(
-    expr: Arc<Expr>,
-    env: &Environment,
-) -> Result<Arc<Expr>, KernelError> {
-    let _guard = match WhnfDepthGuard::enter() {
-        Some(guard) => guard,
-        None => {
-            return Err(KernelError::InvalidValue {
-                message: format!("WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"),
-                expr: Some((*expr).clone()),
-            });
-        }
-    };
-    match *expr {
-        Expr::Sort(_)
-        | Expr::FVar(_)
-        | Expr::BVar(_)
-        | Expr::Lam(_)
-        | Expr::Pi(_)
-        | Expr::Lit(_)
-        | Expr::MVar(_) => {
-            return Ok(expr);
-        }
-        _ => {}
-    }
-
-    whnf_core_checked(expr, env, &[], &[])
-}
-
 /// Checked context-aware WHNF that returns `KernelError` on depth-limit overflow.
-pub(crate) fn whnf_arc_with_context_checked(
+pub(crate) fn whnf_arc(
     expr: Arc<Expr>,
     env: &Environment,
     outer: &[LocalDecl],
@@ -270,11 +213,11 @@ pub(crate) fn whnf_arc_with_context_checked(
             });
         }
     };
-    whnf_core_checked(expr, env, outer, inner)
+    whnf_core(expr, env, outer, inner)
 }
 
 /// Core iterative WHNF evaluation loop.
-fn whnf_core_checked(
+fn whnf_core(
     mut curr: Arc<Expr>,
     env: &Environment,
     outer: &[LocalDecl],
@@ -328,7 +271,7 @@ fn whnf_core_checked(
                 if let Some(unfolded) = delta(env, c) {
                     curr = Arc::new(unfolded);
                     reduced_any = true;
-                } else if let Some(reduced) = iota(env, c, &mut spine)? {
+                } else if let Some(reduced) = iota(env, c, &mut spine, outer, inner)? {
                     curr = Arc::new(reduced);
                     reduced_any = true;
                 } else {

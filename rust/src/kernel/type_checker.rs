@@ -15,7 +15,7 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{InferScope, infer_arc};
-use crate::kernel::reduction::whnf_arc_checked;
+use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
 const MAX_CHECK_DEPTH: usize = 512;
@@ -115,7 +115,7 @@ pub(crate) fn check_is_type_arc(
     })?;
     let mut scope = InferScope::new(local_context);
     let ty_sort = infer_arc(ty, env, &mut scope)?;
-    let reduced = whnf_arc_checked(ty_sort, env)?;
+    let reduced = whnf_arc(ty_sort, env, scope.outer(), scope.inner())?;
     if !matches!(*reduced, Expr::Sort(_)) {
         return Err(KernelError::NotASort {
             expr: (**ty).clone(),

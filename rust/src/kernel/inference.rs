@@ -11,7 +11,7 @@
 //! - `Pi(x, t, b)`      ==> reduce `infer(t)` to `Sort(u)`, open `b` with `x : t`,
 //!                          reduce `infer(b)` to `Sort(v)`, return `Sort(imax(u, v))`
 //! - `Let(x, t, v, b)`  ==> verify `infer(t)` reduces to `Sort` and `infer(v) ≡ t`,
-//!                          substitute `v` and infer `b`
+//!                          bind `x : t := v` in scope and infer `b` without eager substitution
 //! - `Lit(...)`         ==> `Nat` or `String`
 //!
 //! Stage 3 TODOs:
@@ -27,8 +27,7 @@ use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
-use crate::kernel::reduction::whnf_arc_checked;
-use crate::kernel::reduction::whnf_arc_with_context_checked;
+use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
 static INFER_FVAR_ID: AtomicU64 = AtomicU64::new(0);
@@ -181,7 +180,7 @@ pub(crate) fn is_prop(expr: &Expr, env: &Environment, local_context: &[LocalDecl
         return false;
     };
     let Ok(expr_ty_sort) =
-        whnf_arc_with_context_checked(expr_ty_sort, env, scope.outer(), scope.inner())
+        whnf_arc(expr_ty_sort, env, scope.outer(), scope.inner())
     else {
         return false;
     };
@@ -240,7 +239,7 @@ where
         Expr::App(app) => {
             let fn_ty = infer_arc_with_mvar(&app.f, env, scope, resolve_mvar)?;
             let fn_ty_whnf =
-                whnf_arc_with_context_checked(fn_ty, env, scope.outer(), scope.inner())?;
+                whnf_arc(fn_ty, env, scope.outer(), scope.inner())?;
             let Expr::Pi(pi) = &*fn_ty_whnf else {
                 return Err(KernelError::NotAPi {
                     expr: (*app.f).clone(),
@@ -275,7 +274,7 @@ where
             // 1. Domain `lam.t` must be a well-formed type (reduces in WHNF to a `Sort`).
             let dom_ty = infer_arc_with_mvar(&lam.t, env, scope, resolve_mvar)?;
             let dom_ty_whnf =
-                whnf_arc_with_context_checked(dom_ty, env, scope.outer(), scope.inner())?;
+                whnf_arc(dom_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(_) = &*dom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*lam.t).clone(),
@@ -313,7 +312,7 @@ where
             // 1. Domain `pi.t : Sort(u)`
             let dom_ty = infer_arc_with_mvar(&pi.t, env, scope, resolve_mvar)?;
             let dom_ty_whnf =
-                whnf_arc_with_context_checked(dom_ty, env, scope.outer(), scope.inner())?;
+                whnf_arc(dom_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(u_sort) = &*dom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*pi.t).clone(),
@@ -330,7 +329,7 @@ where
             scope.pop();
             let codom_ty = codom_ty?;
             let codom_ty_whnf =
-                whnf_arc_with_context_checked(codom_ty, env, scope.outer(), scope.inner())?;
+                whnf_arc(codom_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(v_sort) = &*codom_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*opened_body).clone(),
@@ -349,7 +348,7 @@ where
             // 1. Declared type `let_expr.t` must be a valid `Sort`.
             let decl_ty = infer_arc_with_mvar(&let_expr.t, env, scope, resolve_mvar)?;
             let decl_ty_whnf =
-                whnf_arc_with_context_checked(decl_ty, env, scope.outer(), scope.inner())?;
+                whnf_arc(decl_ty, env, scope.outer(), scope.inner())?;
             let Expr::Sort(_) = &*decl_ty_whnf else {
                 return Err(KernelError::NotASort {
                     expr: (*let_expr.t).clone(),
@@ -373,16 +372,33 @@ where
                 ));
             }
 
-            // 3. Substitute `value` into `body` (zeta-style) and infer its type.
-            let body_inst = Arc::new(instantiate_bvar(&let_expr.body, &let_expr.value));
+            // 3. Open `body` with a fresh FVar bound as a local `let` in `scope`
+            //    to preserve sharing and defer zeta reduction until actually needed.
+            let fvar_name = fresh_infer_fvar_name();
+            let fvar = Expr::fvar(fvar_name.clone());
             scope.push_let(
-                let_expr.var.clone(),
+                fvar_name.clone(),
                 Arc::clone(&let_expr.t),
                 Arc::clone(&let_expr.value),
             );
-            let result = infer_arc_with_mvar(&body_inst, env, scope, resolve_mvar);
+            let opened_body = Arc::new(instantiate_bvar(&let_expr.body, &fvar));
+            let body_ty = infer_arc_with_mvar(&opened_body, env, scope, resolve_mvar);
             scope.pop();
-            result
+            let body_ty = body_ty?;
+
+            // Re-wrap as `Let` only if the inferred type mentions the fresh let-variable,
+            // avoiding any leakage of internal `#infer.*` free variables.
+            let abstracted = bind(&body_ty, &fvar_name);
+            if abstracted.loose_bvar_range() > 0 {
+                Ok(Arc::new(Expr::let_(
+                    let_expr.var.clone(),
+                    Arc::clone(&let_expr.t),
+                    Arc::clone(&let_expr.value),
+                    Arc::new(abstracted),
+                )))
+            } else {
+                Ok(body_ty)
+            }
         }
         Expr::Lit(lit) => infer_literal(&lit.lit),
     }
@@ -450,7 +466,8 @@ pub(crate) fn infer_sort_level(
 ) -> Result<UnivLevel, KernelError> {
     let mut scope = InferScope::new(local_context);
     let sort_ty = infer_arc(&Arc::new(ty.clone()), env, &mut scope)?;
-    let sort_whnf = whnf_arc_checked(sort_ty, env)?;
+    let sort_whnf =
+        whnf_arc(sort_ty, env, scope.outer(), scope.inner())?;
     match &*sort_whnf {
         Expr::Sort(s) => Ok(s.level.clone()),
         _ => Err(KernelError::NotASort {
@@ -469,7 +486,7 @@ pub(crate) fn open_pi_telescope(
     let mut binders = Vec::new();
     let mut cur = Arc::new(ty.clone());
     loop {
-        let reduced = whnf_arc_checked(cur, env)?;
+        let reduced = whnf_arc(cur, env, &[], &[])?;
         match &*reduced {
             Expr::Pi(pi) => {
                 let id = INFER_FVAR_ID.fetch_add(1, Ordering::Relaxed);

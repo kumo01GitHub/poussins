@@ -32,7 +32,7 @@ use crate::ast::ops::instantiate_bvar;
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
 use crate::kernel::inference::{InferScope, infer, is_prop};
-use crate::kernel::reduction::whnf_arc_with_context_checked;
+use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
 static EQ_FVAR_ID: AtomicU64 = AtomicU64::new(0);
@@ -364,11 +364,11 @@ fn is_def_eq_arc_ref(
     }
 
     // 2. Reduce both sides to Weak Head Normal Form (WHNF).
-    let t_whnf = match whnf_arc_with_context_checked(Arc::clone(t), env, local_context, &[]) {
+    let t_whnf = match whnf_arc(Arc::clone(t), env, local_context, &[]) {
         Ok(v) => v,
         Err(_) => return false,
     };
-    let s_whnf = match whnf_arc_with_context_checked(Arc::clone(s), env, local_context, &[]) {
+    let s_whnf = match whnf_arc(Arc::clone(s), env, local_context, &[]) {
         Ok(v) => v,
         Err(_) => return false,
     };
@@ -462,7 +462,7 @@ fn is_eta_equivalent(
     let Ok(other_ty) = crate::kernel::inference::infer_arc(other, env, &mut scope) else {
         return false;
     };
-    let Ok(other_ty) = whnf_arc_with_context_checked(other_ty, env, local_context, &[]) else {
+    let Ok(other_ty) = whnf_arc(other_ty, env, local_context, &[]) else {
         return false;
     };
     let Expr::Pi(pi) = &*other_ty else {
@@ -551,7 +551,7 @@ fn is_def_eq_whnf(t: &Expr, s: &Expr, env: &Environment, local_context: &[LocalD
             binder_context.push(LocalDecl::hypothesis(fvar_name, (*p1.t).clone()));
             is_def_eq_arc_ref(&body1, &body2, env, &binder_context)
         }
-        // `whnf_arc_with_context_checked` always zeta-reduces `Expr::Let`, so this arm is defensive only.
+        // `whnf_arc` always zeta-reduces `Expr::Let`, so this arm is defensive only.
         (Expr::Let(l1), Expr::Let(l2)) => {
             if !is_def_eq_arc_ref(&l1.t, &l2.t, env, local_context)
                 || !is_def_eq_arc_ref(&l1.value, &l2.value, env, local_context)

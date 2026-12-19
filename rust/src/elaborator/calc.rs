@@ -27,7 +27,7 @@ use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::kernel::reduction::{
-    beta, delta, iota, whnf_arc_with_context_checked as kernel_whnf_arc_with_context_checked, zeta,
+    beta, delta, iota, whnf_arc as kernel_whnf_arc, zeta,
 };
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
@@ -212,7 +212,7 @@ pub(crate) fn whnf_arc(
 ) -> Result<Arc<Expr>, KernelError> {
     let inst = instantiate_mvars_arc(expr, snapshot)?;
     let local_context = current_goal_local_context(snapshot);
-    kernel_whnf_arc_with_context_checked(inst, env, local_context, &[])
+    kernel_whnf_arc(inst, env, local_context, &[])
 }
 
 /// Check definitional equality of `t` and `s` after instantiating solved metavariables,
@@ -290,7 +290,7 @@ fn reduce_head_arc(
     unfolding: Option<&HashSet<String>>,
 ) -> Result<Arc<Expr>, KernelError> {
     if unfolding.is_none() {
-        return kernel_whnf_arc_with_context_checked(expr, env, local_context, &[]);
+        return kernel_whnf_arc(expr, env, local_context, &[]);
     }
 
     let allowed = unfolding.unwrap();
@@ -328,7 +328,7 @@ fn reduce_head_arc(
                     && let Some(unfolded) = delta(env, c)
                 {
                     curr = rebuild_spine(Arc::new(unfolded), &mut spine);
-                } else if let Some(iota_reduced) = iota(env, c, &mut spine)? {
+                } else if let Some(iota_reduced) = iota(env, c, &mut spine, local_context, &[])? {
                     curr = rebuild_spine(Arc::new(iota_reduced), &mut spine);
                 } else {
                     break;

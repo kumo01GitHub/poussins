@@ -4,6 +4,7 @@
 //! all type-theoretic invariants and commits atomically without cloning the environment.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ast::expr::Expr;
@@ -20,7 +21,7 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::{is_def_eq, is_leq_univ_level, is_zero_univ_level};
 use crate::kernel::inference::{infer_sort_level, open_pi_telescope};
-use crate::kernel::reduction::whnf_checked;
+use crate::kernel::reduction::whnf_arc;
 use crate::kernel::type_checker::{check, check_is_type};
 use crate::state::goal::LocalDecl;
 
@@ -180,8 +181,8 @@ fn check_strict_positivity(
     ctx: &[LocalDecl],
 ) -> Result<(), KernelError> {
     let mut local_ctx = ctx.to_vec();
-    let mut cur = whnf_checked(ty, env)?;
-    while let Expr::Pi(ref pi) = cur {
+    let mut cur = whnf_arc(Arc::new(ty.clone()), env, &local_ctx, &[])?;
+    while let Expr::Pi(ref pi) = *cur {
         if occurs_in_const(ind_name, &pi.t) {
             return Err(KernelError::InvalidValue {
                 message: format!(
@@ -195,7 +196,8 @@ fn check_strict_positivity(
         let fvar_name = fresh_kernel_fvar(&pi.var);
         let fvar = Expr::fvar(fvar_name.clone());
         local_ctx.push(LocalDecl::hypothesis(fvar_name, (*pi.t).clone()));
-        cur = whnf_checked(&instantiate_bvar(&pi.body, &fvar), env)?;
+        let opened = Arc::new(instantiate_bvar(&pi.body, &fvar));
+        cur = whnf_arc(opened, env, &local_ctx, &[])?;
     }
     check_positive_occurrence(env, ind_name, num_params, &cur, &local_ctx)
 }
@@ -210,6 +212,9 @@ fn check_positive_occurrence(
     target: &Expr,
     ctx: &[LocalDecl],
 ) -> Result<(), KernelError> {
+    let target_whnf = whnf_arc(Arc::new(target.clone()), env, ctx, &[])?;
+    let target = target_whnf.as_ref();
+
     if !occurs_in_const(ind_name, target) {
         return Ok(());
     }
@@ -300,7 +305,7 @@ fn check_positive_occurrence(
             }
             let param_fvar_name = &other_ctor_binders[arg_idx].0;
             for (_, field_dom) in other_ctor_binders.iter().skip(other_num_params) {
-                check_param_positivity_in_type(env, param_fvar_name, field_dom)?;
+                check_param_positivity_in_type(env, param_fvar_name, field_dom, &[])?;
             }
         }
 
@@ -315,9 +320,11 @@ fn check_param_positivity_in_type(
     env: &Environment,
     param_var: &str,
     ty: &Expr,
+    ctx: &[LocalDecl],
 ) -> Result<(), KernelError> {
-    let mut cur = whnf_checked(ty, env)?;
-    while let Expr::Pi(ref pi) = cur {
+    let mut local_ctx = ctx.to_vec();
+    let mut cur = whnf_arc(Arc::new(ty.clone()), env, &local_ctx, &[])?;
+    while let Expr::Pi(ref pi) = *cur {
         if collect_fvar_names(&pi.t).contains(param_var) {
             return Err(KernelError::InvalidValue {
                 message: format!(
@@ -327,8 +334,11 @@ fn check_param_positivity_in_type(
                 expr: Some((*pi.t).clone()),
             });
         }
-        let fvar = Expr::fvar(fresh_kernel_fvar(&pi.var));
-        cur = whnf_checked(&instantiate_bvar(&pi.body, &fvar), env)?;
+        let fvar_name = fresh_kernel_fvar(&pi.var);
+        let fvar = Expr::fvar(fvar_name.clone());
+        local_ctx.push(LocalDecl::hypothesis(fvar_name, (*pi.t).clone()));
+        let opened = Arc::new(instantiate_bvar(&pi.body, &fvar));
+        cur = whnf_arc(opened, env, &local_ctx, &[])?;
     }
     Ok(())
 }
