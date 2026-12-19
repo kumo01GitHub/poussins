@@ -157,7 +157,7 @@ backbone for inference and definitional equality.
 
 Definitional equality also includes:
 
-- universe algebra normalization/equality (`max`, `imax`, `succ`);
+- universe algebra normalization/equality (`max`, `succ`; universe parameters range over levels >= 1, so there is no `imax`);
 - proof irrelevance (for `Prop`);
 - eta-equivalence check (`Lam` vs non-`Lam`);
 - `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings.
