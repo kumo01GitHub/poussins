@@ -20,18 +20,11 @@ class UnivLevelMax:
     @property
     def right(self) -> UnivLevel: ...
 
-class UnivLevelIMax:
-    @property
-    def left(self) -> UnivLevel: ...
-    @property
-    def right(self) -> UnivLevel: ...
-
 UnivLevel = (
     UnivLevelZero
     | UnivLevelSucc
     | UnivLevelParam
     | UnivLevelMax
-    | UnivLevelIMax
 )
 
 class ESort:
@@ -112,10 +105,6 @@ SORT_TYPE: Final[ESort]
 def univ_level(level: int | str | UnivLevel) -> UnivLevel: ...
 def univ_levels(levels: Sequence[int | str | UnivLevel]) -> tuple[UnivLevel, ...]: ...
 def univ_level_max(*levels: int | str | UnivLevel) -> UnivLevel: ...
-def univ_level_imax(
-    left: int | str | UnivLevel,
-    right: int | str | UnivLevel,
-) -> UnivLevel: ...
 def sort(level: int | str | UnivLevel) -> ESort: ...
 def var(name: str) -> EFVar: ...
 def free_var(name: str) -> EFVar: ...
@@ -435,7 +424,6 @@ __all__ = [
     "UnivLevelSucc",
     "UnivLevelParam",
     "UnivLevelMax",
-    "UnivLevelIMax",
     "ESort",
     "EFVar",
     "EBVar",
@@ -456,7 +444,6 @@ __all__ = [
     "univ_level",
     "univ_levels",
     "univ_level_max",
-    "univ_level_imax",
     "sort",
     "var",
     "free_var",

@@ -9,7 +9,8 @@
 //! - `Lam(x, t, b)`     ==> verify `infer(t)` reduces to `Sort`, open `b` with `x : t`,
 //!                          infer `body_ty`, return `Pi(x, t, bind(body_ty, x))`
 //! - `Pi(x, t, b)`      ==> reduce `infer(t)` to `Sort(u)`, open `b` with `x : t`,
-//!                          reduce `infer(b)` to `Sort(v)`, return `Sort(imax(u, v))`
+//!                          reduce `infer(b)` to `Sort(v)`; return `Sort(0)` if `v` is zero
+//!                          (impredicative `Prop`), else `Sort(max(u, v))`
 //! - `Let(x, t, v, b)`  ==> verify `infer(t)` reduces to `Sort` and `infer(v) ≡ t`,
 //!                          bind `x : t := v` in scope and infer `b` without eager substitution
 //! - `Lit(...)`         ==> `Nat` or `String`
@@ -131,6 +132,10 @@ fn resolve_universe_assignment(
     }
     match (expected, actual) {
         (UnivLevel::Param(p), _) => {
+            // Universe parameters range over levels >= 1; never assign `0`.
+            if actual.is_zero() {
+                return false;
+            }
             if let Some((_, assigned)) = assignments.iter().find(|(name, _)| name == &p.name) {
                 assigned == actual
             } else {
@@ -142,10 +147,6 @@ fn resolve_universe_assignment(
             resolve_universe_assignment(&left.pred, &right.pred, assignments)
         }
         (UnivLevel::Max(left), UnivLevel::Max(right)) => {
-            resolve_universe_assignment(&left.left, &right.left, assignments)
-                && resolve_universe_assignment(&left.right, &right.right, assignments)
-        }
-        (UnivLevel::IMax(left), UnivLevel::IMax(right)) => {
             resolve_universe_assignment(&left.left, &right.left, assignments)
                 && resolve_universe_assignment(&left.right, &right.right, assignments)
         }
@@ -172,8 +173,7 @@ pub(crate) fn infer(
 ///
 /// The sort level is compared definitionally (via `is_zero_univ_level`), not
 /// syntactically, so levels that are equal to `0` without being literally
-/// `Zero` -- e.g. `imax(u, 0)`, the sort of a Pi type into `Prop` -- count
-/// as `Prop` as well.
+/// `Zero` -- e.g. `max(0, 0)` -- count as `Prop` as well.
 pub(crate) fn is_prop(expr: &Expr, env: &Environment, local_context: &[LocalDecl]) -> bool {
     let mut scope = InferScope::new(local_context);
     let Ok(expr_ty) = infer_arc(&Arc::new(expr.clone()), env, &mut scope) else {
@@ -334,12 +334,17 @@ where
                 });
             };
 
-            // 3. Impredicative product universe `Sort(imax(u, v))`
-            let imax_level = UnivLevel::imax(
-                Arc::new(u_sort.level.clone()),
-                Arc::new(v_sort.level.clone()),
-            );
-            Ok(Arc::new(Expr::sort(imax_level)))
+            // 3. Product universe: impredicative `Prop` when the codomain
+            //    sort is `Sort(0)`, otherwise `Sort(max(u, v))`. Universe
+            //    parameters are >= 1, so `v` is definitely zero or not.
+            if v_sort.level.is_zero() {
+                Ok(Arc::new(Expr::sort(UnivLevel::zero())))
+            } else {
+                Ok(Arc::new(Expr::sort(UnivLevel::max(
+                    Arc::new(u_sort.level.clone()),
+                    Arc::new(v_sort.level.clone()),
+                ))))
+            }
         }
         Expr::Let(let_expr) => {
             // 1. Declared type `let_expr.t` must be a valid `Sort`.
@@ -440,6 +445,18 @@ fn infer_const(
             expected: level_params.len(),
             actual: levels.len(),
         });
+    }
+    // Universe parameters range over levels >= 1; they cannot be
+    // instantiated with `Prop` (`Sort(0)`).
+    for (param, level) in level_params.iter().zip(levels) {
+        if level.is_zero() {
+            return Err(KernelError::InvalidValue {
+                message: format!(
+                    "universe parameter '{param}' of '{name}' cannot be instantiated with level {level}: parameters range over levels >= 1"
+                ),
+                expr: None,
+            });
+        }
     }
     let inst_ty = instantiate_univ_level(decl_ty, level_params, levels);
     Ok(Arc::new(inst_ty))

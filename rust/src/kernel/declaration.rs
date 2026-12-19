@@ -1012,14 +1012,22 @@ pub(crate) fn register_theorem(
     Ok(())
 }
 
-/// Validate and atomically register an inductive type, its constructors, and its recursor.
+/// Validate and atomically register an inductive type, its constructors, and
+/// its recursors (`<name>.rec` for Type elimination and, when large
+/// elimination applies, `<name>.ind` for `Prop` elimination).
 pub(crate) fn register_inductive(
     env: &mut Environment,
     decl: InductiveDecl,
     ctors: Vec<ConstructorDecl>,
-    rec: RecursorDecl,
+    recs: Vec<RecursorDecl>,
 ) -> Result<(), KernelError> {
-    if !decl.mutual_decls.is_empty() || !rec.mutual_decls.is_empty() {
+    if recs.is_empty() {
+        return Err(KernelError::InvalidValue {
+            message: "register_inductive requires at least one recursor.".to_string(),
+            expr: None,
+        });
+    }
+    if !decl.mutual_decls.is_empty() || recs.iter().any(|rec| !rec.mutual_decls.is_empty()) {
         return Err(KernelError::InvalidValue {
             message: "Mutual inductive declarations are not yet supported by register_inductive."
                 .to_string(),
@@ -1027,10 +1035,10 @@ pub(crate) fn register_inductive(
         });
     }
 
-    let mut batch_names = HashSet::with_capacity(2 + ctors.len());
+    let mut batch_names = HashSet::with_capacity(1 + ctors.len() + recs.len());
     for name in std::iter::once(decl.name.as_str())
         .chain(ctors.iter().map(|c| c.name.as_str()))
-        .chain(std::iter::once(rec.name.as_str()))
+        .chain(recs.iter().map(|rec| rec.name.as_str()))
     {
         check_fresh_name(env, name)?;
         if !batch_names.insert(name) {
@@ -1042,15 +1050,17 @@ pub(crate) fn register_inductive(
     }
 
     let (ind_binders, ind_univ) =
-        check_inductive_signature(env, &decl, rec.num_params, rec.num_indices)?;
-    let ind_params = &ind_binders[..rec.num_params];
+        check_inductive_signature(env, &decl, recs[0].num_params, recs[0].num_indices)?;
+    let ind_params = &ind_binders[..recs[0].num_params];
 
-    let mut inserts = Vec::with_capacity(2 + ctors.len());
+    let mut inserts = Vec::with_capacity(1 + ctors.len() + recs.len());
     inserts.push((decl.name.clone(), Declaration::Inductive(decl.clone())));
     for ctor in &ctors {
         inserts.push((ctor.name.clone(), Declaration::Constructor(ctor.clone())));
     }
-    inserts.push((rec.name.clone(), Declaration::Recursor(rec.clone())));
+    for rec in &recs {
+        inserts.push((rec.name.clone(), Declaration::Recursor(rec.clone())));
+    }
 
     with_transactional_inserts(env, inserts, |check_env| {
         for ctor in &ctors {
@@ -1059,11 +1069,14 @@ pub(crate) fn register_inductive(
                 &decl,
                 ind_params,
                 &ind_univ,
-                rec.num_indices,
+                recs[0].num_indices,
                 ctor,
             )?;
         }
-        check_recursor(check_env, &decl, &ctors, &ind_binders, &ind_univ, &rec)
+        for rec in &recs {
+            check_recursor(check_env, &decl, &ctors, &ind_binders, &ind_univ, rec)?;
+        }
+        Ok(())
     })?;
     emit_event(
         "DEBUG",
