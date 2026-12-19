@@ -27,10 +27,19 @@ use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::kernel::reduction::{
-    beta, delta, iota, whnf_arc_with_context_checked as kernel_whnf_arc_with_context_checked, zeta,
+    beta, delta, iota,
+    whnf_arc_with_context_checked as kernel_whnf_arc_with_context_checked, zeta,
 };
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
+
+#[inline]
+fn fvar_name_of(fvar: &Expr) -> String {
+    match fvar {
+        Expr::FVar(v) => v.name.clone(),
+        _ => unreachable!(),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Transitive Metavariable Instantiation
@@ -84,6 +93,27 @@ fn contains_solved_mvar(expr: &Expr, snapshot: &Snapshot) -> bool {
     }
 }
 
+fn instantiate_mvar_binder_body(
+    var: &str,
+    body: &Arc<Expr>,
+    snapshot: &Snapshot,
+    visited: &mut HashSet<String>,
+) -> Result<Arc<Expr>, KernelError> {
+    if !contains_solved_mvar(body, snapshot) {
+        return Ok(Arc::clone(body));
+    }
+    let fvar = fresh_instantiate_mvar_fvar();
+    let fvar_name = fvar_name_of(&fvar);
+    let opened_body = Arc::new(instantiate_bvar(body, &fvar));
+    let instantiated_body = instantiate_mvars_inner(&opened_body, snapshot, visited)?;
+    let named_body = if var != "_" {
+        Arc::new(bind(&instantiated_body, var))
+    } else {
+        instantiated_body
+    };
+    Ok(Arc::new(bind(&named_body, &fvar_name)))
+}
+
 fn instantiate_mvars_inner(
     expr: &Arc<Expr>,
     snapshot: &Snapshot,
@@ -121,24 +151,7 @@ fn instantiate_mvars_inner(
         }
         Expr::Lam(lam) => {
             let t = instantiate_mvars_inner(&lam.t, snapshot, visited)?;
-            let body_has_solved_mvar = contains_solved_mvar(&lam.body, snapshot);
-            let body = if body_has_solved_mvar {
-                let fvar = fresh_instantiate_mvar_fvar();
-                let fvar_name = match &fvar {
-                    Expr::FVar(v) => v.name.clone(),
-                    _ => unreachable!(),
-                };
-                let opened_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
-                let instantiated_body = instantiate_mvars_inner(&opened_body, snapshot, visited)?;
-                let named_body = if lam.var != "_" {
-                    Arc::new(bind(&instantiated_body, &lam.var))
-                } else {
-                    instantiated_body
-                };
-                Arc::new(bind(&named_body, &fvar_name))
-            } else {
-                Arc::clone(&lam.body)
-            };
+            let body = instantiate_mvar_binder_body(&lam.var, &lam.body, snapshot, visited)?;
             if Arc::ptr_eq(&lam.t, &t) && Arc::ptr_eq(&lam.body, &body) {
                 Ok(Arc::clone(expr))
             } else {
@@ -147,24 +160,7 @@ fn instantiate_mvars_inner(
         }
         Expr::Pi(pi) => {
             let t = instantiate_mvars_inner(&pi.t, snapshot, visited)?;
-            let body_has_solved_mvar = contains_solved_mvar(&pi.body, snapshot);
-            let body = if body_has_solved_mvar {
-                let fvar = fresh_instantiate_mvar_fvar();
-                let fvar_name = match &fvar {
-                    Expr::FVar(v) => v.name.clone(),
-                    _ => unreachable!(),
-                };
-                let opened_body = Arc::new(instantiate_bvar(&pi.body, &fvar));
-                let instantiated_body = instantiate_mvars_inner(&opened_body, snapshot, visited)?;
-                let named_body = if pi.var != "_" {
-                    Arc::new(bind(&instantiated_body, &pi.var))
-                } else {
-                    instantiated_body
-                };
-                Arc::new(bind(&named_body, &fvar_name))
-            } else {
-                Arc::clone(&pi.body)
-            };
+            let body = instantiate_mvar_binder_body(&pi.var, &pi.body, snapshot, visited)?;
             if Arc::ptr_eq(&pi.t, &t) && Arc::ptr_eq(&pi.body, &body) {
                 Ok(Arc::clone(expr))
             } else {
@@ -174,24 +170,8 @@ fn instantiate_mvars_inner(
         Expr::Let(let_expr) => {
             let t = instantiate_mvars_inner(&let_expr.t, snapshot, visited)?;
             let value = instantiate_mvars_inner(&let_expr.value, snapshot, visited)?;
-            let body_has_solved_mvar = contains_solved_mvar(&let_expr.body, snapshot);
-            let body = if body_has_solved_mvar {
-                let fvar = fresh_instantiate_mvar_fvar();
-                let fvar_name = match &fvar {
-                    Expr::FVar(v) => v.name.clone(),
-                    _ => unreachable!(),
-                };
-                let opened_body = Arc::new(instantiate_bvar(&let_expr.body, &fvar));
-                let instantiated_body = instantiate_mvars_inner(&opened_body, snapshot, visited)?;
-                let named_body = if let_expr.var != "_" {
-                    Arc::new(bind(&instantiated_body, &let_expr.var))
-                } else {
-                    instantiated_body
-                };
-                Arc::new(bind(&named_body, &fvar_name))
-            } else {
-                Arc::clone(&let_expr.body)
-            };
+            let body =
+                instantiate_mvar_binder_body(&let_expr.var, &let_expr.body, snapshot, visited)?;
             if Arc::ptr_eq(&let_expr.t, &t)
                 && Arc::ptr_eq(&let_expr.value, &value)
                 && Arc::ptr_eq(&let_expr.body, &body)
@@ -361,6 +341,31 @@ fn reduce_head_arc(
     Ok(curr)
 }
 
+fn normalize_binder_body(
+    body: &Expr,
+    ty: &Arc<Expr>,
+    let_val: Option<&Arc<Expr>>,
+    env: &Environment,
+    local_context: &[LocalDecl],
+    snapshot: &Snapshot,
+    unfolding: Option<&HashSet<String>>,
+) -> Result<Arc<Expr>, KernelError> {
+    let fvar = fresh_normalize_fvar();
+    let fvar_name = fvar_name_of(&fvar);
+    let opened_body = Arc::new(instantiate_bvar(body, &fvar));
+    let mut binder_ctx = local_context.to_vec();
+    let decl = match let_val {
+        Some(val) => {
+            LocalDecl::let_binding(fvar_name.clone(), (**ty).clone(), (**val).clone())
+        }
+        None => LocalDecl::hypothesis(fvar_name.clone(), (**ty).clone()),
+    };
+    binder_ctx.push(decl);
+    let new_opened_body =
+        normalize_inner(opened_body, env, &binder_ctx, snapshot, unfolding)?;
+    Ok(Arc::new(bind(&new_opened_body, &fvar_name)))
+}
+
 fn normalize_inner(
     expr: Arc<Expr>,
     env: &Environment,
@@ -399,17 +404,15 @@ fn normalize_inner(
         Expr::Lam(lam) => {
             let new_t =
                 normalize_inner(Arc::clone(&lam.t), env, local_context, snapshot, unfolding)?;
-            let fvar = fresh_normalize_fvar();
-            let fvar_name = match &fvar {
-                Expr::FVar(v) => v.name.clone(),
-                _ => unreachable!(),
-            };
-            let opened_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
-            let mut binder_ctx = local_context.to_vec();
-            binder_ctx.push(LocalDecl::hypothesis(fvar_name.clone(), (*new_t).clone()));
-            let new_opened_body =
-                normalize_inner(opened_body, env, &binder_ctx, snapshot, unfolding)?;
-            let rebound_body = Arc::new(bind(&new_opened_body, &fvar_name));
+            let rebound_body = normalize_binder_body(
+                &lam.body,
+                &new_t,
+                None,
+                env,
+                local_context,
+                snapshot,
+                unfolding,
+            )?;
             if Arc::ptr_eq(&lam.t, &new_t) && *lam.body == *rebound_body {
                 Ok(head_reduced)
             } else {
@@ -420,17 +423,15 @@ fn normalize_inner(
         Expr::Pi(pi) => {
             let new_t =
                 normalize_inner(Arc::clone(&pi.t), env, local_context, snapshot, unfolding)?;
-            let fvar = fresh_normalize_fvar();
-            let fvar_name = match &fvar {
-                Expr::FVar(v) => v.name.clone(),
-                _ => unreachable!(),
-            };
-            let opened_body = Arc::new(instantiate_bvar(&pi.body, &fvar));
-            let mut binder_ctx = local_context.to_vec();
-            binder_ctx.push(LocalDecl::hypothesis(fvar_name.clone(), (*new_t).clone()));
-            let new_opened_body =
-                normalize_inner(opened_body, env, &binder_ctx, snapshot, unfolding)?;
-            let rebound_body = Arc::new(bind(&new_opened_body, &fvar_name));
+            let rebound_body = normalize_binder_body(
+                &pi.body,
+                &new_t,
+                None,
+                env,
+                local_context,
+                snapshot,
+                unfolding,
+            )?;
             if Arc::ptr_eq(&pi.t, &new_t) && *pi.body == *rebound_body {
                 Ok(head_reduced)
             } else {
@@ -453,20 +454,15 @@ fn normalize_inner(
                 snapshot,
                 unfolding,
             )?;
-            let fvar = fresh_normalize_fvar();
-            let fvar_name = match &fvar {
-                Expr::FVar(v) => v.name.clone(),
-                _ => unreachable!(),
-            };
-            let opened_body = Arc::new(instantiate_bvar(&let_expr.body, &fvar));
-            let mut let_ctx = local_context.to_vec();
-            let_ctx.push(LocalDecl::let_binding(
-                fvar_name.clone(),
-                (*new_t).clone(),
-                (*new_val).clone(),
-            ));
-            let new_opened_body = normalize_inner(opened_body, env, &let_ctx, snapshot, unfolding)?;
-            let rebound_body = Arc::new(bind(&new_opened_body, &fvar_name));
+            let rebound_body = normalize_binder_body(
+                &let_expr.body,
+                &new_t,
+                Some(&new_val),
+                env,
+                local_context,
+                snapshot,
+                unfolding,
+            )?;
             if Arc::ptr_eq(&let_expr.t, &new_t)
                 && Arc::ptr_eq(&let_expr.value, &new_val)
                 && *let_expr.body == *rebound_body
@@ -566,6 +562,37 @@ pub fn rewrite_def_eq(
     Ok((out, changed))
 }
 
+fn rewrite_binder_body(
+    body: &Expr,
+    ty: &Arc<Expr>,
+    let_val: Option<&Arc<Expr>>,
+    old: &Arc<Expr>,
+    new: &Arc<Expr>,
+    depth: usize,
+    local_context: &[LocalDecl],
+    env: &Environment,
+    snapshot: &Snapshot,
+) -> Result<(Option<Arc<Expr>>, bool), KernelError> {
+    let fvar = fresh_rewrite_fvar();
+    let fvar_name = fvar_name_of(&fvar);
+    let opened_body = Arc::new(instantiate_bvar(body, &fvar));
+    let mut binder_ctx = local_context.to_vec();
+    let decl = match let_val {
+        Some(val) => {
+            LocalDecl::let_binding(fvar_name.clone(), (**ty).clone(), (**val).clone())
+        }
+        None => LocalDecl::hypothesis(fvar_name.clone(), (**ty).clone()),
+    };
+    binder_ctx.push(decl);
+    let (new_opened_body, body_changed) =
+        rewrite_def_eq_arc(opened_body, old, new, depth + 1, &binder_ctx, env, snapshot)?;
+    if body_changed {
+        Ok((Some(Arc::new(bind(&new_opened_body, &fvar_name))), true))
+    } else {
+        Ok((Some(Arc::new(bind(&new_opened_body, &fvar_name))), false))
+    }
+}
+
 fn rewrite_def_eq_arc(
     cur: Arc<Expr>,
     old: &Arc<Expr>,
@@ -584,7 +611,6 @@ fn rewrite_def_eq_arc(
         let replacement = shift_for_depth(new, depth);
         return Ok((Arc::new(replacement), true));
     }
-
     match &*cur {
         Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_) => {
             Ok((cur, false))
@@ -627,22 +653,22 @@ fn rewrite_def_eq_arc(
                 env,
                 snapshot,
             )?;
-            let fvar = fresh_rewrite_fvar();
-            let fvar_name = match &fvar {
-                Expr::FVar(v) => v.name.clone(),
-                _ => unreachable!(),
-            };
-            let opened_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
-            let mut binder_ctx = local_context.to_vec();
-            binder_ctx.push(LocalDecl::hypothesis(fvar_name.clone(), (*new_t).clone()));
-            let (new_opened_body, body_changed) =
-                rewrite_def_eq_arc(opened_body, old, new, depth + 1, &binder_ctx, env, snapshot)?;
+            let (rebound_body, body_changed) = rewrite_binder_body(
+                &lam.body,
+                &new_t,
+                None,
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
             if !t_changed && !body_changed {
                 Ok((cur, false))
             } else {
-                let rebound_body = Arc::new(bind(&new_opened_body, &fvar_name));
                 Ok((
-                    Arc::new(Expr::lam(lam.var.clone(), new_t, rebound_body)),
+                    Arc::new(Expr::lam(lam.var.clone(), new_t, rebound_body.unwrap())),
                     true,
                 ))
             }
@@ -657,22 +683,22 @@ fn rewrite_def_eq_arc(
                 env,
                 snapshot,
             )?;
-            let fvar = fresh_rewrite_fvar();
-            let fvar_name = match &fvar {
-                Expr::FVar(v) => v.name.clone(),
-                _ => unreachable!(),
-            };
-            let opened_body = Arc::new(instantiate_bvar(&pi.body, &fvar));
-            let mut binder_ctx = local_context.to_vec();
-            binder_ctx.push(LocalDecl::hypothesis(fvar_name.clone(), (*new_t).clone()));
-            let (new_opened_body, body_changed) =
-                rewrite_def_eq_arc(opened_body, old, new, depth + 1, &binder_ctx, env, snapshot)?;
+            let (rebound_body, body_changed) = rewrite_binder_body(
+                &pi.body,
+                &new_t,
+                None,
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
             if !t_changed && !body_changed {
                 Ok((cur, false))
             } else {
-                let rebound_body = Arc::new(bind(&new_opened_body, &fvar_name));
                 Ok((
-                    Arc::new(Expr::pi(pi.var.clone(), new_t, rebound_body)),
+                    Arc::new(Expr::pi(pi.var.clone(), new_t, rebound_body.unwrap())),
                     true,
                 ))
             }
@@ -696,30 +722,26 @@ fn rewrite_def_eq_arc(
                 env,
                 snapshot,
             )?;
-            let fvar = fresh_rewrite_fvar();
-            let fvar_name = match &fvar {
-                Expr::FVar(v) => v.name.clone(),
-                _ => unreachable!(),
-            };
-            let opened_body = Arc::new(instantiate_bvar(&let_expr.body, &fvar));
-            let mut let_ctx = local_context.to_vec();
-            let_ctx.push(LocalDecl::let_binding(
-                fvar_name.clone(),
-                (*new_t).clone(),
-                (*new_val).clone(),
-            ));
-            let (new_opened_body, body_changed) =
-                rewrite_def_eq_arc(opened_body, old, new, depth + 1, &let_ctx, env, snapshot)?;
+            let (rebound_body, body_changed) = rewrite_binder_body(
+                &let_expr.body,
+                &new_t,
+                Some(&new_val),
+                old,
+                new,
+                depth,
+                local_context,
+                env,
+                snapshot,
+            )?;
             if !t_changed && !val_changed && !body_changed {
                 Ok((cur, false))
             } else {
-                let rebound_body = Arc::new(bind(&new_opened_body, &fvar_name));
                 Ok((
                     Arc::new(Expr::let_(
                         let_expr.var.clone(),
                         new_t,
                         new_val,
-                        rebound_body,
+                        rebound_body.unwrap(),
                     )),
                     true,
                 ))
