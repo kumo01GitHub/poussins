@@ -35,7 +35,6 @@ from .._core import (
     RecursorDecl,
     RecursorRule,
     TheoremSpec,
-    UnivLevelIMax,
     UnivLevelMax,
     UnivLevelParam,
     UnivLevelSucc,
@@ -75,7 +74,6 @@ from .._core import (
     subst_expr,
     subst_fvars,
     univ_level,
-    univ_level_imax,
     univ_level_max,
     univ_levels,
     var,
@@ -88,7 +86,6 @@ UnivLevel = (
     | UnivLevelSucc
     | UnivLevelParam
     | UnivLevelMax
-    | UnivLevelIMax
 )
 Literal = int | str
 Expr = (
@@ -236,7 +233,6 @@ for _level_type in (
     UnivLevelSucc,
     UnivLevelParam,
     UnivLevelMax,
-    UnivLevelIMax,
 ):
     copyreg.pickle(_level_type, _reduce_univ_level)
 copyreg.pickle(Environment, _reduce_environment)
@@ -250,7 +246,6 @@ __all__ = [
     "UnivLevelSucc",
     "UnivLevelParam",
     "UnivLevelMax",
-    "UnivLevelIMax",
     "ESort",
     "EFVar",
     "EBVar",
@@ -271,7 +266,6 @@ __all__ = [
     "univ_level",
     "univ_levels",
     "univ_level_max",
-    "univ_level_imax",
     "sort",
     "var",
     "free_var",
