@@ -27,8 +27,7 @@ use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::kernel::reduction::{
-    beta, delta, iota,
-    whnf_arc_with_context_checked as kernel_whnf_arc_with_context_checked, zeta,
+    beta, delta, iota, whnf_arc_with_context_checked as kernel_whnf_arc_with_context_checked, zeta,
 };
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
@@ -355,14 +354,11 @@ fn normalize_binder_body(
     let opened_body = Arc::new(instantiate_bvar(body, &fvar));
     let mut binder_ctx = local_context.to_vec();
     let decl = match let_val {
-        Some(val) => {
-            LocalDecl::let_binding(fvar_name.clone(), (**ty).clone(), (**val).clone())
-        }
+        Some(val) => LocalDecl::let_binding(fvar_name.clone(), (**ty).clone(), (**val).clone()),
         None => LocalDecl::hypothesis(fvar_name.clone(), (**ty).clone()),
     };
     binder_ctx.push(decl);
-    let new_opened_body =
-        normalize_inner(opened_body, env, &binder_ctx, snapshot, unfolding)?;
+    let new_opened_body = normalize_inner(opened_body, env, &binder_ctx, snapshot, unfolding)?;
     Ok(Arc::new(bind(&new_opened_body, &fvar_name)))
 }
 
@@ -578,9 +574,7 @@ fn rewrite_binder_body(
     let opened_body = Arc::new(instantiate_bvar(body, &fvar));
     let mut binder_ctx = local_context.to_vec();
     let decl = match let_val {
-        Some(val) => {
-            LocalDecl::let_binding(fvar_name.clone(), (**ty).clone(), (**val).clone())
-        }
+        Some(val) => LocalDecl::let_binding(fvar_name.clone(), (**ty).clone(), (**val).clone()),
         None => LocalDecl::hypothesis(fvar_name.clone(), (**ty).clone()),
     };
     binder_ctx.push(decl);
