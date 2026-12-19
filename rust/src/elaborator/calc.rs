@@ -527,6 +527,14 @@ fn shift_for_depth(replacement: &Expr, depth: usize) -> Expr {
     }
 }
 
+struct RewriteCtx<'a> {
+    old: &'a Arc<Expr>,
+    new: &'a Arc<Expr>,
+    depth: usize,
+    local_context: &'a [LocalDecl],
+    env: &'a Environment,
+}
+
 /// Rewrite subterms in `expr` that are definitionally equal to `old` (under `env`,
 /// `local_context`, and solved metavariables in `snapshot`) into `new`.
 pub fn rewrite_def_eq(
@@ -543,15 +551,14 @@ pub fn rewrite_def_eq(
     if *old_inst == *new_inst {
         return Ok(((*expr_inst).clone(), false));
     }
-    let (rewritten_arc, changed) = rewrite_def_eq_arc(
-        expr_inst,
-        &old_inst,
-        &new_inst,
-        0,
+    let ctx = RewriteCtx {
+        old: &old_inst,
+        new: &new_inst,
+        depth: 0,
         local_context,
         env,
-        snapshot,
-    )?;
+    };
+    let (rewritten_arc, changed) = rewrite_def_eq_arc(expr_inst, &ctx)?;
     let out = Arc::try_unwrap(rewritten_arc).unwrap_or_else(|a| (*a).clone());
     Ok((out, changed))
 }
@@ -560,43 +567,37 @@ fn rewrite_binder_body(
     body: &Expr,
     ty: &Arc<Expr>,
     let_val: Option<&Arc<Expr>>,
-    old: &Arc<Expr>,
-    new: &Arc<Expr>,
-    depth: usize,
-    local_context: &[LocalDecl],
-    env: &Environment,
-    snapshot: &Snapshot,
+    ctx: &RewriteCtx<'_>,
 ) -> Result<(Arc<Expr>, bool), KernelError> {
     let fvar = fresh_rewrite_fvar();
     let fvar_name = fvar_name_of(&fvar);
     let opened_body = Arc::new(instantiate_bvar(body, &fvar));
-    let mut binder_ctx = local_context.to_vec();
+    let mut binder_ctx = ctx.local_context.to_vec();
     let decl = match let_val {
         Some(val) => LocalDecl::let_binding(fvar_name.clone(), (**ty).clone(), (**val).clone()),
         None => LocalDecl::hypothesis(fvar_name.clone(), (**ty).clone()),
     };
     binder_ctx.push(decl);
-    let (new_opened_body, body_changed) =
-        rewrite_def_eq_arc(opened_body, old, new, depth + 1, &binder_ctx, env, snapshot)?;
+    let inner_ctx = RewriteCtx {
+        depth: ctx.depth + 1,
+        local_context: &binder_ctx,
+        ..*ctx
+    };
+    let (new_opened_body, body_changed) = rewrite_def_eq_arc(opened_body, &inner_ctx)?;
     Ok((Arc::new(bind(&new_opened_body, &fvar_name)), body_changed))
 }
 
 fn rewrite_def_eq_arc(
     cur: Arc<Expr>,
-    old: &Arc<Expr>,
-    new: &Arc<Expr>,
-    depth: usize,
-    local_context: &[LocalDecl],
-    env: &Environment,
-    snapshot: &Snapshot,
+    ctx: &RewriteCtx<'_>,
 ) -> Result<(Arc<Expr>, bool), KernelError> {
-    let shifted_old = if depth > 0 && old.loose_bvar_range() > 0 {
-        Arc::new(shift(old, depth as isize, 0))
+    let shifted_old = if ctx.depth > 0 && ctx.old.loose_bvar_range() > 0 {
+        Arc::new(shift(ctx.old, ctx.depth as isize, 0))
     } else {
-        Arc::clone(old)
+        Arc::clone(ctx.old)
     };
-    if is_def_eq_arc(Arc::clone(&cur), shifted_old, env, local_context) {
-        let replacement = shift_for_depth(new, depth);
+    if is_def_eq_arc(Arc::clone(&cur), shifted_old, ctx.env, ctx.local_context) {
+        let replacement = shift_for_depth(ctx.new, ctx.depth);
         return Ok((Arc::new(replacement), true));
     }
     match &*cur {
@@ -607,24 +608,8 @@ fn rewrite_def_eq_arc(
             Literal::Nat(_) | Literal::String(_) => Ok((cur, false)),
         },
         Expr::App(app) => {
-            let (new_f, f_changed) = rewrite_def_eq_arc(
-                Arc::clone(&app.f),
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
-            let (new_arg, arg_changed) = rewrite_def_eq_arc(
-                Arc::clone(&app.arg),
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
+            let (new_f, f_changed) = rewrite_def_eq_arc(Arc::clone(&app.f), ctx)?;
+            let (new_arg, arg_changed) = rewrite_def_eq_arc(Arc::clone(&app.arg), ctx)?;
             if !f_changed && !arg_changed {
                 Ok((cur, false))
             } else {
@@ -632,26 +617,8 @@ fn rewrite_def_eq_arc(
             }
         }
         Expr::Lam(lam) => {
-            let (new_t, t_changed) = rewrite_def_eq_arc(
-                Arc::clone(&lam.t),
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
-            let (rebound_body, body_changed) = rewrite_binder_body(
-                &lam.body,
-                &new_t,
-                None,
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
+            let (new_t, t_changed) = rewrite_def_eq_arc(Arc::clone(&lam.t), ctx)?;
+            let (rebound_body, body_changed) = rewrite_binder_body(&lam.body, &new_t, None, ctx)?;
             if !t_changed && !body_changed {
                 Ok((cur, false))
             } else {
@@ -662,26 +629,8 @@ fn rewrite_def_eq_arc(
             }
         }
         Expr::Pi(pi) => {
-            let (new_t, t_changed) = rewrite_def_eq_arc(
-                Arc::clone(&pi.t),
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
-            let (rebound_body, body_changed) = rewrite_binder_body(
-                &pi.body,
-                &new_t,
-                None,
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
+            let (new_t, t_changed) = rewrite_def_eq_arc(Arc::clone(&pi.t), ctx)?;
+            let (rebound_body, body_changed) = rewrite_binder_body(&pi.body, &new_t, None, ctx)?;
             if !t_changed && !body_changed {
                 Ok((cur, false))
             } else {
@@ -692,35 +641,10 @@ fn rewrite_def_eq_arc(
             }
         }
         Expr::Let(let_expr) => {
-            let (new_t, t_changed) = rewrite_def_eq_arc(
-                Arc::clone(&let_expr.t),
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
-            let (new_val, val_changed) = rewrite_def_eq_arc(
-                Arc::clone(&let_expr.value),
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
-            let (rebound_body, body_changed) = rewrite_binder_body(
-                &let_expr.body,
-                &new_t,
-                Some(&new_val),
-                old,
-                new,
-                depth,
-                local_context,
-                env,
-                snapshot,
-            )?;
+            let (new_t, t_changed) = rewrite_def_eq_arc(Arc::clone(&let_expr.t), ctx)?;
+            let (new_val, val_changed) = rewrite_def_eq_arc(Arc::clone(&let_expr.value), ctx)?;
+            let (rebound_body, body_changed) =
+                rewrite_binder_body(&let_expr.body, &new_t, Some(&new_val), ctx)?;
             if !t_changed && !val_changed && !body_changed {
                 Ok((cur, false))
             } else {

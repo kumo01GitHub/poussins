@@ -58,6 +58,11 @@ fn fresh_elim_level_param(ind_level_params: &[String]) -> String {
     }
 }
 
+struct OpenedCtor {
+    binders: Vec<(String, Expr)>,
+    target_args: Vec<Expr>,
+}
+
 /// Infer the number of leading inductive parameters shared across all constructors.
 fn infer_num_params(
     env: &Environment,
@@ -69,21 +74,23 @@ fn infer_num_params(
     }
 
     let mut max_candidate = ind_binders.len();
-    let mut opened_ctors: Vec<(Vec<(String, Expr)>, Vec<Expr>)> =
-        Vec::with_capacity(constructors.len());
+    let mut opened_ctors: Vec<OpenedCtor> = Vec::with_capacity(constructors.len());
 
     for (_, cty) in constructors {
-        let (ctor_binders, ctor_target) = open_pi_telescope(cty, env)?;
+        let (binders, ctor_target) = open_pi_telescope(cty, env)?;
         let target_args: Vec<Expr> = decompose_app(&ctor_target).1.into_iter().cloned().collect();
-        max_candidate = max_candidate.min(ctor_binders.len()).min(target_args.len());
-        opened_ctors.push((ctor_binders, target_args));
+        max_candidate = max_candidate.min(binders.len()).min(target_args.len());
+        opened_ctors.push(OpenedCtor {
+            binders,
+            target_args,
+        });
     }
 
     let mut params = 0usize;
     for idx in 0..max_candidate {
-        let all_match = opened_ctors.iter().all(|(ctor_binders, target_args)| {
-            let expected_fvar = &ctor_binders[idx].0;
-            matches!(&target_args[idx], Expr::FVar(fv) if &fv.name == expected_fvar)
+        let all_match = opened_ctors.iter().all(|ctor| {
+            let expected_fvar = &ctor.binders[idx].0;
+            matches!(&ctor.target_args[idx], Expr::FVar(fv) if &fv.name == expected_fvar)
         });
         if all_match {
             params += 1;
