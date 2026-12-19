@@ -341,7 +341,7 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 - `Prop(name_or_expr)`: proposition DSL (`>>`, `&`, `|`, `~`, `Prop.top()`, `Prop.bottom()`).
 - `Prop.forall(bound_vars, body)`: universal quantification.
 - `Prop.exists(bound_vars, body)`: existential quantification.
-- `Type(name_or_expr, [level])`: universe-level type DSL.
+- `Type(name_or_expr, [level])`: universe-level type DSL. Universe parameters range over Type levels (`>= 1`) only and cannot be instantiated with `Prop`.
 - `Inductive`: base class for inductive data types.
 - `Nat`: built-in natural number DSL.
 - `Quot[relation]`: quotient type DSL.
