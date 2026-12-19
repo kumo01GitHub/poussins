@@ -568,7 +568,7 @@ fn rewrite_binder_body(
     local_context: &[LocalDecl],
     env: &Environment,
     snapshot: &Snapshot,
-) -> Result<(Option<Arc<Expr>>, bool), KernelError> {
+) -> Result<(Arc<Expr>, bool), KernelError> {
     let fvar = fresh_rewrite_fvar();
     let fvar_name = fvar_name_of(&fvar);
     let opened_body = Arc::new(instantiate_bvar(body, &fvar));
@@ -580,11 +580,7 @@ fn rewrite_binder_body(
     binder_ctx.push(decl);
     let (new_opened_body, body_changed) =
         rewrite_def_eq_arc(opened_body, old, new, depth + 1, &binder_ctx, env, snapshot)?;
-    if body_changed {
-        Ok((Some(Arc::new(bind(&new_opened_body, &fvar_name))), true))
-    } else {
-        Ok((Some(Arc::new(bind(&new_opened_body, &fvar_name))), false))
-    }
+    Ok((Arc::new(bind(&new_opened_body, &fvar_name)), body_changed))
 }
 
 fn rewrite_def_eq_arc(
@@ -662,7 +658,7 @@ fn rewrite_def_eq_arc(
                 Ok((cur, false))
             } else {
                 Ok((
-                    Arc::new(Expr::lam(lam.var.clone(), new_t, rebound_body.unwrap())),
+                    Arc::new(Expr::lam(lam.var.clone(), new_t, rebound_body)),
                     true,
                 ))
             }
@@ -692,7 +688,7 @@ fn rewrite_def_eq_arc(
                 Ok((cur, false))
             } else {
                 Ok((
-                    Arc::new(Expr::pi(pi.var.clone(), new_t, rebound_body.unwrap())),
+                    Arc::new(Expr::pi(pi.var.clone(), new_t, rebound_body)),
                     true,
                 ))
             }
@@ -735,7 +731,7 @@ fn rewrite_def_eq_arc(
                         let_expr.var.clone(),
                         new_t,
                         new_val,
-                        rebound_body.unwrap(),
+                        rebound_body,
                     )),
                     true,
                 ))
