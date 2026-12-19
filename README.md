@@ -65,10 +65,3 @@ uv sync
 uv run maturin develop
 uv run python example/hilbert_s.py
 ```
-
-## Development commands
-
-```bash
-uv run pytest
-uv run ruff check .
-```

@@ -16,10 +16,16 @@ Required tools:
 - Native build toolchain (Xcode CLT / GCC or Clang / MSVC)
 
 ```bash
+# Python setup and verification
 uv sync
 uv run maturin develop
 uv run pytest
 uv run ruff check .
+
+# Rust verification
+cargo test --manifest-path rust/Cargo.toml
+cargo check --manifest-path rust/Cargo.toml
+cargo clippy --manifest-path rust/Cargo.toml --all-targets
 ```
 
 `uv sync` prepares the Python environment. `uv run maturin develop` compiles
@@ -369,15 +375,20 @@ The root `poussins` package is intentionally minimal.
 ## Commands
 
 ```bash
+# Rust checks (after editing rust/)
+cargo check --manifest-path rust/Cargo.toml
+cargo clippy --manifest-path rust/Cargo.toml --all-targets
+cargo test --manifest-path rust/Cargo.toml
+
 # Compile and install the Rust extension into the uv environment
 uv run maturin develop
-
-# Run proof scripts
-uv run python path/to/proofs.py
 
 # Tests and lint
 uv run pytest
 uv run ruff check .
+
+# Run proof scripts
+uv run python path/to/proofs.py
 
 # Build and publish
 uv build
@@ -392,6 +403,8 @@ uv publish
 - Keep `_core.pyi` aligned with exported Rust symbols.
 - Verify examples with `uv run python example/...`.
 - Run `uv run pytest` and `uv run ruff check .`.
+- Run `cargo check`, `cargo clippy --all-targets`, and `cargo test` in `rust/` after Rust changes.
+- Run Maturin development build after Rust changes.
 
 ---
 
