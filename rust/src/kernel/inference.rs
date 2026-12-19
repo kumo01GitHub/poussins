@@ -26,7 +26,7 @@ use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
-use crate::kernel::equality::is_def_eq_arc;
+use crate::kernel::equality::{is_def_eq_arc, is_zero_univ_level};
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
@@ -171,6 +171,11 @@ pub(crate) fn infer(
 }
 
 /// Check whether `expr` has a type that reduces to `Prop` (`Sort(0)`).
+///
+/// The sort level is compared definitionally (via `is_zero_univ_level`), not
+/// syntactically, so levels that are equal to `0` without being literally
+/// `Zero` -- e.g. `imax(u, 0)`, the sort of a Pi type into `Prop` -- count
+/// as `Prop` as well.
 pub(crate) fn is_prop(expr: &Expr, env: &Environment, local_context: &[LocalDecl]) -> bool {
     let mut scope = InferScope::new(local_context);
     let Ok(expr_ty) = infer_arc(&Arc::new(expr.clone()), env, &mut scope) else {
@@ -184,7 +189,7 @@ pub(crate) fn is_prop(expr: &Expr, env: &Environment, local_context: &[LocalDecl
     };
     matches!(
         &*expr_ty_sort,
-        Expr::Sort(sort) if UnivLevel::zero() == sort.level
+        Expr::Sort(sort) if is_zero_univ_level(&sort.level)
     )
 }
 
