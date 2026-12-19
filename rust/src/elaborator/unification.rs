@@ -186,18 +186,18 @@ fn occurs_inner(
             if m.id == target_goal_id {
                 return Ok(true);
             }
-            if let Some(goal) = snapshot.goals.get(&m.id) {
-                if let Some(assigned) = &goal.assignment {
-                    if !visited.insert(m.id.clone()) {
-                        return Err(KernelError::InvalidValue {
-                            message: format!("Cyclic goal assignment detected for '?{}'", m.id),
-                            expr: Some(expr.clone()),
-                        });
-                    }
-                    let found = occurs_inner(target_goal_id, assigned, snapshot, visited);
-                    visited.remove(&m.id);
-                    return found;
+            if let Some(goal) = snapshot.goals.get(&m.id)
+                && let Some(assigned) = &goal.assignment
+            {
+                if !visited.insert(m.id.clone()) {
+                    return Err(KernelError::InvalidValue {
+                        message: format!("Cyclic goal assignment detected for '?{}'", m.id),
+                        expr: Some(expr.clone()),
+                    });
                 }
+                let found = occurs_inner(target_goal_id, assigned, snapshot, visited);
+                visited.remove(&m.id);
+                return found;
             }
             Ok(false)
         }

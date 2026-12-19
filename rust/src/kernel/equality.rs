@@ -359,7 +359,7 @@ fn is_def_eq_arc_ref(
         return true;
     }
 
-    if is_prop_irrelevant(&t, &s, env, local_context) {
+    if is_prop_irrelevant(t, s, env, local_context) {
         return true;
     }
 
@@ -434,13 +434,13 @@ fn is_prop_irrelevant(
     env: &Environment,
     local_context: &[LocalDecl],
 ) -> bool {
-    if !is_prop(&**t, env, local_context) || !is_prop(&**s, env, local_context) {
+    if !is_prop(t, env, local_context) || !is_prop(s, env, local_context) {
         return false;
     }
-    let Ok(t_ty) = infer(&**t, env, local_context) else {
+    let Ok(t_ty) = infer(t, env, local_context) else {
         return false;
     };
-    let Ok(s_ty) = infer(&**s, env, local_context) else {
+    let Ok(s_ty) = infer(s, env, local_context) else {
         return false;
     };
     is_def_eq_arc_ref(&Arc::new(t_ty), &Arc::new(s_ty), env, local_context)

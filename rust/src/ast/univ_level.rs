@@ -313,12 +313,12 @@ impl Drop for UnivLevel {
         fn push_children(lvl: &mut UnivLevel, stack: &mut Vec<UnivLevel>) {
             match lvl {
                 UnivLevel::Succ(s) => {
-                    if let Some(inner_s) = Arc::get_mut(s) {
-                        if let Some(inner) = Arc::get_mut(&mut inner_s.pred) {
-                            // Replace the child with a trivial sentinel before pushing
-                            // so the original Arc drops without recursion.
-                            stack.push(std::mem::replace(inner, UnivLevel::zero()));
-                        }
+                    if let Some(inner_s) = Arc::get_mut(s)
+                        && let Some(inner) = Arc::get_mut(&mut inner_s.pred)
+                    {
+                        // Replace the child with a trivial sentinel before pushing
+                        // so the original Arc drops without recursion.
+                        stack.push(std::mem::replace(inner, UnivLevel::zero()));
                     }
                 }
                 UnivLevel::Max(m) => {

@@ -858,7 +858,7 @@ fn check_recursor_rules(
             .map(|((c_var, _), (r_var, _))| (c_var.clone(), Expr::fvar(r_var.clone())))
             .collect();
 
-        let mut rule_ctx = LocalDecl::from_hypotheses(&prefix_binders);
+        let mut rule_ctx = LocalDecl::from_hypotheses(prefix_binders);
         let mut field_exprs: Vec<Expr> = Vec::with_capacity(actual_num_fields);
         for (f_var, f_dom) in &ctor_binders[rec.num_params..] {
             let aligned_dom = subst_fvars(f_dom, &param_subst);

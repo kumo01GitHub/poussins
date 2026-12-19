@@ -198,33 +198,35 @@ fn instantiate_params(level: &UnivLevel, params: &[String], args: &[UnivLevel]) 
             },
             LevelTask::BuildSucc(orig) => {
                 let pred = results.pop().unwrap();
-                if let UnivLevel::Succ(s) = orig {
-                    if pred == *s.pred {
-                        results.push(orig.clone());
-                        continue;
-                    }
+                if let UnivLevel::Succ(s) = orig
+                    && pred == *s.pred
+                {
+                    results.push(orig.clone());
+                    continue;
                 }
                 results.push(UnivLevel::succ(Arc::new(pred)));
             }
             LevelTask::BuildMax(orig) => {
                 let right = results.pop().unwrap();
                 let left = results.pop().unwrap();
-                if let UnivLevel::Max(m) = orig {
-                    if left == *m.left && right == *m.right {
-                        results.push(orig.clone());
-                        continue;
-                    }
+                if let UnivLevel::Max(m) = orig
+                    && left == *m.left
+                    && right == *m.right
+                {
+                    results.push(orig.clone());
+                    continue;
                 }
                 results.push(UnivLevel::max(Arc::new(left), Arc::new(right)));
             }
             LevelTask::BuildIMax(orig) => {
                 let right = results.pop().unwrap();
                 let left = results.pop().unwrap();
-                if let UnivLevel::IMax(im) = orig {
-                    if left == *im.left && right == *im.right {
-                        results.push(orig.clone());
-                        continue;
-                    }
+                if let UnivLevel::IMax(im) = orig
+                    && left == *im.left
+                    && right == *im.right
+                {
+                    results.push(orig.clone());
+                    continue;
                 }
                 results.push(UnivLevel::imax(Arc::new(left), Arc::new(right)));
             }
@@ -462,10 +464,10 @@ pub(crate) fn collect_mvar_ids(expr: &Expr) -> Vec<String> {
     let mut ordered = Vec::new();
     let mut seen = HashSet::new();
     walk_expr(expr, &mut |cur| {
-        if let Expr::MVar(m) = cur {
-            if seen.insert(m.id.clone()) {
-                ordered.push(m.id.clone());
-            }
+        if let Expr::MVar(m) = cur
+            && seen.insert(m.id.clone())
+        {
+            ordered.push(m.id.clone());
         }
         true
     });
@@ -476,11 +478,11 @@ pub(crate) fn collect_mvar_ids(expr: &Expr) -> Vec<String> {
 pub(crate) fn occurs_in_const(const_name: &str, expr: &Expr) -> bool {
     let mut found = false;
     walk_expr(expr, &mut |cur| {
-        if let Expr::Const(c) = cur {
-            if c.name == const_name {
-                found = true;
-                return false;
-            }
+        if let Expr::Const(c) = cur
+            && c.name == const_name
+        {
+            found = true;
+            return false;
         }
         true
     });
@@ -491,11 +493,11 @@ pub(crate) fn occurs_in_const(const_name: &str, expr: &Expr) -> bool {
 pub(crate) fn occurs_in_fvar(fvar_name: &str, expr: &Expr) -> bool {
     let mut found = false;
     walk_expr(expr, &mut |cur| {
-        if let Expr::FVar(v) = cur {
-            if v.name == fvar_name {
-                found = true;
-                return false;
-            }
+        if let Expr::FVar(v) = cur
+            && v.name == fvar_name
+        {
+            found = true;
+            return false;
         }
         true
     });
