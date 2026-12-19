@@ -18,7 +18,6 @@
 
 use std::cell::Cell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{bind, collect_mvar_ids, instantiate_bvar, instantiate_univ_level};
@@ -30,7 +29,6 @@ use crate::kernel::equality::{is_def_eq_arc, is_zero_univ_level};
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
-static INFER_FVAR_ID: AtomicU64 = AtomicU64::new(0);
 const MAX_INFER_DEPTH: usize = 512;
 
 thread_local! {
@@ -406,11 +404,14 @@ where
 // Core Type Inference Engine Helpers
 // ---------------------------------------------------------------------------
 
-/// Create a collision-free fresh free variable name for opening binders during inference.
+/// Create a fresh free variable name for opening binders during inference.
+///
+/// The `#` namespace is reserved for kernel-internal names; the UUID suffix
+/// makes the name unpredictable, so a caller-supplied `FVar` cannot collide
+/// with (and be captured by) a binder opened here.
 #[inline]
 fn fresh_infer_fvar_name() -> String {
-    let id = INFER_FVAR_ID.fetch_add(1, Ordering::Relaxed);
-    format!("#infer.{id}")
+    format!("#infer.{}", uuid::Uuid::new_v4())
 }
 
 // ---------------------------------------------------------------------------
@@ -486,8 +487,7 @@ pub(crate) fn open_pi_telescope(
         let reduced = whnf_arc(cur, env, &[], &[])?;
         match &*reduced {
             Expr::Pi(pi) => {
-                let id = INFER_FVAR_ID.fetch_add(1, Ordering::Relaxed);
-                let fvar_name = format!("#pi.{}.{}", pi.var, id);
+                let fvar_name = format!("#pi.{}.{}", pi.var, uuid::Uuid::new_v4());
                 let fvar = Expr::fvar(fvar_name.clone());
                 binders.push((fvar_name, (*pi.t).clone()));
                 cur = Arc::new(instantiate_bvar(&pi.body, &fvar));

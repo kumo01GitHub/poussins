@@ -25,7 +25,6 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::instantiate_bvar;
@@ -35,7 +34,6 @@ use crate::kernel::inference::{InferScope, infer, is_prop};
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
-static EQ_FVAR_ID: AtomicU64 = AtomicU64::new(0);
 const MAX_EQ_DEPTH: usize = 512;
 
 thread_local! {
@@ -314,11 +312,14 @@ fn subst_univ_level_param(level: &UnivLevel, target: &str, replacement: &UnivLev
 // Expression Definitional Equality (Stage 1: WHNF + Structural + Binder)
 // ---------------------------------------------------------------------------
 
-/// Create a collision-free fresh free variable for opening binders during equality checks.
+/// Create a fresh free variable for opening binders during equality checks.
+///
+/// The `#` namespace is reserved for kernel-internal names; the UUID suffix
+/// makes the name unpredictable, so a caller-supplied `FVar` cannot collide
+/// with (and be captured by) a binder opened here.
 #[inline]
 fn fresh_eq_fvar() -> Expr {
-    let id = EQ_FVAR_ID.fetch_add(1, Ordering::Relaxed);
-    Expr::fvar(format!("#eq.{id}"))
+    Expr::fvar(format!("#eq.{}", uuid::Uuid::new_v4()))
 }
 
 /// Check whether two expressions `t` and `s` are definitionally equal under `env`.
@@ -384,7 +385,7 @@ fn is_def_eq_arc_ref(
     }
 
     if is_eta_equivalent(&t_whnf, &s_whnf, env, local_context)
-        || is_nat_literal_equivalent(&t_whnf, &s_whnf)
+        || is_nat_literal_equivalent(&t_whnf, &s_whnf, env, local_context)
     {
         return true;
     }
@@ -469,8 +470,7 @@ fn is_eta_equivalent(
         return false;
     };
 
-    let fvar_id = EQ_FVAR_ID.fetch_add(1, Ordering::Relaxed);
-    let fvar_name = format!("#eq.eta.{fvar_id}");
+    let fvar_name = format!("#eq.eta.{}", uuid::Uuid::new_v4());
     let fvar = Expr::fvar(fvar_name.clone());
     let lam_body = Arc::new(instantiate_bvar(&lam.body, &fvar));
     let app_body = Arc::new(Expr::app(other.clone(), Arc::new(fvar)));
@@ -479,23 +479,42 @@ fn is_eta_equivalent(
     is_def_eq_arc_ref(&lam_body, &app_body, env, &eta_context)
 }
 
-fn is_nat_literal_equivalent(t: &Arc<Expr>, s: &Arc<Expr>) -> bool {
-    fn nat_ctor(n: u64) -> Expr {
-        if n == 0 {
-            Expr::const_("Nat.zero", vec![])
-        } else {
-            Expr::app(
-                Arc::new(Expr::const_("Nat.succ", vec![])),
-                Arc::new(nat_ctor(n - 1)),
-            )
-        }
+/// Check a `Nat` literal against a constructor-headed term by peeling one
+/// `Nat.succ` at a time and recursing on the argument with full definitional
+/// equality, so `Lit(2)` matches `Nat.succ (Lit(1))` and arguments that only
+/// reduce to a constructor form after delta/beta/let unfolding. Peeling
+/// instead of building the unary constructor chain keeps the work bounded by
+/// the size of the other term, even for huge literals. Assumes `Nat.zero` /
+/// `Nat.succ` are the canonical `Nat` constructors, as elsewhere in the
+/// kernel (literal inference, `Nat.rec` iota reduction).
+fn is_nat_literal_equivalent(
+    t: &Arc<Expr>,
+    s: &Arc<Expr>,
+    env: &Environment,
+    local_context: &[LocalDecl],
+) -> bool {
+    fn is_nat_ctor(expr: &Expr, name: &str) -> bool {
+        matches!(expr, Expr::Const(c) if c.name == name && c.levels.is_empty())
     }
 
-    match (&**t, &**s) {
+    let (n, expr) = match (&**t, &**s) {
         (Expr::Lit(lit), expr) | (expr, Expr::Lit(lit)) => match &lit.lit {
-            Literal::Nat(n) => *expr == nat_ctor(*n),
-            Literal::String(_) => false,
+            Literal::Nat(n) => (*n, expr),
+            Literal::String(_) => return false,
         },
+        _ => return false,
+    };
+
+    if n == 0 {
+        return is_nat_ctor(expr, "Nat.zero");
+    }
+    match expr {
+        Expr::App(app) if is_nat_ctor(&app.f, "Nat.succ") => is_def_eq_arc_ref(
+            &app.arg,
+            &Arc::new(Expr::lit(Literal::Nat(n - 1))),
+            env,
+            local_context,
+        ),
         _ => false,
     }
 }
