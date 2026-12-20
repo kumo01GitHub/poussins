@@ -136,7 +136,6 @@ impl NUnivLevel {
             params,
         }
     }
-
 }
 
 /// Normalize a `UnivLevel` into its canonical `NUnivLevel` form.
