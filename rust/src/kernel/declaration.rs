@@ -1098,14 +1098,16 @@ pub(crate) fn register_inductive(
             ],
         );
     }
-    emit_event(
-        "DEBUG",
-        "kernel.declaration_registered",
-        &[
-            ("name", rec.name.clone()),
-            ("kind", "recursor".to_string()),
-            ("declaration", rec.to_string()),
-        ],
-    );
+    for rec in &recs {
+        emit_event(
+            "DEBUG",
+            "kernel.declaration_registered",
+            &[
+                ("name", rec.name.clone()),
+                ("kind", "recursor".to_string()),
+                ("declaration", rec.to_string()),
+            ],
+        );
+    }
     Ok(())
 }
