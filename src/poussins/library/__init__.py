@@ -23,7 +23,6 @@ from .nat import (
 from .option import OPTION_SPEC
 from .prod import PROD_SPEC
 from .quot import (
-    QUOT_IND_SPEC,
     QUOT_LIFT_SPEC,
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
@@ -63,6 +62,5 @@ __all__ = [
     # Quotient declarations
     "QUOT_SPEC",
     "QUOT_LIFT_SPEC",
-    "QUOT_IND_SPEC",
     "QUOT_SOUND_SPEC",
 ]
