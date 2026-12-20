@@ -21,7 +21,6 @@ from ..library import (
     OPTION_SPEC,
     OR_SPEC,
     PROD_SPEC,
-    QUOT_IND_SPEC,
     QUOT_LIFT_SPEC,
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
@@ -82,7 +81,6 @@ def create_standard_environment() -> Environment:
             OPTION_SPEC,
             # Quotient
             QUOT_SPEC,
-            QUOT_IND_SPEC,
             QUOT_LIFT_SPEC,
             QUOT_SOUND_SPEC,
         ]
