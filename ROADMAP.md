@@ -34,7 +34,8 @@ search itself.
 ## Road to 1.0.0
 
 The following are required before 1.0.0. This section is removed when 1.0.0
-is released; progress lives in the linked issues.
+is released; progress lives in the linked issues. Until 1.0.0, the CHANGELOG
+is not maintained either; it starts being kept from 1.0.0.
 
 - [ ] **Standard library renewal** — categorize the library
       (`logic/` → `arith/` → `data/` → `quot/`), give it operations and
