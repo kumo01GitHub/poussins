@@ -26,9 +26,9 @@ from .helpers import (
     generate_unique_name,
     head_name,
     infer_sort_level,
-    select_recursor,
     require_current_goal,
     requires_active_goal,
+    select_recursor,
 )
 
 
