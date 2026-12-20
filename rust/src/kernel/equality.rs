@@ -137,10 +137,6 @@ impl NUnivLevel {
         }
     }
 
-    fn is_definitely_zero(&self) -> bool {
-        self.const_offset == 0 && self.params.is_empty()
-    }
-
 }
 
 /// Normalize a `UnivLevel` into its canonical `NUnivLevel` form.
