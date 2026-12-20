@@ -326,10 +326,12 @@ def _compose_eliminator_app(plan: _CaseSplitPlan, branch_terms: Sequence[Expr]) 
             var(plan.hyp_name),
             *branch_terms,
         )
+    # Recursor argument order: params, motive, minor premises, indices, major.
     return app(
         const_(plan.recursor_decl.name, univ_levels=plan.elim_levels),
         *plan.params,
         plan.motive,
+        *branch_terms,
         *plan.indices,
         var(plan.hyp_name),
     )
