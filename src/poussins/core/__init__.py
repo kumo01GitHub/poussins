@@ -47,6 +47,7 @@ from .._core import (
     _univ_level_to_data,
     app,
     bind,
+    cases_on_name,
     collect_fvar_names,
     collect_mvar_ids,
     const_,
@@ -58,6 +59,7 @@ from .._core import (
     decompose_pi,
     environment,
     free_var,
+    ind_rec_name,
     infer,
     instantiate_bvar,
     instantiate_mvars,
@@ -69,6 +71,8 @@ from .._core import (
     normalize,
     occurs_in_fvar,
     pi,
+    rec_name,
+    rec_on_name,
     rewrite_def_eq,
     shift,
     sort,
@@ -210,6 +214,11 @@ __all__ = [
     "declare_definition",
     "declare_theorem",
     "declare_inductive",
+    # Generated declaration names
+    "rec_name",
+    "ind_rec_name",
+    "cases_on_name",
+    "rec_on_name",
     # ProofManager class
     "ProofManager",
     # Error classes

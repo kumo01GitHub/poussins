@@ -12,6 +12,7 @@ from ..core import (
     const_,
     lam,
     pi,
+    rec_name,
     sort,
 )
 
@@ -123,7 +124,7 @@ QUOT_LIFT_SPEC = DefinitionSpec(
             ("q", _quot_const("A", "r")),
         ),
         app(
-            const_("Quot.rec", univ_levels=("u", "v")),
+            const_(rec_name("Quot"), univ_levels=("u", "v")),
             "A",
             "r",
             lam((("_", _quot_const("A", "r")),), "B"),

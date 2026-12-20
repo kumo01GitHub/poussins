@@ -43,6 +43,49 @@ fn fresh_elab_fvar(prefix: &str) -> String {
     format!("#elab.{prefix}.{id}")
 }
 
+// ---------------------------------------------------------------------------
+// Generated declaration names
+//
+// The elaborator owns the naming rule for the declarations it generates
+// for an inductive. These functions are the single place that rule is
+// written down: generation below calls them, and they are exposed to
+// Python so that static specs (which are built without an environment)
+// reference generated declarations through the same functions instead of
+// hard-coding literals such as "Nat.rec". They only compute the name;
+// whether that declaration is actually generated depends on the
+// inductive (`.ind` requires large elimination, `.casesOn` requires at
+// least one constructor). Where an environment is available, prefer the
+// metadata on `InductiveDecl` (`recursor_names`, `cases_on_name`,
+// `rec_on_name`).
+// ---------------------------------------------------------------------------
+
+/// Name of the primary recursor generated for an inductive: `<ind>.rec`.
+#[pyfunction]
+pub fn rec_name(inductive_name: &str) -> String {
+    format!("{inductive_name}.rec")
+}
+
+/// Name of the `Prop` eliminator generated for an inductive that supports
+/// large elimination: `<ind>.ind`.
+#[pyfunction]
+pub fn ind_rec_name(inductive_name: &str) -> String {
+    format!("{inductive_name}.ind")
+}
+
+/// Name of the `casesOn` auxiliary generated for an inductive:
+/// `<ind>.casesOn`.
+#[pyfunction]
+pub fn cases_on_name(inductive_name: &str) -> String {
+    format!("{inductive_name}.casesOn")
+}
+
+/// Name of the `recOn` auxiliary generated for an inductive:
+/// `<ind>.recOn`.
+#[pyfunction]
+pub fn rec_on_name(inductive_name: &str) -> String {
+    format!("{inductive_name}.recOn")
+}
+
 /// Choose a fresh elimination universe parameter name not colliding with `ind_level_params`.
 fn fresh_elim_level_param(ind_level_params: &[String]) -> String {
     if !ind_level_params.iter().any(|p| p == "u") {
@@ -235,8 +278,8 @@ pub(crate) fn elaborate_inductive(
         (level_params.clone(), UnivLevel::zero())
     };
 
-    let rec_name = format!("{}.rec", spec.name);
-    let ind_rec_name = format!("{}.ind", spec.name);
+    let rec_name = rec_name(&spec.name);
+    let ind_rec_name = ind_rec_name(&spec.name);
     let ctor_names: Vec<String> = spec
         .constructors
         .iter()
@@ -659,7 +702,7 @@ fn build_recursor_info(
 
 /// Synthesize `<ind>.recOn` directly from [`RecursorInfo`].
 fn build_rec_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
-    let rec_on_name = format!("{ind_name}.recOn");
+    let rec_on_name = rec_on_name(ind_name);
     let rec_levels: Vec<UnivLevel> = info
         .decl
         .level_params
@@ -707,7 +750,7 @@ fn build_rec_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
 
 /// Synthesize `<ind>.casesOn` directly from [`RecursorInfo`].
 fn build_cases_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
-    let cases_on_name = format!("{ind_name}.casesOn");
+    let cases_on_name = cases_on_name(ind_name);
     let rec_levels: Vec<UnivLevel> = info
         .decl
         .level_params
@@ -844,11 +887,15 @@ pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<
     Ok(())
 }
 
-/// Register `declare_*` functions into the `poussins._core` Python module.
+/// Register `declare_*` and generated-name functions into the `poussins._core` module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(declare_axiom, m)?)?;
     m.add_function(wrap_pyfunction!(declare_definition, m)?)?;
     m.add_function(wrap_pyfunction!(declare_theorem, m)?)?;
     m.add_function(wrap_pyfunction!(declare_inductive, m)?)?;
+    m.add_function(wrap_pyfunction!(rec_name, m)?)?;
+    m.add_function(wrap_pyfunction!(ind_rec_name, m)?)?;
+    m.add_function(wrap_pyfunction!(cases_on_name, m)?)?;
+    m.add_function(wrap_pyfunction!(rec_on_name, m)?)?;
     Ok(())
 }
