@@ -151,23 +151,6 @@ impl UnivLevel {
     pub fn max(left: Arc<UnivLevel>, right: Arc<UnivLevel>) -> Self {
         Self::Max(Arc::new(UnivLevelMax { left, right }))
     }
-
-    /// Whether this level is definitely `0` (`Prop`), given that universe
-    /// parameters are `>= 1`.
-    pub fn is_zero(&self) -> bool {
-        match self {
-            Self::Zero(_) => true,
-            Self::Succ(_) | Self::Param(_) => false,
-            Self::Max(m) => m.left.is_zero() && m.right.is_zero(),
-        }
-    }
-
-    /// Whether this level is definitely `>= 1`, given that universe
-    /// parameters are `>= 1`. Level arguments instantiating a universe
-    /// parameter must satisfy this.
-    pub fn is_nonzero(&self) -> bool {
-        !self.is_zero()
-    }
 }
 
 impl PartialEq for UnivLevel {
