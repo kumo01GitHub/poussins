@@ -133,7 +133,7 @@ fn resolve_universe_assignment(
     match (expected, actual) {
         (UnivLevel::Param(p), _) => {
             // Universe parameters range over levels >= 1; never assign `0`.
-            if actual.is_zero() {
+            if is_zero_univ_level(actual) {
                 return false;
             }
             if let Some((_, assigned)) = assignments.iter().find(|(name, _)| name == &p.name) {
@@ -337,7 +337,7 @@ where
             // 3. Product universe: impredicative `Prop` when the codomain
             //    sort is `Sort(0)`, otherwise `Sort(max(u, v))`. Universe
             //    parameters are >= 1, so `v` is definitely zero or not.
-            if v_sort.level.is_zero() {
+            if is_zero_univ_level(&v_sort.level) {
                 Ok(Arc::new(Expr::sort(UnivLevel::zero())))
             } else {
                 Ok(Arc::new(Expr::sort(UnivLevel::max(
@@ -449,7 +449,7 @@ fn infer_const(
     // Universe parameters range over levels >= 1; they cannot be
     // instantiated with `Prop` (`Sort(0)`).
     for (param, level) in level_params.iter().zip(levels) {
-        if level.is_zero() {
+        if is_zero_univ_level(level) {
             return Err(KernelError::InvalidValue {
                 message: format!(
                     "universe parameter '{param}' of '{name}' cannot be instantiated with level {level}: parameters range over levels >= 1"
