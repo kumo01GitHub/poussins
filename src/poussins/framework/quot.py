@@ -19,7 +19,6 @@ from ..core import (
 )
 from ..library import EQ_SPEC
 from ..library.quot import (
-    QUOT_IND_SPEC,
     QUOT_LIFT_SPEC,
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
@@ -81,7 +80,6 @@ class Quot(BindableMixin):
         declare_inductive(env, QUOT_SPEC)
         declare_axiom(env, QUOT_SOUND_SPEC)
         declare_definition(env, QUOT_LIFT_SPEC)
-        declare_definition(env, QUOT_IND_SPEC)
         cls.env = env
 
     @classmethod
@@ -281,7 +279,7 @@ class Quot(BindableMixin):
                 env = cls.env
                 return app(
                     const_(
-                        QUOT_IND_SPEC.name,
+                        "Quot.ind",
                         env=env if env is not None else STANDARD_ENV,
                     ),
                     type_a,
