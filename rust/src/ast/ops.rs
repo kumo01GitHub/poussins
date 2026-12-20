@@ -635,7 +635,11 @@ fn py_instantiate_univ_level(
         .collect::<PyResult<Vec<_>>>()?;
     // Universe parameters range over levels >= 1; they cannot be
     // instantiated with `Prop` (`Sort(0)`).
-    if let Some((param, arg)) = params.iter().zip(&resolved_args).find(|(_, arg)| arg.is_zero()) {
+    if let Some((param, arg)) = params
+        .iter()
+        .zip(&resolved_args)
+        .find(|(_, arg)| arg.is_zero())
+    {
         return Err(PyValueError::new_err(format!(
             "universe parameter '{param}' cannot be instantiated with level {arg}: parameters range over levels >= 1"
         )));
