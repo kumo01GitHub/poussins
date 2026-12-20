@@ -24,8 +24,8 @@ from .helpers import (
     generate_unique_name,
     infer_sort_level,
     require_current_goal,
-    select_recursor,
     requires_active_goal,
+    select_recursor,
 )
 
 EQ_APP_ARG_COUNT = 3
