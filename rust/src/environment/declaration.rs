@@ -51,6 +51,11 @@ pub struct InductiveDecl {
     pub mutual_decls: Vec<String>,
     pub constructor_names: Vec<String>,
     pub recursor_names: Vec<String>,
+    /// Name of the generated `casesOn` auxiliary definition, if any
+    /// (absent for inductives without constructors).
+    pub cases_on_name: Option<String>,
+    /// Name of the generated `recOn` auxiliary definition, if any.
+    pub rec_on_name: Option<String>,
 }
 
 impl std::fmt::Display for InductiveDecl {

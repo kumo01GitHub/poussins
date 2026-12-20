@@ -209,7 +209,8 @@ def _split_step(
         )
 
     head_name = head.name
-    if not isinstance(env.get(head_name), InductiveDecl):
+    inductive_decl = env.get(head_name)
+    if not isinstance(inductive_decl, InductiveDecl):
         raise TacticError(f"'{head_name}' is not an inductive type.")
 
     head_levels = list(head.levels)
@@ -298,7 +299,9 @@ def _split_step(
     # `casesOn` is the Type-elimination auxiliary; for a `Prop` goal use the
     # `<name>.ind` recursor directly.
     cases_on_decl = (
-        None if is_zero_level(elim_level) else env.get(f"{head_name}.casesOn")
+        None
+        if is_zero_level(elim_level) or inductive_decl.cases_on_name is None
+        else env.get(inductive_decl.cases_on_name)
     )
     cases_on = cases_on_decl if isinstance(cases_on_decl, DefinitionDecl) else None
 

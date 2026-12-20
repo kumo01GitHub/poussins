@@ -241,8 +241,10 @@ The integration code resides under `src/poussins/integration/spark/`. The table 
 - **Role**: Worker-side execution engine.
 - **Workflow**:
   1. Constructs `ProofTaskExecutor(task, env)` on each worker task.
-  2. The broadcast `Environment` is deserialized through its primitive snapshot
-     protocol and copied with `environment(base=...)`; the executor then
+  2. The broadcast `Environment` is deserialized through its data
+     conversion protocol (`_environment_to_data` / `_environment_from_data`,
+     owned by the Rust core and connected to pickle on the Python side)
+     and copied with `environment(base=...)`; the executor then
      initializes a `ProofManager` through `TacticMixin`.
   3. Calls `execute_plan()`, mapping each tuple in `tactic_plan` to its corresponding tactic method (`rfl`, `exact`, `intro`, etc.).
   4. Checks that the proof is closed and extracts its complete proof term.

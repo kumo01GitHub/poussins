@@ -39,6 +39,8 @@ from .._core import (
     UnivLevelParam,
     UnivLevelSucc,
     UnivLevelZero,
+    _environment_from_data,
+    _environment_to_data,
     _expr_from_data,
     _expr_to_data,
     _univ_level_from_data,
@@ -117,113 +119,8 @@ def _reduce_univ_level(value: UnivLevel):
     return _univ_level_from_data, (_univ_level_to_data(value),)
 
 
-def _environment_snapshot(env: Environment) -> tuple[tuple, ...]:
-    declarations = dict(env.items())
-    inductives = [
-        declaration
-        for declaration in declarations.values()
-        if isinstance(declaration, InductiveDecl)
-    ]
-    generated_names = set()
-    records = []
-    for declaration in inductives:
-        constructors = []
-        for constructor_name in declaration.constructor_names:
-            constructor = declarations[constructor_name]
-            if not isinstance(constructor, ConstructorDecl):
-                raise TypeError(
-                    f"'{constructor_name}' is not an inductive constructor"
-                )
-            constructors.append(
-                (constructor.name, _expr_to_data(constructor.ty))
-            )
-        records.append(
-            (
-                "inductive",
-                declaration.name,
-                _expr_to_data(declaration.ty),
-                tuple(constructors),
-            )
-        )
-        generated_names.update(declaration.constructor_names)
-        generated_names.update(declaration.recursor_names)
-        generated_names.add(f"{declaration.name}.casesOn")
-        generated_names.add(f"{declaration.name}.recOn")
-
-    for name, declaration in declarations.items():
-        if name in generated_names:
-            continue
-        if isinstance(declaration, AxiomDecl):
-            records.append(("axiom", name, _expr_to_data(declaration.ty)))
-        elif isinstance(declaration, DefinitionDecl):
-            records.append(
-                (
-                    "theorem" if declaration.is_opaque else "definition",
-                    name,
-                    _expr_to_data(declaration.ty),
-                    _expr_to_data(declaration.value),
-                )
-            )
-    return tuple(records)
-
-
-def _rebuild_environment(snapshot: tuple[tuple, ...]) -> Environment:
-    env = environment()
-    pending = list(snapshot)
-    while pending:
-        deferred = []
-        first_error = None
-        for record in pending:
-            kind = record[0]
-            try:
-                if kind == "inductive":
-                    _, name, ty, constructors = record
-                    declare_inductive(
-                        env,
-                        InductiveSpec(
-                            name,
-                            _expr_from_data(ty),
-                            [
-                                (ctor_name, _expr_from_data(ctor_ty))
-                                for ctor_name, ctor_ty in constructors
-                            ],
-                        ),
-                    )
-                elif kind == "axiom":
-                    _, name, ty = record
-                    declare_axiom(env, AxiomSpec(name, _expr_from_data(ty)))
-                elif kind in {"definition", "theorem"}:
-                    _, name, ty, value = record
-                    spec = (
-                        TheoremSpec
-                        if kind == "theorem"
-                        else DefinitionSpec
-                    )
-                    declaration = spec(
-                        name,
-                        _expr_from_data(ty),
-                        _expr_from_data(value),
-                    )
-                    if kind == "theorem":
-                        declare_theorem(env, declaration)
-                    else:
-                        declare_definition(env, declaration)
-                else:
-                    raise TypeError(f"Unknown environment snapshot record '{kind}'")
-            except (CoreError, ValueError) as error:
-                if first_error is None:
-                    first_error = error
-                deferred.append(record)
-        if len(deferred) == len(pending):
-            if first_error is not None:
-                raise first_error
-            raise ValueError("Environment reconstruction made no progress")
-        pending = deferred
-    return env
-
-
 def _reduce_environment(env: Environment):
-    return _rebuild_environment, (_environment_snapshot(env),)
+    return _environment_from_data, (_environment_to_data(env),)
 
 
 for _expr_type in (ESort, EFVar, EBVar, EConst, EApp, ELam, EPi, ELet, ELit, EMVar):
