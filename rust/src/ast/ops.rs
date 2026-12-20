@@ -16,6 +16,7 @@ use crate::ast::expr::{EApp, EBVar, EFVar, ELam, ELet, EPi, Expr};
 use crate::ast::univ_level::UnivLevel;
 use crate::builders::expr::ExprInput;
 use crate::builders::univ_level::{UnivLevelInput, try_build_univ_level};
+use crate::kernel::equality::is_zero_univ_level;
 
 // ---------------------------------------------------------------------------
 // Common iterative traversal framework with Copy-on-Write (Maximal Sharing)
@@ -638,7 +639,7 @@ fn py_instantiate_univ_level(
     if let Some((param, arg)) = params
         .iter()
         .zip(&resolved_args)
-        .find(|(_, arg)| arg.is_zero())
+        .find(|(_, arg)| is_zero_univ_level(arg))
     {
         return Err(PyValueError::new_err(format!(
             "universe parameter '{param}' cannot be instantiated with level {arg}: parameters range over levels >= 1"
