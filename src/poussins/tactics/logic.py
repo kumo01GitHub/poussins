@@ -19,8 +19,8 @@ from .helpers import (
     catch_core_error,
     infer_sort_level,
     require_current_goal,
-    select_recursor,
     requires_active_goal,
+    select_recursor,
 )
 
 
