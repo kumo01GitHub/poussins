@@ -162,6 +162,14 @@ Universes lean toward Coq semantics in a unified `Sort(level)` representation:
   fixed to `Sort(0)`). Prop-only inductives get a single `<name>.rec`.
   `casesOn`/`recOn` are Type-elimination auxiliaries; tactics select `.ind`
   vs `.rec` by the goal's sort.
+- The elaborator owns the naming rule for these generated declarations.
+  Code that must reference one without an environment (static library
+  specs) uses the core name functions `rec_name`, `ind_rec_name`,
+  `cases_on_name`, and `rec_on_name` instead of hard-coding literals
+  such as `"Nat.rec"`. Where an environment is available, prefer the
+  metadata on `InductiveDecl` (`recursor_names`, `cases_on_name`,
+  `rec_on_name`), which also records whether each declaration was
+  actually generated.
 
 ### Reduction relations and equality policy
 

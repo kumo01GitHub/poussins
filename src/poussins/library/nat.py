@@ -7,9 +7,11 @@ from ..core import (
     DefinitionSpec,
     InductiveSpec,
     app,
+    cases_on_name,
     const_,
     lam,
     pi,
+    rec_name,
 )
 
 NAT_SPEC = InductiveSpec(
@@ -36,7 +38,7 @@ NAT_ADD_SPEC = DefinitionSpec(
             ("m", const_("Nat")),
         ),
         app(
-            const_("Nat.rec", univ_levels=(SORT_TYPE.level,)),
+            const_(rec_name("Nat"), univ_levels=(SORT_TYPE.level,)),
             lam(
                 (("_", const_("Nat")),),
                 const_("Nat"),
@@ -69,7 +71,7 @@ NAT_SUB_SPEC = DefinitionSpec(
             ("m", const_("Nat")),
         ),
         app(
-            const_("Nat.rec", univ_levels=(SORT_TYPE.level,)),
+            const_(rec_name("Nat"), univ_levels=(SORT_TYPE.level,)),
             lam(
                 (("_", const_("Nat")),),
                 const_("Nat"),
@@ -81,7 +83,7 @@ NAT_SUB_SPEC = DefinitionSpec(
                     ("ih", const_("Nat")),
                 ),
                 app(
-                    const_("Nat.rec", univ_levels=(SORT_TYPE.level,)),
+                    const_(rec_name("Nat"), univ_levels=(SORT_TYPE.level,)),
                     lam(
                         (("_", const_("Nat")),),
                         const_("Nat"),
@@ -117,7 +119,7 @@ NAT_MUL_SPEC = DefinitionSpec(
             ("m", const_("Nat")),
         ),
         app(
-            const_("Nat.rec", univ_levels=(SORT_TYPE.level,)),
+            const_(rec_name("Nat"), univ_levels=(SORT_TYPE.level,)),
             lam(
                 (("_", const_("Nat")),),
                 const_("Nat"),
@@ -150,7 +152,7 @@ NAT_MOD_SPEC = DefinitionSpec(
             ("m", const_("Nat")),
         ),
         app(
-            const_("Nat.rec", univ_levels=(SORT_TYPE.level,)),
+            const_(rec_name("Nat"), univ_levels=(SORT_TYPE.level,)),
             lam(
                 (("_", const_("Nat")),),
                 const_("Nat"),
@@ -162,7 +164,7 @@ NAT_MOD_SPEC = DefinitionSpec(
                     ("ih", const_("Nat")),
                 ),
                 app(
-                    const_("Nat.casesOn", univ_levels=(SORT_TYPE.level,)),
+                    const_(cases_on_name("Nat"), univ_levels=(SORT_TYPE.level,)),
                     lam(
                         (("_", const_("Nat")),),
                         const_("Nat"),
@@ -199,7 +201,7 @@ NAT_DIV_SPEC = DefinitionSpec(
             ("m", const_("Nat")),
         ),
         app(
-            const_("Nat.rec", univ_levels=(SORT_TYPE.level,)),
+            const_(rec_name("Nat"), univ_levels=(SORT_TYPE.level,)),
             lam(
                 (("_", const_("Nat")),),
                 const_("Nat"),
@@ -211,7 +213,7 @@ NAT_DIV_SPEC = DefinitionSpec(
                     ("ih", const_("Nat")),
                 ),
                 app(
-                    const_("Nat.casesOn", univ_levels=(SORT_TYPE.level,)),
+                    const_(cases_on_name("Nat"), univ_levels=(SORT_TYPE.level,)),
                     lam(
                         (("_", const_("Nat")),),
                         const_("Nat"),

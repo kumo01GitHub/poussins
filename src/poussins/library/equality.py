@@ -7,6 +7,7 @@ from ..core import (
     InductiveSpec,
     app,
     const_,
+    ind_rec_name,
     lam,
     pi,
     sort,
@@ -55,7 +56,7 @@ EQ_SYMM_SPEC = DefinitionSpec(
             ("h", app(const_("Eq", univ_levels=("u",)), "A", "x", "y")),
         ),
         app(
-            const_("Eq.ind", univ_levels=("u",)),
+            const_(ind_rec_name("Eq"), univ_levels=("u",)),
             "A",
             "x",
             lam(
@@ -95,7 +96,7 @@ EQ_TRANS_SPEC = DefinitionSpec(
             ("h2", app(const_("Eq", univ_levels=("u",)), "A", "y", "z")),
         ),
         app(
-            const_("Eq.ind", univ_levels=("u",)),
+            const_(ind_rec_name("Eq"), univ_levels=("u",)),
             "A",
             "y",
             lam(

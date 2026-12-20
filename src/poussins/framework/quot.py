@@ -15,6 +15,7 @@ from ..core import (
     declare_axiom,
     declare_definition,
     declare_inductive,
+    ind_rec_name,
     var,
 )
 from ..library import EQ_SPEC
@@ -280,7 +281,7 @@ class Quot(BindableMixin):
                 env = cls.env
                 return app(
                     const_(
-                        "Quot.ind",
+                        ind_rec_name("Quot"),
                         env=env if env is not None else STANDARD_ENV,
                         univ_levels=(SORT_TYPE.level,),
                     ),
