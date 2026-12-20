@@ -948,7 +948,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Expr {
     }
 }
 
-fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny>> {
+pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny>> {
     let fields: Vec<Py<PyAny>> = match expr {
         Expr::Sort(sort) => vec![
             "sort".into_pyobject(py)?.unbind().into_any(),
@@ -1016,7 +1016,7 @@ fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny>> {
     Ok(PyTuple::new(py, fields)?.unbind().into_any())
 }
 
-fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
+pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
     let fields = data.extract::<Vec<Py<PyAny>>>()?;
     let Some(tag) = fields.first() else {
         return Err(PyTypeError::new_err("Expression data cannot be empty"));
