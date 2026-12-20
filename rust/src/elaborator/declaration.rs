@@ -243,7 +243,7 @@ pub(crate) fn elaborate_inductive(
         .map(|(cname, _)| cname.clone())
         .collect();
 
-    let ind_decl = InductiveDecl {
+    let mut ind_decl = InductiveDecl {
         name: spec.name.clone(),
         ty: spec.ty.clone(),
         level_params: level_params.clone(),
@@ -255,6 +255,8 @@ pub(crate) fn elaborate_inductive(
         } else {
             vec![rec_name.clone()]
         },
+        cases_on_name: None,
+        rec_on_name: None,
     };
 
     let ctor_decls: Vec<ConstructorDecl> = spec
@@ -285,9 +287,13 @@ pub(crate) fn elaborate_inductive(
     // 4. Synthesize `casesOn` and `recOn` directly from `RecursorInfo` (no `env.clone()`).
     let mut aux_defs = Vec::with_capacity(2);
     if !ctor_decls.is_empty() {
-        aux_defs.push(build_cases_on(&spec.name, &rec_info));
+        let cases_on = build_cases_on(&spec.name, &rec_info);
+        ind_decl.cases_on_name = Some(cases_on.name.clone());
+        aux_defs.push(cases_on);
     }
-    aux_defs.push(build_rec_on(&spec.name, &rec_info));
+    let rec_on = build_rec_on(&spec.name, &rec_info);
+    ind_decl.rec_on_name = Some(rec_on.name.clone());
+    aux_defs.push(rec_on);
 
     // 5. When large elimination applies, also synthesize the `Prop`
     //    eliminator `<name>.ind` (elim level fixed to `Sort(0)`, no elim
