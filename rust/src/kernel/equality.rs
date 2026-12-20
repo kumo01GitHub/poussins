@@ -484,6 +484,10 @@ pub(crate) fn is_leq_univ_level(l1: &UnivLevel, l2: &UnivLevel) -> bool {
 }
 
 /// Check whether universe level `l` is definitionally equal to `0` (`Prop`).
+/// The single zero-level check for the kernel: whether `l` is
+/// definitionally `0` (`Prop`), decided by normal-form comparison.
+/// There is deliberately no syntactic variant on `UnivLevel`, so callers
+/// cannot diverge on levels such as `max(0, 0)`.
 pub(crate) fn is_zero_univ_level(l: &UnivLevel) -> bool {
     is_def_eq_univ_level(l, &UnivLevel::zero())
 }
