@@ -258,6 +258,7 @@ class Quot(BindableMixin):
                     const_(
                         QUOT_LIFT_SPEC.name,
                         env=env if env is not None else STANDARD_ENV,
+                        univ_levels=(SORT_TYPE.level, SORT_TYPE.level),
                     ),
                     type_a,
                     rel_expr,
@@ -281,6 +282,7 @@ class Quot(BindableMixin):
                     const_(
                         "Quot.ind",
                         env=env if env is not None else STANDARD_ENV,
+                        univ_levels=(SORT_TYPE.level,),
                     ),
                     type_a,
                     rel_expr,
