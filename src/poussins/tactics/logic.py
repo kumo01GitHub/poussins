@@ -20,6 +20,7 @@ from .helpers import (
     infer_sort_level,
     require_current_goal,
     requires_active_goal,
+    select_recursor,
 )
 
 
@@ -33,9 +34,9 @@ def _build_false_elim(
     recs = env.get_recs(FALSE_SPEC.name)
     if not recs:
         raise TacticError(f"Missing recursor for '{FALSE_SPEC.name}'.")
-    rec_name = recs[0].name
     elim_level = infer_sort_level(target_statement, manager)
-    rec_const = const_(rec_name, env=env, univ_levels=[elim_level])
+    rec_decl, rec_levels = select_recursor(recs, elim_level, [])
+    rec_const = const_(rec_decl.name, env=env, univ_levels=rec_levels)
     false_type = const_(FALSE_SPEC.name, env=env)
     motive = lam([("_", false_type)], target_statement)
     return app(rec_const, motive, false_proof)

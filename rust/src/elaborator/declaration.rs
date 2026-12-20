@@ -181,7 +181,10 @@ pub(crate) fn elaborate_theorem(spec: &TheoremSpec) -> DefinitionDecl {
 }
 
 /// Elaborate an [`InductiveSpec`] against a read-only `env`, producing the inductive,
-/// constructors, primary recursor (`<name>.rec`), and auxiliary eliminators (`<name>.casesOn`,
+/// constructors, recursors (`<name>.rec` for Type elimination and, when large
+/// elimination applies, `<name>.ind` for `Prop` elimination -- universe
+/// parameters are `>= 1`, so the elim parameter of `.rec` cannot be
+/// instantiated with `Prop`), and auxiliary eliminators (`<name>.casesOn`,
 /// `<name>.recOn`).
 pub(crate) fn elaborate_inductive(
     env: &Environment,
@@ -190,7 +193,7 @@ pub(crate) fn elaborate_inductive(
     (
         InductiveDecl,
         Vec<ConstructorDecl>,
-        RecursorDecl,
+        Vec<RecursorDecl>,
         Vec<DefinitionDecl>,
     ),
     KernelError,
@@ -233,6 +236,7 @@ pub(crate) fn elaborate_inductive(
     };
 
     let rec_name = format!("{}.rec", spec.name);
+    let ind_rec_name = format!("{}.ind", spec.name);
     let ctor_names: Vec<String> = spec
         .constructors
         .iter()
@@ -246,7 +250,11 @@ pub(crate) fn elaborate_inductive(
         num_params,
         mutual_decls: Vec::new(),
         constructor_names: ctor_names,
-        recursor_names: vec![rec_name.clone()],
+        recursor_names: if allow_large_elim {
+            vec![rec_name.clone(), ind_rec_name.clone()]
+        } else {
+            vec![rec_name.clone()]
+        },
     };
 
     let ctor_decls: Vec<ConstructorDecl> = spec
@@ -281,7 +289,27 @@ pub(crate) fn elaborate_inductive(
     }
     aux_defs.push(build_rec_on(&spec.name, &rec_info));
 
-    Ok((ind_decl, ctor_decls, rec_info.decl, aux_defs))
+    // 5. When large elimination applies, also synthesize the `Prop`
+    //    eliminator `<name>.ind` (elim level fixed to `Sort(0)`, no elim
+    //    parameter), since `.rec`'s elim parameter ranges over levels >= 1.
+    let mut rec_decls = vec![rec_info.decl];
+    if allow_large_elim {
+        let ind_rec_info = build_recursor_info(
+            env,
+            &spec.name,
+            &level_params,
+            &ind_rec_name,
+            &level_params,
+            &UnivLevel::zero(),
+            &ind_binders,
+            num_params,
+            num_indices,
+            &ctor_decls,
+        )?;
+        rec_decls.push(ind_rec_info.decl);
+    }
+
+    Ok((ind_decl, ctor_decls, rec_decls, aux_defs))
 }
 
 /// Register an inductive declaration and its auxiliary definitions atomically.
@@ -289,11 +317,11 @@ pub(crate) fn register_inductive_with_aux(
     env: &mut Environment,
     ind_decl: InductiveDecl,
     ctor_decls: Vec<ConstructorDecl>,
-    rec_decl: RecursorDecl,
+    rec_decls: Vec<RecursorDecl>,
     aux_defs: Vec<DefinitionDecl>,
 ) -> Result<(), KernelError> {
     let snapshot = env.clone();
-    if let Err(e) = register_inductive(env, ind_decl, ctor_decls, rec_decl) {
+    if let Err(e) = register_inductive(env, ind_decl, ctor_decls, rec_decls) {
         *env = snapshot;
         return Err(e);
     }
@@ -799,13 +827,14 @@ pub fn declare_theorem(env: &PyEnvironment, spec: &TheoremSpec) -> PyResult<()> 
 }
 
 /// Elaborate, kernel-validate, and atomically register an inductive type, its constructors,
-/// its recursor (`<name>.rec`), and its eliminators (`<name>.casesOn`, `<name>.recOn`) into `env`.
+/// its recursors (`<name>.rec`, plus `<name>.ind` when large elimination applies), and its
+/// eliminators (`<name>.casesOn`, `<name>.recOn`) into `env`.
 #[pyfunction]
 pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<()> {
     let shared = env.shared();
     let mut guard = write_env(&shared)?;
-    let (ind_decl, ctor_decls, rec_decl, aux_defs) = elaborate_inductive(&guard, spec)?;
-    register_inductive_with_aux(&mut guard, ind_decl, ctor_decls, rec_decl, aux_defs)?;
+    let (ind_decl, ctor_decls, rec_decls, aux_defs) = elaborate_inductive(&guard, spec)?;
+    register_inductive_with_aux(&mut guard, ind_decl, ctor_decls, rec_decls, aux_defs)?;
     Ok(())
 }
 

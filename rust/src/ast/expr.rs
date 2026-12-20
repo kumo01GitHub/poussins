@@ -701,13 +701,6 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                     tasks.push(ExprFmtTask::Level(&max.left));
                     tasks.push(ExprFmtTask::Text("max("));
                 }
-                univ_level::UnivLevel::IMax(imax) => {
-                    tasks.push(ExprFmtTask::Text(")"));
-                    tasks.push(ExprFmtTask::Level(&imax.right));
-                    tasks.push(ExprFmtTask::Text(", "));
-                    tasks.push(ExprFmtTask::Level(&imax.left));
-                    tasks.push(ExprFmtTask::Text("imax("));
-                }
             },
             ExprFmtTask::Text(text) => write!(f, "{text}")?,
             ExprFmtTask::Number(value) => write!(f, "{value}")?,

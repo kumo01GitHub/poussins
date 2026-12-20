@@ -34,8 +34,10 @@ from .helpers import (
     generate_local_name,
     generate_unique_name,
     infer_sort_level,
+    is_zero_level,
     require_current_goal,
     requires_active_goal,
+    select_recursor,
 )
 
 type CasesPatterns = tuple[tuple[str, ...], ...] | None
@@ -215,7 +217,8 @@ def _split_step(
     recs = env.get_recs(head_name)
     if not recs:
         raise TacticError(f"Missing recursor declaration for '{head_name}'.")
-    recursor_decl = recs[0]
+    elim_level = infer_sort_level(statement, manager)
+    recursor_decl, elim_levels = select_recursor(recs, elim_level, head_levels)
 
     inductive_param_count = recursor_decl.num_params
     inductive_index_count = recursor_decl.num_indices
@@ -292,14 +295,11 @@ def _split_step(
         recursor_ty=recursor_decl.ty,
     )
 
-    elim_level = infer_sort_level(statement, manager)
-    elim_levels = (
-        [elim_level, *head_levels]
-        if len(recursor_decl.level_params) == len(head_levels) + 1
-        else head_levels
+    # `casesOn` is the Type-elimination auxiliary; for a `Prop` goal use the
+    # `<name>.ind` recursor directly.
+    cases_on_decl = (
+        None if is_zero_level(elim_level) else env.get(f"{head_name}.casesOn")
     )
-
-    cases_on_decl = env.get(f"{head_name}.casesOn")
     cases_on = cases_on_decl if isinstance(cases_on_decl, DefinitionDecl) else None
 
     return _CaseSplitPlan(
@@ -326,10 +326,12 @@ def _compose_eliminator_app(plan: _CaseSplitPlan, branch_terms: Sequence[Expr]) 
             var(plan.hyp_name),
             *branch_terms,
         )
+    # Recursor argument order: params, motive, minor premises, indices, major.
     return app(
         const_(plan.recursor_decl.name, univ_levels=plan.elim_levels),
         *plan.params,
         plan.motive,
+        *branch_terms,
         *plan.indices,
         var(plan.hyp_name),
     )

@@ -1,7 +1,7 @@
 //! Definitional equality for universe levels and expressions in the poussins kernel.
 //!
 //! Stage 1 (pure syntactic + WHNF + delta/iota equality):
-//! - Universe level algebra (`is_def_eq_univ_level`): `max`, `imax`, `succ` normalization & semilattice laws.
+//! - Universe level algebra (`is_def_eq_univ_level`): `max`/`succ` normalization & semilattice laws.
 //! - Expression definitional equality (`is_def_eq`):
 //!   1. Fast pointer / structural equality check.
 //!   2. Weak Head Normal Form (WHNF) reduction via `whnf_arc` (beta, zeta, delta, iota).
@@ -13,10 +13,6 @@
 //! - Nat literals compare with `Nat.zero` / `Nat.succ` representations.
 //!
 //! Stage 3 TODOs (review items — optimization, stack safety, and design evaluation):
-//! - [Universe `IMax` & branching] At the leaves of `is_def_eq_univ_level_with_splits`, all parameters
-//!   are instantiated to `0` or `Succ(p)` (>= 1), so each `imax` right-hand side is determined;
-//!   consider simplifying `normalize_univ_level` to return a single `NUnivLevel` when called from splits
-//!   (while keeping standalone safety), and add a fast pre-split equality check to mitigate 2^N branching.
 //! - [Pre-WHNF structural check] Evaluate whether `*t == *s` before `whnf_arc` causes redundant tree
 //!   traversals on large terms that differ only at leaves; consider restricting the fast path to
 //!   `Arc::ptr_eq(&t, &s)` (or leaf nodes) unless structural hashing/size metadata is cached on `Expr`.
@@ -140,172 +136,31 @@ impl NUnivLevel {
             params,
         }
     }
-
-    fn is_definitely_zero(&self) -> bool {
-        self.const_offset == 0 && self.params.is_empty()
-    }
-
-    fn is_definitely_nonzero(&self) -> bool {
-        self.const_offset >= 1
-    }
 }
 
-/// Normalize a `UnivLevel` into a list of `NUnivLevel` forms.
-fn normalize_univ_level(level: &UnivLevel) -> Vec<NUnivLevel> {
+/// Normalize a `UnivLevel` into its canonical `NUnivLevel` form.
+///
+/// Universe parameters range over levels `>= 1` and there is no `imax`, so
+/// every level has a single normal form and equality is decided by comparing
+/// normal forms -- no case-splitting on parameters.
+fn normalize_univ_level(level: &UnivLevel) -> NUnivLevel {
     match level {
-        UnivLevel::Zero(_) => vec![NUnivLevel::zero()],
-        UnivLevel::Param(p) => vec![NUnivLevel::param(p.name.clone())],
-        UnivLevel::Succ(s) => normalize_univ_level(&s.pred)
-            .into_iter()
-            .map(|nl| nl.add_offset(1))
-            .collect(),
+        UnivLevel::Zero(_) => NUnivLevel::zero(),
+        UnivLevel::Param(p) => NUnivLevel::param(p.name.clone()),
+        UnivLevel::Succ(s) => normalize_univ_level(&s.pred).add_offset(1),
         UnivLevel::Max(m) => {
-            let lefts = normalize_univ_level(&m.left);
-            let rights = normalize_univ_level(&m.right);
-            let mut res = Vec::with_capacity(lefts.len() * rights.len());
-            for l in &lefts {
-                for r in &rights {
-                    res.push(l.max_with(r));
-                }
-            }
-            res
-        }
-        UnivLevel::IMax(im) => {
-            let rights = normalize_univ_level(&im.right);
-            if rights.iter().all(NUnivLevel::is_definitely_zero) {
-                return vec![NUnivLevel::zero()];
-            }
-            let lefts = normalize_univ_level(&im.left);
-            let mut res = Vec::with_capacity(lefts.len() * rights.len() + 1);
-            // If `right` is not guaranteed >= 1, include the `right == 0 => 0` branch.
-            if !rights.iter().all(NUnivLevel::is_definitely_nonzero) {
-                res.push(NUnivLevel::zero());
-            }
-            for l in &lefts {
-                for r in &rights {
-                    res.push(l.max_with(r));
-                }
-            }
-            res
-        }
-    }
-}
-
-fn normalize_univ_level_single(level: &UnivLevel) -> Option<NUnivLevel> {
-    match level {
-        UnivLevel::Zero(_) => Some(NUnivLevel::zero()),
-        UnivLevel::Param(p) => Some(NUnivLevel::param(p.name.clone())),
-        UnivLevel::Succ(s) => normalize_univ_level_single(&s.pred).map(|nl| nl.add_offset(1)),
-        UnivLevel::Max(m) => {
-            let left = normalize_univ_level_single(&m.left)?;
-            let right = normalize_univ_level_single(&m.right)?;
-            Some(left.max_with(&right))
-        }
-        UnivLevel::IMax(im) => {
-            let right = normalize_univ_level_single(&im.right)?;
-            if right.is_definitely_zero() {
-                return Some(NUnivLevel::zero());
-            }
-            if right.is_definitely_nonzero() {
-                let left = normalize_univ_level_single(&im.left)?;
-                return Some(left.max_with(&right));
-            }
-            None
+            normalize_univ_level(&m.left).max_with(&normalize_univ_level(&m.right))
         }
     }
 }
 
 /// Check whether two universe levels are definitionally equal.
 ///
-/// Decides equality modulo:
-/// - Associativity, commutativity, and idempotence of `max` (`max(u, u) == u`, `max(u, v) == max(v, u)`)
-/// - `Zero` identity (`max(0, u) == u`)
-/// - `Succ` distribution (`succ(max(u, v)) == max(succ(u), succ(v))`)
-/// - `IMax` zero/succ reduction (`imax(u, 0) == 0`, `imax(u, succ(v)) == max(u, succ(v))`)
+/// Decides equality modulo associativity, commutativity, and idempotence of
+/// `max`, the `Zero` identity, and `Succ` distribution over `max`, by
+/// comparing canonical normal forms.
 pub fn is_def_eq_univ_level(l1: &UnivLevel, l2: &UnivLevel) -> bool {
-    if l1 == l2 {
-        return true;
-    }
-    let mut param_names = BTreeSet::new();
-    collect_univ_level_params(l1, &mut param_names);
-    collect_univ_level_params(l2, &mut param_names);
-    let params: Vec<String> = param_names.into_iter().collect();
-    is_def_eq_univ_level_with_splits(l1, l2, &params, 0)
-}
-
-fn collect_univ_level_params(level: &UnivLevel, acc: &mut BTreeSet<String>) {
-    match level {
-        UnivLevel::Zero(_) => {}
-        UnivLevel::Param(p) => {
-            acc.insert(p.name.clone());
-        }
-        UnivLevel::Succ(s) => collect_univ_level_params(&s.pred, acc),
-        UnivLevel::Max(m) => {
-            collect_univ_level_params(&m.left, acc);
-            collect_univ_level_params(&m.right, acc);
-        }
-        UnivLevel::IMax(im) => {
-            collect_univ_level_params(&im.left, acc);
-            collect_univ_level_params(&im.right, acc);
-        }
-    }
-}
-
-/// Exact decision procedure for universe level equality via `0` vs `Succ(p)` case-splitting
-/// on free universe parameters.
-fn is_def_eq_univ_level_with_splits(
-    l1: &UnivLevel,
-    l2: &UnivLevel,
-    params: &[String],
-    idx: usize,
-) -> bool {
-    if l1 == l2 {
-        return true;
-    }
-    if let (Some(n1), Some(n2)) = (
-        normalize_univ_level_single(l1),
-        normalize_univ_level_single(l2),
-    ) {
-        return n1 == n2;
-    }
-    if idx == params.len() {
-        return normalize_univ_level(l1) == normalize_univ_level(l2);
-    }
-    let param = &params[idx];
-
-    // Branch 1: `param = 0`
-    let l1_zero = subst_univ_level_param(l1, param, &UnivLevel::zero());
-    let l2_zero = subst_univ_level_param(l2, param, &UnivLevel::zero());
-    if !is_def_eq_univ_level_with_splits(&l1_zero, &l2_zero, params, idx + 1) {
-        return false;
-    }
-
-    // Branch 2: `param = Succ(param)` (represents any level >= 1)
-    let succ_param = UnivLevel::succ(Arc::new(UnivLevel::param(param.clone())));
-    let l1_succ = subst_univ_level_param(l1, param, &succ_param);
-    let l2_succ = subst_univ_level_param(l2, param, &succ_param);
-    is_def_eq_univ_level_with_splits(&l1_succ, &l2_succ, params, idx + 1)
-}
-
-fn subst_univ_level_param(level: &UnivLevel, target: &str, replacement: &UnivLevel) -> UnivLevel {
-    match level {
-        UnivLevel::Zero(_) => level.clone(),
-        UnivLevel::Param(p) if p.name == target => replacement.clone(),
-        UnivLevel::Param(_) => level.clone(),
-        UnivLevel::Succ(s) => UnivLevel::succ(Arc::new(subst_univ_level_param(
-            &s.pred,
-            target,
-            replacement,
-        ))),
-        UnivLevel::Max(m) => UnivLevel::max(
-            Arc::new(subst_univ_level_param(&m.left, target, replacement)),
-            Arc::new(subst_univ_level_param(&m.right, target, replacement)),
-        ),
-        UnivLevel::IMax(im) => UnivLevel::imax(
-            Arc::new(subst_univ_level_param(&im.left, target, replacement)),
-            Arc::new(subst_univ_level_param(&im.right, target, replacement)),
-        ),
-    }
+    l1 == l2 || normalize_univ_level(l1) == normalize_univ_level(l2)
 }
 
 // ---------------------------------------------------------------------------
@@ -629,6 +484,10 @@ pub(crate) fn is_leq_univ_level(l1: &UnivLevel, l2: &UnivLevel) -> bool {
 }
 
 /// Check whether universe level `l` is definitionally equal to `0` (`Prop`).
+/// The single zero-level check for the kernel: whether `l` is
+/// definitionally `0` (`Prop`), decided by normal-form comparison.
+/// There is deliberately no syntactic variant on `UnivLevel`, so callers
+/// cannot diverge on levels such as `max(0, 0)`.
 pub(crate) fn is_zero_univ_level(l: &UnivLevel) -> bool {
     is_def_eq_univ_level(l, &UnivLevel::zero())
 }

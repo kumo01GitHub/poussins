@@ -16,6 +16,7 @@ use crate::ast::expr::{EApp, EBVar, EFVar, ELam, ELet, EPi, Expr};
 use crate::ast::univ_level::UnivLevel;
 use crate::builders::expr::ExprInput;
 use crate::builders::univ_level::{UnivLevelInput, try_build_univ_level};
+use crate::kernel::equality::is_zero_univ_level;
 
 // ---------------------------------------------------------------------------
 // Common iterative traversal framework with Copy-on-Write (Maximal Sharing)
@@ -164,7 +165,6 @@ fn instantiate_params(level: &UnivLevel, params: &[String], args: &[UnivLevel]) 
         Visit(&'a UnivLevel),
         BuildSucc(&'a UnivLevel),
         BuildMax(&'a UnivLevel),
-        BuildIMax(&'a UnivLevel),
     }
 
     let mut tasks = vec![LevelTask::Visit(level)];
@@ -190,11 +190,6 @@ fn instantiate_params(level: &UnivLevel, params: &[String], args: &[UnivLevel]) 
                     tasks.push(LevelTask::Visit(&m.right));
                     tasks.push(LevelTask::Visit(&m.left));
                 }
-                UnivLevel::IMax(im) => {
-                    tasks.push(LevelTask::BuildIMax(cur));
-                    tasks.push(LevelTask::Visit(&im.right));
-                    tasks.push(LevelTask::Visit(&im.left));
-                }
             },
             LevelTask::BuildSucc(orig) => {
                 let pred = results.pop().unwrap();
@@ -217,18 +212,6 @@ fn instantiate_params(level: &UnivLevel, params: &[String], args: &[UnivLevel]) 
                     continue;
                 }
                 results.push(UnivLevel::max(Arc::new(left), Arc::new(right)));
-            }
-            LevelTask::BuildIMax(orig) => {
-                let right = results.pop().unwrap();
-                let left = results.pop().unwrap();
-                if let UnivLevel::IMax(im) = orig
-                    && left == *im.left
-                    && right == *im.right
-                {
-                    results.push(orig.clone());
-                    continue;
-                }
-                results.push(UnivLevel::imax(Arc::new(left), Arc::new(right)));
             }
         }
     }
@@ -370,10 +353,6 @@ fn push_level_params(level: &UnivLevel, ordered: &mut Vec<String>, seen: &mut Ha
             UnivLevel::Max(m) => {
                 stack.push(&m.right);
                 stack.push(&m.left);
-            }
-            UnivLevel::IMax(im) => {
-                stack.push(&im.right);
-                stack.push(&im.left);
             }
         }
     }
@@ -655,6 +634,17 @@ fn py_instantiate_univ_level(
         .into_iter()
         .map(try_build_univ_level)
         .collect::<PyResult<Vec<_>>>()?;
+    // Universe parameters range over levels >= 1; they cannot be
+    // instantiated with `Prop` (`Sort(0)`).
+    if let Some((param, arg)) = params
+        .iter()
+        .zip(&resolved_args)
+        .find(|(_, arg)| is_zero_univ_level(arg))
+    {
+        return Err(PyValueError::new_err(format!(
+            "universe parameter '{param}' cannot be instantiated with level {arg}: parameters range over levels >= 1"
+        )));
+    }
     Ok(instantiate_univ_level(&expr, &params, &resolved_args))
 }
 

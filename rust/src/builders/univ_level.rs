@@ -116,14 +116,6 @@ pub fn build_univ_level_max(levels: impl IntoIterator<Item = UnivLevelInput>) ->
     try_build_univ_level_max(levels).unwrap_or_else(|e| panic!("{}", e))
 }
 
-/// Build an `imax` universe level from two Rust inputs.
-pub fn build_univ_level_imax(left: UnivLevelInput, right: UnivLevelInput) -> UnivLevel {
-    UnivLevel::imax(
-        Arc::new(build_univ_level(left)),
-        Arc::new(build_univ_level(right)),
-    )
-}
-
 // -------------------------------------------------------------------------
 // Python bindings
 // -------------------------------------------------------------------------
@@ -151,19 +143,9 @@ pub fn univ_level_max(levels: Vec<UnivLevelInput>) -> PyResult<UnivLevel> {
     try_build_univ_level_max(levels)
 }
 
-/// Build an `imax` universe level from two inputs.
-#[pyfunction]
-pub fn univ_level_imax(left: UnivLevelInput, right: UnivLevelInput) -> PyResult<UnivLevel> {
-    Ok(UnivLevel::imax(
-        Arc::new(try_build_univ_level(left)?),
-        Arc::new(try_build_univ_level(right)?),
-    ))
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(univ_level, m)?)?;
     m.add_function(wrap_pyfunction!(univ_levels, m)?)?;
     m.add_function(wrap_pyfunction!(univ_level_max, m)?)?;
-    m.add_function(wrap_pyfunction!(univ_level_imax, m)?)?;
     Ok(())
 }

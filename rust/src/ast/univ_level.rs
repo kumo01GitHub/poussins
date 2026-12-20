@@ -109,49 +109,6 @@ impl UnivLevelMax {
     }
 }
 
-#[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug)]
-pub struct UnivLevelIMax {
-    pub left: Arc<UnivLevel>,
-    pub right: Arc<UnivLevel>,
-}
-
-impl PartialEq for UnivLevelIMax {
-    fn eq(&self, other: &Self) -> bool {
-        (Arc::ptr_eq(&self.left, &other.left) || self.left == other.left)
-            && (Arc::ptr_eq(&self.right, &other.right) || self.right == other.right)
-    }
-}
-impl Eq for UnivLevelIMax {}
-
-impl std::hash::Hash for UnivLevelIMax {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.left.hash(state);
-        self.right.hash(state);
-    }
-}
-
-#[pymethods]
-impl UnivLevelIMax {
-    #[getter]
-    fn left(&self) -> UnivLevel {
-        (*self.left).clone()
-    }
-
-    #[getter]
-    fn right(&self) -> UnivLevel {
-        (*self.right).clone()
-    }
-
-    fn __str__(&self) -> String {
-        UnivLevel::IMax(Arc::new(self.clone())).to_string()
-    }
-
-    fn __repr__(&self) -> String {
-        self.__str__()
-    }
-}
-
 // ---------------------------------------------------------------------------
 // UnivLevel enum — mirrors the Expr pattern
 // ---------------------------------------------------------------------------
@@ -162,14 +119,16 @@ impl UnivLevelIMax {
 /// - `Succ(Arc<…>)`       — Successor of a level.
 /// - `Param(…)`           — Named universe parameter.
 /// - `Max(Arc<…>)`        — Maximum of two levels.
-/// - `IMax(Arc<…>)`       — Impredicative maximum of two levels.
+///
+/// Universe parameters range over levels `>= 1` (Type levels) only; `Zero`
+/// is `Prop` and is never the value of a parameter. Hence every level is
+/// either definitely zero or definitely `>= 1`, and no `imax` is needed.
 #[derive(Clone, Debug)]
 pub enum UnivLevel {
     Zero(UnivLevelZero),
     Succ(Arc<UnivLevelSucc>),
     Param(UnivLevelParam),
     Max(Arc<UnivLevelMax>),
-    IMax(Arc<UnivLevelIMax>),
 }
 
 impl UnivLevel {
@@ -192,11 +151,6 @@ impl UnivLevel {
     pub fn max(left: Arc<UnivLevel>, right: Arc<UnivLevel>) -> Self {
         Self::Max(Arc::new(UnivLevelMax { left, right }))
     }
-
-    /// Create an imax universe level.
-    pub fn imax(left: Arc<UnivLevel>, right: Arc<UnivLevel>) -> Self {
-        Self::IMax(Arc::new(UnivLevelIMax { left, right }))
-    }
 }
 
 impl PartialEq for UnivLevel {
@@ -206,7 +160,6 @@ impl PartialEq for UnivLevel {
             (Self::Succ(a), Self::Succ(b)) => Arc::ptr_eq(a, b) || a == b,
             (Self::Param(a), Self::Param(b)) => a == b,
             (Self::Max(a), Self::Max(b)) => Arc::ptr_eq(a, b) || a == b,
-            (Self::IMax(a), Self::IMax(b)) => Arc::ptr_eq(a, b) || a == b,
             _ => false,
         }
     }
@@ -222,7 +175,6 @@ impl std::hash::Hash for UnivLevel {
             Self::Succ(s) => s.hash(state),
             Self::Param(p) => p.hash(state),
             Self::Max(m) => m.hash(state),
-            Self::IMax(im) => im.hash(state),
         }
     }
 }
@@ -277,13 +229,6 @@ impl Display for UnivLevel {
                         tasks.push(Task::Level(&max.left));
                         tasks.push(Task::Text("max("));
                     }
-                    UnivLevel::IMax(imax) => {
-                        tasks.push(Task::Text(")"));
-                        tasks.push(Task::Level(&imax.right));
-                        tasks.push(Task::Text(", "));
-                        tasks.push(Task::Level(&imax.left));
-                        tasks.push(Task::Text("imax("));
-                    }
                 },
                 Task::Text(text) => write!(f, "{text}")?,
                 Task::Number(value) => write!(f, "{value}")?,
@@ -331,16 +276,6 @@ impl Drop for UnivLevel {
                         }
                     }
                 }
-                UnivLevel::IMax(im) => {
-                    if let Some(inner_im) = Arc::get_mut(im) {
-                        if let Some(inner) = Arc::get_mut(&mut inner_im.left) {
-                            stack.push(std::mem::replace(inner, UnivLevel::zero()));
-                        }
-                        if let Some(inner) = Arc::get_mut(&mut inner_im.right) {
-                            stack.push(std::mem::replace(inner, UnivLevel::zero()));
-                        }
-                    }
-                }
                 UnivLevel::Zero(_) | UnivLevel::Param(_) => {}
             }
         }
@@ -368,7 +303,6 @@ impl<'py> IntoPyObject<'py> for UnivLevel {
             UnivLevel::Succ(ref s) => (**s).clone().into_pyobject(py).map(Bound::into_any),
             UnivLevel::Param(ref p) => p.clone().into_pyobject(py).map(Bound::into_any),
             UnivLevel::Max(ref m) => (**m).clone().into_pyobject(py).map(Bound::into_any),
-            UnivLevel::IMax(ref im) => (**im).clone().into_pyobject(py).map(Bound::into_any),
         }
     }
 }
@@ -384,7 +318,6 @@ enum PyUnivLevelRef<'py> {
     Succ(PyRef<'py, UnivLevelSucc>),
     Param(PyRef<'py, UnivLevelParam>),
     Max(PyRef<'py, UnivLevelMax>),
-    IMax(PyRef<'py, UnivLevelIMax>),
 }
 
 impl<'a, 'py> FromPyObject<'a, 'py> for UnivLevel {
@@ -397,13 +330,12 @@ impl<'a, 'py> FromPyObject<'a, 'py> for UnivLevel {
                 PyUnivLevelRef::Succ(s) => Ok(UnivLevel::Succ(Arc::new((*s).clone()))),
                 PyUnivLevelRef::Param(p) => Ok(UnivLevel::Param((*p).clone())),
                 PyUnivLevelRef::Max(m) => Ok(UnivLevel::Max(Arc::new((*m).clone()))),
-                PyUnivLevelRef::IMax(im) => Ok(UnivLevel::IMax(Arc::new((*im).clone()))),
             },
             Err(_) => {
                 let type_name = ob.get_type().name()?;
                 Err(PyTypeError::new_err(format!(
                     "Expected a UnivLevel variant (UnivLevelZero, UnivLevelSucc, \
-                     UnivLevelParam, UnivLevelMax, UnivLevelIMax), got {type_name}"
+                     UnivLevelParam, UnivLevelMax), got {type_name}"
                 )))
             }
         }
@@ -425,11 +357,6 @@ pub(crate) fn to_py_data<'py>(py: Python<'py>, level: &UnivLevel) -> PyResult<Py
             "max".into_pyobject(py)?.unbind().into_any(),
             to_py_data(py, &max.left)?,
             to_py_data(py, &max.right)?,
-        ],
-        UnivLevel::IMax(imax) => vec![
-            "imax".into_pyobject(py)?.unbind().into_any(),
-            to_py_data(py, &imax.left)?,
-            to_py_data(py, &imax.right)?,
         ],
     };
     Ok(PyTuple::new(py, fields)?.unbind().into_any())
@@ -454,9 +381,6 @@ pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<UnivLevel> {
             fields[1].bind(data.py()).extract::<String>()?,
         )),
         "max" if fields.len() == 3 => Ok(UnivLevel::max(Arc::new(child(1)?), Arc::new(child(2)?))),
-        "imax" if fields.len() == 3 => {
-            Ok(UnivLevel::imax(Arc::new(child(1)?), Arc::new(child(2)?)))
-        }
         _ => Err(PyTypeError::new_err("Invalid universe level data")),
     }
 }
@@ -484,7 +408,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<UnivLevelSucc>()?;
     m.add_class::<UnivLevelParam>()?;
     m.add_class::<UnivLevelMax>()?;
-    m.add_class::<UnivLevelIMax>()?;
     m.add_function(wrap_pyfunction!(py_univ_level_to_data, m)?)?;
     m.add_function(wrap_pyfunction!(py_univ_level_from_data, m)?)?;
     Ok(())

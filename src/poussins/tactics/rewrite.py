@@ -25,6 +25,7 @@ from .helpers import (
     infer_sort_level,
     require_current_goal,
     requires_active_goal,
+    select_recursor,
 )
 
 EQ_APP_ARG_COUNT = 3
@@ -86,7 +87,6 @@ def rewrite(
     recs = manager.env().get_recs(EQ_SPEC.name)
     if not recs:
         raise TacticError(f"Missing recursor declaration for '{EQ_SPEC.name}'.")
-    rec_name = recs[0].name
 
     if symm:
         from_expr, to_expr = rhs, lhs
@@ -137,10 +137,12 @@ def rewrite(
 
         minor_var = generate_unique_name("rw.hyp")
         minor_refl = lam([(minor_var, old_ty)], var(minor_var))
-        rec_levels = [*eq_levels, infer_sort_level(old_ty, manager)]
+        rec_decl, rec_levels = select_recursor(
+            recs, infer_sort_level(old_ty, manager), eq_levels
+        )
 
         rewritten_hyp = app(
-            const_(rec_name, univ_levels=rec_levels),
+            const_(rec_decl.name, univ_levels=rec_levels),
             eq_type,
             from_expr,
             motive,
@@ -183,10 +185,12 @@ def rewrite(
     )
     motive = lam([(y_name, eq_type), (h_name, eq_to_y)], motive_body)
 
-    rec_levels = [*eq_levels, infer_sort_level(goal.statement, manager)]
+    rec_decl, rec_levels = select_recursor(
+        recs, infer_sort_level(goal.statement, manager), eq_levels
+    )
     next_goal, mvar = subgoal(new_stmt, local_context=goal.local_context)
     assignment = app(
-        const_(rec_name, univ_levels=rec_levels),
+        const_(rec_decl.name, univ_levels=rec_levels),
         eq_type,
         to_expr,
         motive,

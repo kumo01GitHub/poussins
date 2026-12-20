@@ -9,7 +9,6 @@ from ..core import (
     InductiveDecl,
     LocalDecl,
     ProofManager,
-    RecursorDecl,
     app,
     const_,
     decompose_app,
@@ -29,6 +28,7 @@ from .helpers import (
     infer_sort_level,
     require_current_goal,
     requires_active_goal,
+    select_recursor,
 )
 
 
@@ -68,21 +68,17 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
     recs = env.get_recs(ind_head_name)
     if not recs:
         raise TacticError(f"Missing recursor declaration for '{ind_head_name}'.")
-    recursor_decl: RecursorDecl = recs[0]
+    elim_level = infer_sort_level(current_goal.statement, manager)
+    ind_levels = (
+        list(hypothesis_type.levels) if isinstance(hypothesis_type, EConst) else []
+    )
+    recursor_decl, rec_levels = select_recursor(recs, elim_level, ind_levels)
 
     _, raw_hyp_args = decompose_app(hypothesis_type)
     hypothesis_args = list(raw_hyp_args)
     num_params = recursor_decl.num_params
     num_indices = recursor_decl.num_indices
 
-    ind_levels = (
-        list(hypothesis_type.levels) if isinstance(hypothesis_type, EConst) else []
-    )
-    if len(recursor_decl.level_params) > len(ind_levels):
-        elim_level = infer_sort_level(current_goal.statement, manager)
-        rec_levels = [elim_level, *ind_levels]
-    else:
-        rec_levels = ind_levels
 
     motive_var = generate_unique_name("induction.motive")
     motive_body = subst_fvars(current_goal.statement, {hyp_name: var(motive_var)})
