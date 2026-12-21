@@ -78,16 +78,6 @@ impl PartialEq for Literal {
 
 impl Eq for Literal {}
 
-impl std::hash::Hash for Literal {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(self).hash(state);
-        match self {
-            Self::Nat(n) => n.hash(state),
-            Self::String(s) => s.hash(state),
-        }
-    }
-}
-
 impl Display for Literal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -137,28 +127,28 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ESort {
     #[pyo3(get)]
     pub level: univ_level::UnivLevel,
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EFVar {
     #[pyo3(get)]
     pub name: String,
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EBVar {
     #[pyo3(get)]
     pub idx: usize,
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EConst {
     #[pyo3(get)]
     pub name: String,
@@ -182,13 +172,6 @@ impl PartialEq for EApp {
     }
 }
 impl Eq for EApp {}
-
-impl std::hash::Hash for EApp {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.f.hash(state);
-        self.arg.hash(state);
-    }
-}
 
 #[pymethods]
 impl EApp {
@@ -231,14 +214,6 @@ impl PartialEq for ELam {
 }
 impl Eq for ELam {}
 
-impl std::hash::Hash for ELam {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.var.hash(state);
-        self.t.hash(state);
-        self.body.hash(state);
-    }
-}
-
 #[pymethods]
 impl ELam {
     #[getter]
@@ -279,14 +254,6 @@ impl PartialEq for EPi {
     }
 }
 impl Eq for EPi {}
-
-impl std::hash::Hash for EPi {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.var.hash(state);
-        self.t.hash(state);
-        self.body.hash(state);
-    }
-}
 
 #[pymethods]
 impl EPi {
@@ -331,15 +298,6 @@ impl PartialEq for ELet {
 }
 impl Eq for ELet {}
 
-impl std::hash::Hash for ELet {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.var.hash(state);
-        self.t.hash(state);
-        self.value.hash(state);
-        self.body.hash(state);
-    }
-}
-
 #[pymethods]
 impl ELet {
     #[getter]
@@ -367,7 +325,7 @@ impl ELet {
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ELit {
     pub lit: Literal,
 }
@@ -389,7 +347,7 @@ impl ELit {
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EMVar {
     #[pyo3(get)]
     pub id: String,
@@ -558,24 +516,6 @@ impl PartialEq for Expr {
 }
 
 impl Eq for Expr {}
-
-impl std::hash::Hash for Expr {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(self).hash(state);
-        match self {
-            Self::Sort(s) => s.hash(state),
-            Self::FVar(f) => f.hash(state),
-            Self::BVar(b) => b.hash(state),
-            Self::Const(c) => c.hash(state),
-            Self::App(a) => a.hash(state),
-            Self::Lam(l) => l.hash(state),
-            Self::Pi(p) => p.hash(state),
-            Self::Let(l) => l.hash(state),
-            Self::Lit(l) => l.hash(state),
-            Self::MVar(m) => m.hash(state),
-        }
-    }
-}
 
 impl Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

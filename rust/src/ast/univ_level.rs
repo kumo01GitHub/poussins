@@ -10,7 +10,7 @@ use pyo3::types::{PyAny, PyTuple};
 // ---------------------------------------------------------------------------
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnivLevelZero;
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -25,12 +25,6 @@ impl PartialEq for UnivLevelSucc {
     }
 }
 impl Eq for UnivLevelSucc {}
-
-impl std::hash::Hash for UnivLevelSucc {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.pred.hash(state);
-    }
-}
 
 #[pymethods]
 impl UnivLevelSucc {
@@ -49,7 +43,7 @@ impl UnivLevelSucc {
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnivLevelParam {
     #[pyo3(get)]
     pub name: String,
@@ -80,13 +74,6 @@ impl PartialEq for UnivLevelMax {
     }
 }
 impl Eq for UnivLevelMax {}
-
-impl std::hash::Hash for UnivLevelMax {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.left.hash(state);
-        self.right.hash(state);
-    }
-}
 
 #[pymethods]
 impl UnivLevelMax {
@@ -166,18 +153,6 @@ impl PartialEq for UnivLevel {
 }
 
 impl Eq for UnivLevel {}
-
-impl std::hash::Hash for UnivLevel {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(self).hash(state);
-        match self {
-            Self::Zero(z) => z.hash(state),
-            Self::Succ(s) => s.hash(state),
-            Self::Param(p) => p.hash(state),
-            Self::Max(m) => m.hash(state),
-        }
-    }
-}
 
 impl Display for UnivLevel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

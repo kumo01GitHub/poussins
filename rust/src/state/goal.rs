@@ -18,8 +18,8 @@ use crate::ast::expr::Expr;
 ///
 /// `value == None` represents a local hypothesis; `value == Some(_)` represents
 /// a local `let` binding with a definition value.
-#[pyclass(module = "poussins._core", eq, frozen, hash, get_all)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[pyclass(module = "poussins._core", eq, frozen, get_all)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalDecl {
     pub name: String,
     pub ty: Expr,
