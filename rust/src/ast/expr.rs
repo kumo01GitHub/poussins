@@ -806,6 +806,17 @@ fn string_value(expr: &Expr) -> Option<Vec<u32>> {
     let mut current = expr;
     let mut code_points = Vec::new();
     loop {
+        // A literal tail folds into the constructor form before it, the
+        // same way `Nat.succ` folds into a Nat literal in `nat_value`.
+        // This is the shape iota peeling produces: one cons cell whose
+        // tail is the remaining literal.
+        if let Expr::Lit(lit) = current {
+            if let Literal::String(rest) = &lit.lit {
+                code_points.extend_from_slice(rest);
+                return Some(code_points);
+            }
+            return None;
+        }
         let Expr::App(app3) = current else {
             return None;
         };
