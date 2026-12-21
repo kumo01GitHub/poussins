@@ -5,35 +5,12 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyTuple};
 
-/// Structural equality for the Python-facing level variants: `==` in
-/// Python must compare level structure, not object identity (the Rust
-/// `PartialEq` already does; only the `__eq__` slot was missing).
-fn level_eq(py: Python<'_>, level: &UnivLevel, other: &Bound<'_, PyAny>) -> Py<PyAny> {
-    match other.extract::<UnivLevel>() {
-        Ok(other_level) => (level == &other_level)
-            .into_pyobject(py)
-            .unwrap()
-            .to_owned()
-            .into_any()
-            .unbind(),
-        Err(_) => py.NotImplemented(),
-    }
-}
-
-fn level_hash(level: &UnivLevel) -> isize {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    level.hash(&mut hasher);
-    let hash = hasher.finish() as isize;
-    if hash == -1 { -2 } else { hash }
-}
-
 // ---------------------------------------------------------------------------
 // Struct variants (each is a #[pyclass] exposed to Python)
 // ---------------------------------------------------------------------------
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnivLevelZero;
 
 #[pyclass(module = "poussins._core", frozen)]
@@ -49,25 +26,11 @@ impl PartialEq for UnivLevelSucc {
 }
 impl Eq for UnivLevelSucc {}
 
-impl std::hash::Hash for UnivLevelSucc {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.pred.hash(state);
-    }
-}
-
 #[pymethods]
 impl UnivLevelSucc {
     #[getter]
     fn pred(&self) -> UnivLevel {
         (*self.pred).clone()
-    }
-
-    fn __eq__(&self, py: Python<'_>, other: Bound<'_, PyAny>) -> Py<PyAny> {
-        level_eq(py, &UnivLevel::Succ(Arc::new(self.clone())), &other)
-    }
-
-    fn __hash__(&self) -> isize {
-        level_hash(&UnivLevel::Succ(Arc::new(self.clone())))
     }
 
     fn __str__(&self) -> String {
@@ -80,7 +43,7 @@ impl UnivLevelSucc {
 }
 
 #[pyclass(module = "poussins._core", frozen)]
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnivLevelParam {
     #[pyo3(get)]
     pub name: String,
@@ -88,14 +51,6 @@ pub struct UnivLevelParam {
 
 #[pymethods]
 impl UnivLevelParam {
-    fn __eq__(&self, py: Python<'_>, other: Bound<'_, PyAny>) -> Py<PyAny> {
-        level_eq(py, &UnivLevel::Param(self.clone()), &other)
-    }
-
-    fn __hash__(&self) -> isize {
-        level_hash(&UnivLevel::Param(self.clone()))
-    }
-
     fn __str__(&self) -> String {
         UnivLevel::Param(self.clone()).to_string()
     }
@@ -120,13 +75,6 @@ impl PartialEq for UnivLevelMax {
 }
 impl Eq for UnivLevelMax {}
 
-impl std::hash::Hash for UnivLevelMax {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.left.hash(state);
-        self.right.hash(state);
-    }
-}
-
 #[pymethods]
 impl UnivLevelMax {
     #[getter]
@@ -137,14 +85,6 @@ impl UnivLevelMax {
     #[getter]
     fn right(&self) -> UnivLevel {
         (*self.right).clone()
-    }
-
-    fn __eq__(&self, py: Python<'_>, other: Bound<'_, PyAny>) -> Py<PyAny> {
-        level_eq(py, &UnivLevel::Max(Arc::new(self.clone())), &other)
-    }
-
-    fn __hash__(&self) -> isize {
-        level_hash(&UnivLevel::Max(Arc::new(self.clone())))
     }
 
     fn __str__(&self) -> String {
@@ -214,18 +154,6 @@ impl PartialEq for UnivLevel {
 
 impl Eq for UnivLevel {}
 
-impl std::hash::Hash for UnivLevel {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(self).hash(state);
-        match self {
-            Self::Zero(z) => z.hash(state),
-            Self::Succ(s) => s.hash(state),
-            Self::Param(p) => p.hash(state),
-            Self::Max(m) => m.hash(state),
-        }
-    }
-}
-
 impl Display for UnivLevel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         const MAX_DISPLAY_TASKS: usize = 250_000;
@@ -287,14 +215,6 @@ impl Display for UnivLevel {
 
 #[pymethods]
 impl UnivLevelZero {
-    fn __eq__(&self, py: Python<'_>, other: Bound<'_, PyAny>) -> Py<PyAny> {
-        level_eq(py, &UnivLevel::Zero(self.clone()), &other)
-    }
-
-    fn __hash__(&self) -> isize {
-        level_hash(&UnivLevel::Zero(self.clone()))
-    }
-
     fn __str__(&self) -> String {
         UnivLevel::Zero(self.clone()).to_string()
     }
