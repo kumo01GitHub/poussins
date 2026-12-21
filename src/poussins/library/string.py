@@ -19,6 +19,8 @@ from ..core import (
     pi,
 )
 
+# 0x10FFFF = 1114111 in decimal, which is how the bound appears in
+# tactic contexts (``le_max : Nat.le value Nat(1114111)``).
 MAX_UNICODE_CODE_POINT = 0x10FFFF
 
 # The bound as an Expr constant, so the specification below references
