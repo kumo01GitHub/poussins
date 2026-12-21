@@ -345,6 +345,8 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 - `Inductive`: base class for inductive data types.
 - `Nat`: built-in natural number DSL.
 - `Quot[relation]`: quotient type DSL.
+- `UnicodeCodePoint(97)` / `UnicodeCodePoint(0x61)`: concrete code point (the `le_max` constraint proof is synthesized); `UnicodeCodePoint("c")` is a variable, `UnicodeCodePoint.from_char("a")` builds from one character, and building from a Nat expression requires `le_max=proof`.
+- `String("s")`: string variable; `String.literal("hello")` / `String.lit("hello")`: string literal.
 - `Definition` / `definitions.Eq`: definition wrappers.
 - `Axiom`: accepted proposition without proof.
 - `declare_inductive(env, spec)`: register custom inductive declaration.

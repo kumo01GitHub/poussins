@@ -29,12 +29,12 @@ UNICODE_CODE_POINT_SPEC = InductiveSpec(
             "UnicodeCodePoint.mk",
             pi(
                 (
-                    ("n", const_("Nat")),
+                    ("value", const_("Nat")),
                     (
-                        "h",
+                        "le_max",
                         app(
                             const_("Nat.le"),
-                            "n",
+                            "value",
                             lit(MAX_UNICODE_CODE_POINT),
                         ),
                     ),

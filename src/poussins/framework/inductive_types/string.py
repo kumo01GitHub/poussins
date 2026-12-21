@@ -10,33 +10,174 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ...core import SORT_TYPE, Expr, UnivLevel, app, const_, lit
+from ...core import (
+    SORT_TYPE,
+    EConst,
+    ELit,
+    Expr,
+    UnivLevel,
+    app,
+    const_,
+    decompose_app,
+    lam,
+    lit,
+    var,
+)
 from ...library import STRING_SPEC, UNICODE_CODE_POINT_SPEC
+from ...library.string import MAX_UNICODE_CODE_POINT
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
+
+
+def _le_max_proof(code: int) -> Expr:
+    """Synthesize the ``Nat.le code 0x10FFFF`` proof for a concrete code.
+
+    ``Nat.le n m`` is ``Exists k, Nat.add n k = m``, so the proof is
+    ``Exists.intro (0x10FFFF - code) (Eq.refl 0x10FFFF)``.
+    """
+    predicate = lam(
+        (("k", const_("Nat")),),
+        app(
+            const_("Eq", univ_levels=(SORT_TYPE.level,)),
+            const_("Nat"),
+            app(const_("Nat.add"), lit(code), "k"),
+            lit(MAX_UNICODE_CODE_POINT),
+        ),
+    )
+    return app(
+        const_("Exists.intro", univ_levels=(SORT_TYPE.level,)),
+        const_("Nat"),
+        predicate,
+        lit(MAX_UNICODE_CODE_POINT - code),
+        app(
+            const_("Eq.refl", univ_levels=(SORT_TYPE.level,)),
+            const_("Nat"),
+            lit(MAX_UNICODE_CODE_POINT),
+        ),
+    )
+
+
+def _nat_constructor_value(expr: Expr) -> int | None:
+    """Return the value of a Nat.zero/Nat.succ chain, if it is one."""
+    value = 0
+    current = expr
+    while True:
+        head, args = decompose_app(current)
+        if not isinstance(head, EConst):
+            return None
+        if head.name == "Nat.zero" and not args:
+            return value
+        if head.name == "Nat.succ" and len(args) == 1:
+            value += 1
+            if value > MAX_UNICODE_CODE_POINT:
+                return value
+            current = args[0]
+            continue
+        return None
 
 
 @dataclass(frozen=True, init=False)
 @inductive_type(spec=UNICODE_CODE_POINT_SPEC)
 class UnicodeCodePoint(Inductive):
-    """Immutable wrapper for Unicode code point expressions."""
+    """Immutable wrapper for Unicode code point expressions.
+
+    The constructor is the entry point, like ``Quot``:
+
+    - ``UnicodeCodePoint(97)`` / ``UnicodeCodePoint(0x61)``: a concrete
+      code point; the ``le_max`` constraint proof is synthesized.
+    - ``UnicodeCodePoint("c")``: a variable.
+    - ``UnicodeCodePoint(expr, le_max=proof)``: built from a Nat
+      expression (``Inductive`` or ``Expr``) whose value is not a
+      concrete literal; the constraint proof must be supplied, since
+      it cannot be computed from a variable.
+    """
 
     MK_IDX: ClassVar[int] = 0
 
-    @classmethod
-    def mk(cls, n: Inductive | Expr, proof: Inductive | Expr) -> UnicodeCodePoint:
-        """Construct a code point from a natural number and a bound proof."""
-        env = cls.env()
-        return cls(
+    def __init__(
+        self,
+        value: int | str | Inductive | Expr,
+        *,
+        le_max: Inductive | Expr | None = None,
+    ) -> None:
+        """Construct a code point, a variable, or wrap an expression."""
+        if isinstance(value, str):
+            if le_max is not None:
+                raise TypeError(
+                    "le_max cannot be given for a UnicodeCodePoint variable."
+                )
+            object.__setattr__(self, "value", var(value))
+            return
+
+        code: int | None = None
+        if isinstance(value, bool):
+            raise TypeError("UnicodeCodePoint does not accept bool.")
+        if isinstance(value, int):
+            code = value
+        elif isinstance(value, (Inductive, Expr)):
+            expr = self.to_expr(value)
+            if isinstance(expr, ELit):
+                if not isinstance(expr.lit, int):
+                    raise TypeError(
+                        "UnicodeCodePoint expression must be a Nat literal, "
+                        "got a string literal."
+                    )
+                code = expr.lit
+            else:
+                code = _nat_constructor_value(expr)
+
+        if code is not None:
+            if not 0 <= code <= MAX_UNICODE_CODE_POINT:
+                raise ValueError(
+                    f"Unicode code point must be in "
+                    f"0..0x{MAX_UNICODE_CODE_POINT:X}, got {code}."
+                )
+            value_expr: Expr = lit(code)
+            proof_expr = (
+                self.to_expr(le_max) if le_max is not None else _le_max_proof(code)
+            )
+        else:
+            if le_max is None:
+                raise TypeError(
+                    "Building a UnicodeCodePoint from a Nat expression "
+                    "requires the le_max constraint proof: "
+                    "UnicodeCodePoint(expr, le_max=proof)."
+                )
+            value_expr = self.to_expr(value)
+            proof_expr = self.to_expr(le_max)
+
+        env = type(self).env()
+        object.__setattr__(
+            self,
+            "value",
             app(
                 const_(
-                    cls.constructor_name(cls.MK_IDX),
+                    self.constructor_name(self.MK_IDX),
                     env=env if env is not None else STANDARD_ENV,
                 ),
-                cls.to_expr(n),
-                cls.to_expr(proof),
-            )
+                value_expr,
+                proof_expr,
+            ),
         )
+
+    @classmethod
+    def mk(
+        cls,
+        value: int | str | Inductive | Expr,
+        *,
+        le_max: Inductive | Expr | None = None,
+    ) -> UnicodeCodePoint:
+        """Construct a code point; alias of the constructor, like Quot."""
+        return cls(value, le_max=le_max)
+
+    @classmethod
+    def from_char(cls, char: str) -> UnicodeCodePoint:
+        """Construct a code point from a one-character Python string."""
+        if len(char) != 1:
+            raise ValueError(
+                f"from_char expects exactly one character, got {len(char)}."
+            )
+        return cls(ord(char))
 
 
 @dataclass(frozen=True, init=False)
@@ -44,7 +185,8 @@ class String(Inductive):
     """Immutable wrapper for string expressions.
 
     ``String("s")`` is a variable, like the other inductive wrappers;
-    use ``String.literal("hello")`` for a string literal.
+    use ``String.literal("hello")`` (alias ``String.lit``) for a
+    string literal.
     """
 
     @classmethod
@@ -65,3 +207,8 @@ class String(Inductive):
     def literal(cls, value: str) -> String:
         """Construct a string literal from a Python string."""
         return cls(lit(value))
+
+    @classmethod
+    def lit(cls, value: str) -> String:
+        """Construct a string literal; alias of ``literal``."""
+        return cls.literal(value)
