@@ -13,6 +13,7 @@ from ..core import (
     const_,
     decompose_app,
     instantiate_bvar,
+    instantiate_univ_level,
     lam,
     subgoal,
     subst_fvars,
@@ -69,9 +70,8 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
     if not recs:
         raise TacticError(f"Missing recursor declaration for '{ind_head_name}'.")
     elim_level = infer_sort_level(current_goal.statement, manager)
-    ind_levels = (
-        list(hypothesis_type.levels) if isinstance(hypothesis_type, EConst) else []
-    )
+    head, _ = decompose_app(hypothesis_type)
+    ind_levels = list(head.levels) if isinstance(head, EConst) else []
     recursor_decl, rec_levels = select_recursor(recs, elim_level, ind_levels)
 
     _, raw_hyp_args = decompose_app(hypothesis_type)
@@ -92,8 +92,10 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
             raise TacticError(f"'{ctor_decl.name}' is not a constructor declaration.")
 
         used_names: set[str] = set()
-        ctor_const = const_(ctor_decl.name, env=env)
-        current_type = ctor_decl.ty
+        ctor_const = const_(ctor_decl.name, env=env, univ_levels=ind_levels)
+        current_type = instantiate_univ_level(
+            ctor_decl.ty, ctor_decl.level_params, ind_levels
+        )
         branch_binders: list[tuple[str, Expr]] = []
         branch_expr: Expr = ctor_const
 
@@ -103,7 +105,7 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
             )
             used_names.add(arg_name)
             arg_fvar = var(arg_name)
-            branch_binders.append((arg_name, current_type.domain))
+            branch_binders.append((arg_name, current_type.t))
             branch_expr = app(branch_expr, arg_fvar)
             current_type = instantiate_bvar(current_type.body, arg_fvar)
 
