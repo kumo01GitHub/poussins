@@ -194,7 +194,7 @@ Definitional equality also includes:
 - eta-equivalence check (`Lam` vs non-`Lam`);
 - `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings;
 - `String` literal equivalence with `List UnicodeCodePoint` constructor
-  form, where `UnicodeCodePoint` is `mk (value : Nat) (le_max : Nat.le value 0x10FFFF)`
+  form, where `UnicodeCodePoint` is `mk (value : Nat) (le_max : Nat.le value UnicodeCodePoint.max)`
   and lone surrogates are ordinary code points, so Python `str` values
   round-trip losslessly. Encodability is a predicate on `String`, not a
   separate type. Recursor computation on a string literal peels one code

@@ -21,6 +21,15 @@ from ..core import (
 
 MAX_UNICODE_CODE_POINT = 0x10FFFF
 
+# The bound is a named constant declaration whose value is the literal,
+# so the inductive specification below references the constant instead
+# of embedding a literal, and contexts display the name.
+UNICODE_CODE_POINT_MAX_SPEC = DefinitionSpec(
+    name="UnicodeCodePoint.max",
+    ty=const_("Nat"),
+    value=lit(MAX_UNICODE_CODE_POINT),
+)
+
 UNICODE_CODE_POINT_SPEC = InductiveSpec(
     name="UnicodeCodePoint",
     ty=SORT_TYPE,
@@ -35,7 +44,7 @@ UNICODE_CODE_POINT_SPEC = InductiveSpec(
                         app(
                             const_("Nat.le"),
                             "value",
-                            lit(MAX_UNICODE_CODE_POINT),
+                            const_("UnicodeCodePoint.max"),
                         ),
                     ),
                 ),

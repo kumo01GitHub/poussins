@@ -29,6 +29,7 @@ from ..library import (
     STRING_SPEC,
     SUM_SPEC,
     TRUE_SPEC,
+    UNICODE_CODE_POINT_MAX_SPEC,
     UNICODE_CODE_POINT_SPEC,
     UNIT_SPEC,
     VECTOR_SPEC,
@@ -76,7 +77,8 @@ def create_standard_environment() -> Environment:
             # Finite
             FIN_SPEC,
             # String
-            UNICODE_CODE_POINT_SPEC,
+            UNICODE_CODE_POINT_MAX_SPEC,
+    UNICODE_CODE_POINT_SPEC,
             STRING_SPEC,
             # Product
             PROD_SPEC,
