@@ -59,7 +59,9 @@ from .._core import (
     decompose_pi,
     environment,
     free_var,
+    ind_cases_on_name,
     ind_rec_name,
+    ind_rec_on_name,
     infer,
     instantiate_bvar,
     instantiate_mvars,
@@ -219,6 +221,8 @@ __all__ = [
     "ind_rec_name",
     "cases_on_name",
     "rec_on_name",
+    "ind_cases_on_name",
+    "ind_rec_on_name",
     # ProofManager class
     "ProofManager",
     # Error classes

@@ -56,7 +56,7 @@ fn fresh_elab_fvar(prefix: &str) -> String {
 // inductive (`.ind` requires large elimination, `.casesOn` requires at
 // least one constructor). Where an environment is available, prefer the
 // metadata on `InductiveDecl` (`recursor_names`, `cases_on_name`,
-// `rec_on_name`).
+// `rec_on_name`, `ind_cases_on_name`, `ind_rec_on_name`).
 // ---------------------------------------------------------------------------
 
 /// Name of the primary recursor generated for an inductive: `<ind>.rec`.
@@ -72,18 +72,32 @@ pub fn ind_rec_name(inductive_name: &str) -> String {
     format!("{inductive_name}.ind")
 }
 
-/// Name of the `casesOn` auxiliary generated for an inductive:
+/// Name of the `casesOn` auxiliary derived from `<ind>.rec`:
 /// `<ind>.casesOn`.
 #[pyfunction]
 pub fn cases_on_name(inductive_name: &str) -> String {
     format!("{inductive_name}.casesOn")
 }
 
-/// Name of the `recOn` auxiliary generated for an inductive:
+/// Name of the `recOn` auxiliary derived from `<ind>.rec`:
 /// `<ind>.recOn`.
 #[pyfunction]
 pub fn rec_on_name(inductive_name: &str) -> String {
     format!("{inductive_name}.recOn")
+}
+
+/// Name of the `casesOn` auxiliary derived from `<ind>.ind`:
+/// `<ind>.indCasesOn`.
+#[pyfunction]
+pub fn ind_cases_on_name(inductive_name: &str) -> String {
+    format!("{inductive_name}.indCasesOn")
+}
+
+/// Name of the `recOn` auxiliary derived from `<ind>.ind`:
+/// `<ind>.indRecOn`.
+#[pyfunction]
+pub fn ind_rec_on_name(inductive_name: &str) -> String {
+    format!("{inductive_name}.indRecOn")
 }
 
 /// Choose a fresh elimination universe parameter name not colliding with `ind_level_params`.
@@ -227,8 +241,9 @@ pub(crate) fn elaborate_theorem(spec: &TheoremSpec) -> DefinitionDecl {
 /// constructors, recursors (`<name>.rec` for Type elimination and, when large
 /// elimination applies, `<name>.ind` for `Prop` elimination -- universe
 /// parameters are `>= 1`, so the elim parameter of `.rec` cannot be
-/// instantiated with `Prop`), and auxiliary eliminators (`<name>.casesOn`,
-/// `<name>.recOn`).
+/// instantiated with `Prop`), and the auxiliaries derived from each
+/// recursor (`<name>.casesOn` / `<name>.recOn`, and `<name>.indCasesOn` /
+/// `<name>.indRecOn` when large elimination applies).
 pub(crate) fn elaborate_inductive(
     env: &Environment,
     spec: &InductiveSpec,
@@ -300,6 +315,8 @@ pub(crate) fn elaborate_inductive(
         },
         cases_on_name: None,
         rec_on_name: None,
+        ind_cases_on_name: None,
+        ind_rec_on_name: None,
     };
 
     let ctor_decls: Vec<ConstructorDecl> = spec
@@ -328,19 +345,22 @@ pub(crate) fn elaborate_inductive(
     )?;
 
     // 4. Synthesize `casesOn` and `recOn` directly from `RecursorInfo` (no `env.clone()`).
-    let mut aux_defs = Vec::with_capacity(2);
+    let mut aux_defs = Vec::with_capacity(4);
     if !ctor_decls.is_empty() {
-        let cases_on = build_cases_on(&spec.name, &rec_info);
+        let cases_on = build_cases_on(&cases_on_name(&spec.name), &rec_info);
         ind_decl.cases_on_name = Some(cases_on.name.clone());
         aux_defs.push(cases_on);
     }
-    let rec_on = build_rec_on(&spec.name, &rec_info);
+    let rec_on = build_rec_on(&rec_on_name(&spec.name), &rec_info);
     ind_decl.rec_on_name = Some(rec_on.name.clone());
     aux_defs.push(rec_on);
 
     // 5. When large elimination applies, also synthesize the `Prop`
     //    eliminator `<name>.ind` (elim level fixed to `Sort(0)`, no elim
-    //    parameter), since `.rec`'s elim parameter ranges over levels >= 1.
+    //    parameter), since `.rec`'s elim parameter ranges over levels >= 1,
+    //    and derive `<name>.indCasesOn` / `<name>.indRecOn` from it, mirroring
+    //    step 4: `.casesOn`'s elim parameter cannot be instantiated with
+    //    `Prop`, so case analysis into `Prop` needs its own auxiliary.
     let mut rec_decls = vec![rec_info.decl];
     if allow_large_elim {
         let ind_rec_info = build_recursor_info(
@@ -355,6 +375,14 @@ pub(crate) fn elaborate_inductive(
             num_indices,
             &ctor_decls,
         )?;
+        if !ctor_decls.is_empty() {
+            let ind_cases_on = build_cases_on(&ind_cases_on_name(&spec.name), &ind_rec_info);
+            ind_decl.ind_cases_on_name = Some(ind_cases_on.name.clone());
+            aux_defs.push(ind_cases_on);
+        }
+        let ind_rec_on = build_rec_on(&ind_rec_on_name(&spec.name), &ind_rec_info);
+        ind_decl.ind_rec_on_name = Some(ind_rec_on.name.clone());
+        aux_defs.push(ind_rec_on);
         rec_decls.push(ind_rec_info.decl);
     }
 
@@ -700,9 +728,11 @@ fn build_recursor_info(
     })
 }
 
-/// Synthesize `<ind>.recOn` directly from [`RecursorInfo`].
-fn build_rec_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
-    let rec_on_name = rec_on_name(ind_name);
+/// Synthesize a `recOn` auxiliary (named `aux_name`) directly from
+/// [`RecursorInfo`]: the recursor with the major premise moved before the
+/// minor premises.
+fn build_rec_on(aux_name: &str, info: &RecursorInfo) -> DefinitionDecl {
+    let rec_on_name = aux_name.to_string();
     let rec_levels: Vec<UnivLevel> = info
         .decl
         .level_params
@@ -748,9 +778,12 @@ fn build_rec_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
     }
 }
 
-/// Synthesize `<ind>.casesOn` directly from [`RecursorInfo`].
-fn build_cases_on(ind_name: &str, info: &RecursorInfo) -> DefinitionDecl {
-    let cases_on_name = cases_on_name(ind_name);
+/// Synthesize a `casesOn` auxiliary (named `aux_name`) directly from
+/// [`RecursorInfo`]: case analysis without induction hypotheses, defined by
+/// wrapping each minor premise to discard the hypotheses the recursor
+/// supplies.
+fn build_cases_on(aux_name: &str, info: &RecursorInfo) -> DefinitionDecl {
+    let cases_on_name = aux_name.to_string();
     let rec_levels: Vec<UnivLevel> = info
         .decl
         .level_params
@@ -876,8 +909,9 @@ pub fn declare_theorem(env: &PyEnvironment, spec: &TheoremSpec) -> PyResult<()> 
 }
 
 /// Elaborate, kernel-validate, and atomically register an inductive type, its constructors,
-/// its recursors (`<name>.rec`, plus `<name>.ind` when large elimination applies), and its
-/// eliminators (`<name>.casesOn`, `<name>.recOn`) into `env`.
+/// its recursors (`<name>.rec`, plus `<name>.ind` when large elimination applies), and the
+/// auxiliaries derived from each recursor (`<name>.casesOn` / `<name>.recOn`, plus
+/// `<name>.indCasesOn` / `<name>.indRecOn` when large elimination applies) into `env`.
 #[pyfunction]
 pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<()> {
     let shared = env.shared();
@@ -897,5 +931,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ind_rec_name, m)?)?;
     m.add_function(wrap_pyfunction!(cases_on_name, m)?)?;
     m.add_function(wrap_pyfunction!(rec_on_name, m)?)?;
+    m.add_function(wrap_pyfunction!(ind_cases_on_name, m)?)?;
+    m.add_function(wrap_pyfunction!(ind_rec_on_name, m)?)?;
     Ok(())
 }
