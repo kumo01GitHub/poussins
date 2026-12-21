@@ -127,7 +127,7 @@ The kernel expression type is `Expr` with these constructors:
 - `Lam`: lambda abstraction terms.
 - `Pi`: dependent function types.
 - `Let`: local definitions (`let x := v in body`) with explicit typing.
-- `Lit`: compact literal payloads (`Nat`, `String`).
+- `Lit`: compact literal payloads (`Nat`, `String` as a sequence of Unicode code points).
 - `MVar`: metavariables (holes) used by elaboration/proof state.
 
 `Lit` and `Let` are both intentionally retained:
@@ -192,7 +192,15 @@ Definitional equality also includes:
 - universe algebra normalization/equality (`max`, `succ`; universe parameters range over levels >= 1, so there is no `imax`);
 - proof irrelevance (for `Prop`);
 - eta-equivalence check (`Lam` vs non-`Lam`);
-- `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings.
+- `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings;
+- `String` literal equivalence with `List UnicodeCodePoint` constructor
+  form, where `UnicodeCodePoint` is `mk (value : Nat) (le_max : Nat.le value 0x10FFFF)`
+  and lone surrogates are ordinary code points, so Python `str` values
+  round-trip losslessly. Encodability is a predicate on `String`, not a
+  separate type. Recursor computation on a string literal peels one code
+  point at a time, and `Nat.add` on two literals computes directly.
+  Literal inference requires the canonical `Nat` / `String` declaration to
+  exist in the environment.
 
 #### Intentionally not modeled as kernel reduction steps
 
@@ -202,6 +210,31 @@ Definitional equality also includes:
   not as a reduction rule.
 - **No full normalization in the kernel WHNF engine**: WHNF is the kernel
   contract; deeper normalization is layered in elaborator utilities when needed.
+
+### Literal intrinsic logic: where it lives
+
+Literal handling is deliberately spread across layers: each piece sits
+with the layer that owns the corresponding rule, so there is no single
+literal module. When changing literal behaviour, start from this map.
+
+| Concern | Location |
+|---|---|
+| Payload type, validation, Python bridge (`int`/`str` <-> `Literal`), display formatting and constructor-form recognition (`nat_value` / `string_value`), expression-data serialization (`lit_nat` / `lit_string`) | `rust/src/ast/expr.rs` |
+| `lit()` builder exposed to Python | `rust/src/builders/expr.rs`, `src/poussins/_core.pyi`, `src/poussins/core/__init__.py` |
+| Literal type inference (canonical `Nat` / `String` declaration must exist) | `rust/src/kernel/inference.rs` (`infer_literal`) |
+| Definitional equality with constructor form (peeling) | `rust/src/kernel/equality.rs` (`is_nat_literal_equivalent`, `is_string_literal_equivalent`) |
+| Recursor iota peeling, synthesized `le_max` proof, `Nat.add` literal acceleration | `rust/src/kernel/reduction.rs` (`string_literal_constructor`, WHNF) |
+| Unification of a literal with its one-step constructor form | `rust/src/elaborator/unification.rs` |
+| Literal as a leaf in elaborator calculation | `rust/src/elaborator/calc.rs` |
+| Library declarations (`Nat.le`, `UnicodeCodePoint`, `String`) | `src/poussins/library/nat.py`, `src/poussins/library/string.py` |
+| Framework construction and proof synthesis for concrete code points | `src/poussins/framework/inductive_types/string.py` |
+
+The kernel pieces assume the canonical declaration names (`Nat.zero`,
+`Nat.succ`, `Nat.add`, `List.nil`, `List.cons`, `UnicodeCodePoint.mk`,
+`Exists.intro`, `Eq.refl`), the same way literal inference assumes the
+canonical `Nat` / `String` types. Adding a new literal kind means
+touching every row above; changing only display or only the Python
+bridge stays in `ast/expr.rs`.
 
 ### Python Library Specs
 

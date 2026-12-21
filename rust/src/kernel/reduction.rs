@@ -13,8 +13,9 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal};
+use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal, UNICODE_CODE_POINT_MAX};
 use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
+use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
@@ -86,6 +87,80 @@ pub(crate) fn delta(env: &Environment, c: &EConst) -> Option<Expr> {
     ))
 }
 
+/// One-step constructor form of a `String` literal: `List.nil` for the
+/// empty string, otherwise `List.cons` with a `UnicodeCodePoint.mk` head
+/// and the remaining literal as tail. The bound proof is
+/// `Exists.intro (max - code) (Eq.refl max)`, which type-checks against
+/// `Nat.le code max` by the `Nat.add` literal acceleration in WHNF.
+pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
+    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
+    let code_point_ty = Arc::new(Expr::const_("UnicodeCodePoint", vec![]));
+    let Some((&code, rest)) = code_points.split_first() else {
+        return Arc::new(Expr::app(
+            Arc::new(Expr::const_("List.nil", type_level())),
+            code_point_ty,
+        ));
+    };
+    let max = u64::from(UNICODE_CODE_POINT_MAX);
+    let code_nat = Arc::new(Expr::lit(Literal::Nat(u64::from(code))));
+    let predicate = Arc::new(Expr::lam(
+        "k",
+        Arc::new(Expr::const_("Nat", vec![])),
+        Arc::new(Expr::app(
+            Arc::new(Expr::app(
+                Arc::new(Expr::app(
+                    Arc::new(Expr::const_("Eq", type_level())),
+                    Arc::new(Expr::const_("Nat", vec![])),
+                )),
+                Arc::new(Expr::app(
+                    Arc::new(Expr::app(
+                        Arc::new(Expr::const_("Nat.add", vec![])),
+                        Arc::clone(&code_nat),
+                    )),
+                    Arc::new(Expr::bvar(0)),
+                )),
+            )),
+            Arc::new(Expr::lit(Literal::Nat(max))),
+        )),
+    ));
+    let proof = Arc::new(Expr::app(
+        Arc::new(Expr::app(
+            Arc::new(Expr::app(
+                Arc::new(Expr::app(
+                    Arc::new(Expr::const_("Exists.intro", type_level())),
+                    Arc::new(Expr::const_("Nat", vec![])),
+                )),
+                predicate,
+            )),
+            Arc::new(Expr::lit(Literal::Nat(max - u64::from(code)))),
+        )),
+        Arc::new(Expr::app(
+            Arc::new(Expr::app(
+                Arc::new(Expr::const_("Eq.refl", type_level())),
+                Arc::new(Expr::const_("Nat", vec![])),
+            )),
+            Arc::new(Expr::lit(Literal::Nat(max))),
+        )),
+    ));
+    let head = Arc::new(Expr::app(
+        Arc::new(Expr::app(
+            Arc::new(Expr::const_("UnicodeCodePoint.mk", vec![])),
+            code_nat,
+        )),
+        proof,
+    ));
+    Arc::new(Expr::app(
+        Arc::new(Expr::app(
+            Arc::new(Expr::app(
+                Arc::new(Expr::const_("List.cons", type_level())),
+                code_point_ty,
+            )),
+            head,
+        )),
+        Arc::new(Expr::lit(Literal::String(rest.to_vec()))),
+    ))
+}
+
 /// 1-step iota reduction: recursor computation rule on a constructor major premise.
 ///
 /// Expected argument layout in `spine` (where `spine.last()` is argument 0):
@@ -126,7 +201,7 @@ pub(crate) fn iota(
                 Arc::new(Expr::const_("Nat.succ", vec![])),
                 Arc::new(Expr::lit(Literal::Nat(n - 1))),
             )),
-            Literal::String(_) => major_whnf,
+            Literal::String(code_points) => string_literal_constructor(code_points),
         }
     } else {
         major_whnf
@@ -268,7 +343,28 @@ fn whnf_core(
             }
             // --- Delta / Iota reduction: Constant unfolding or Recursor computation ---
             Expr::Const(ref c) => {
-                if let Some(unfolded) = delta(env, c) {
+                // Literal acceleration: `Nat.add` on two `Nat` literals
+                // computes directly instead of peeling `Nat.succ` through
+                // the recursor. Assumes `Nat.add` is the canonical
+                // declaration, as elsewhere in the kernel.
+                let nat_add_literals =
+                    if c.name == "Nat.add" && c.levels.is_empty() && spine.len() >= 2 {
+                        match (&*spine[spine.len() - 1], &*spine[spine.len() - 2]) {
+                            (Expr::Lit(a), Expr::Lit(b)) => match (&a.lit, &b.lit) {
+                                (Literal::Nat(a), Literal::Nat(b)) => a.checked_add(*b),
+                                _ => None,
+                            },
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                if let Some(sum) = nat_add_literals {
+                    spine.pop();
+                    spine.pop();
+                    curr = Arc::new(Expr::lit(Literal::Nat(sum)));
+                    reduced_any = true;
+                } else if let Some(unfolded) = delta(env, c) {
                     curr = Arc::new(unfolded);
                     reduced_any = true;
                 } else if let Some(reduced) = iota(env, c, &mut spine, outer, inner)? {

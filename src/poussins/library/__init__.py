@@ -15,6 +15,7 @@ from .logic import (
 from .nat import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
+    NAT_LE_SPEC,
     NAT_MOD_SPEC,
     NAT_MUL_SPEC,
     NAT_SPEC,
@@ -28,6 +29,7 @@ from .quot import (
     QUOT_SPEC,
 )
 from .sigma import SIGMA_SPEC
+from .string import STRING_SPEC, UNICODE_CODE_POINT_SPEC
 from .sum import SUM_SPEC
 from .unit import UNIT_SPEC
 from .vector import VECTOR_SPEC
@@ -51,6 +53,7 @@ __all__ = [
     "NAT_SUB_SPEC",
     "NAT_MUL_SPEC",
     "NAT_DIV_SPEC",
+    "NAT_LE_SPEC",
     "NAT_MOD_SPEC",
     "LIST_SPEC",
     "VECTOR_SPEC",
@@ -59,6 +62,8 @@ __all__ = [
     "SIGMA_SPEC",
     "SUM_SPEC",
     "OPTION_SPEC",
+    "UNICODE_CODE_POINT_SPEC",
+    "STRING_SPEC",
     # Quotient declarations
     "QUOT_SPEC",
     "QUOT_LIFT_SPEC",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..core import (
+    SORT_PROP,
     SORT_TYPE,
     DefinitionSpec,
     InductiveSpec,
@@ -234,6 +235,36 @@ NAT_DIV_SPEC = DefinitionSpec(
                 ),
             ),
             "n",
+        ),
+    ),
+)
+
+NAT_LE_SPEC = DefinitionSpec(
+    name="Nat.le",
+    ty=pi(
+        (
+            ("n", const_("Nat")),
+            ("m", const_("Nat")),
+        ),
+        SORT_PROP,
+    ),
+    value=lam(
+        (
+            ("n", const_("Nat")),
+            ("m", const_("Nat")),
+        ),
+        app(
+            const_("Exists", univ_levels=(SORT_TYPE.level,)),
+            const_("Nat"),
+            lam(
+                (("k", const_("Nat")),),
+                app(
+                    const_("Eq", univ_levels=(SORT_TYPE.level,)),
+                    const_("Nat"),
+                    app(const_("Nat.add"), "n", "k"),
+                    "m",
+                ),
+            ),
         ),
     ),
 )
