@@ -18,6 +18,7 @@ kernel checking is regular type checking plus definitional equality.
 
 ## Documentation map
 
+- Vision and road to 1.0.0: [Roadmap](ROADMAP.md)
 - Proof writing: [Proof Author Guide](docs/proof-author-guide.md)
 - Implementation and internals: [Developer Guide](docs/developer-guide.md)
 - Distributed execution overview: [Integration Docs](docs/integration/README.md)

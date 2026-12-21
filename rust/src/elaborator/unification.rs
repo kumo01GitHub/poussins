@@ -13,6 +13,7 @@ use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_univ_level;
+use crate::kernel::reduction::string_literal_constructor;
 use crate::state::snapshot::Snapshot;
 
 /// Unify two expressions `lhs` and `rhs` under `env`, mutating `snapshot.goals`
@@ -61,6 +62,18 @@ pub(crate) fn unify_arc(
     let rhs_whnf = whnf_arc(&rhs_inst, env, snapshot)?;
     if Arc::ptr_eq(&lhs_whnf, &rhs_whnf) || *lhs_whnf == *rhs_whnf {
         return Ok(true);
+    }
+
+    // A `String` literal unifies with its one-step constructor form,
+    // mirroring kernel definitional equality.
+    for (lit_side, other) in [(&lhs_whnf, &rhs_whnf), (&rhs_whnf, &lhs_whnf)] {
+        if let Expr::Lit(lit) = &**lit_side
+            && let Literal::String(code_points) = &lit.lit
+            && !matches!(&**other, Expr::Lit(_))
+        {
+            let constructor = string_literal_constructor(code_points);
+            return unify_arc(&constructor, other, env, snapshot);
+        }
     }
 
     match (&*lhs_whnf, &*rhs_whnf) {

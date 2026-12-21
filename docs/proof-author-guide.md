@@ -330,7 +330,7 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 
 - Use `poussins.framework` for proof DSL objects: `Prop`, `Type`, `Example`, `Theorem` (and aliases `Lemma`, `Proposition`, `Corollary`, `Fact`, `Remark`, `Property`), `Axiom`, `Definition`, `Inductive`, `Quot`, environment creators (`create_environment`, `create_standard_environment`), and declaration helpers (`declare_axiom`, `declare_definition`, `declare_theorem`, `declare_inductive`, `declare_quot`).
 - Use `poussins.framework.inductive` for `Inductive` and `@inductive_type`.
-- Use `poussins.framework.inductive_types` for built-in types (`Nat`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`).
+- Use `poussins.framework.inductive_types` for built-in types (`Nat`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`, `UnicodeCodePoint`, `String`).
 - Use `poussins.framework.definitions` for predefined definition helpers such as `Eq`.
 - Use `poussins.tactics` when you want function-style tactics.
 - Use `poussins.core` only when intentionally using low-level APIs.
@@ -345,6 +345,8 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 - `Inductive`: base class for inductive data types.
 - `Nat`: built-in natural number DSL.
 - `Quot[relation]`: quotient type DSL.
+- `UnicodeCodePoint(97)` / `UnicodeCodePoint(0x61)`: concrete code point (the `le_max` constraint proof is synthesized); `UnicodeCodePoint("c")` is a variable, `UnicodeCodePoint.from_char("a")` builds from one character, and building from a Nat expression requires `le_max=proof`.
+- `String("s")`: string variable; `String.literal("hello")` / `String.lit("hello")`: string literal.
 - `Definition` / `definitions.Eq`: definition wrappers.
 - `Axiom`: accepted proposition without proof.
 - `declare_inductive(env, spec)`: register custom inductive declaration.

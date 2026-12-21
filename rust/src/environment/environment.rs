@@ -178,7 +178,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 // registration order, which is dependency order, so restore replays them
 // once through the same elaboration + kernel registration path as
 // `declare_*` -- no dependency-retry loop, and generated declarations
-// (constructors, recursors, `casesOn` / `recOn`) are excluded via the
+// (constructors, recursors, `casesOn` / `recOn` / `indCasesOn` /
+// `indRecOn`) are excluded via the
 // metadata on `InductiveDecl`, never by name guessing, and regenerated on
 // restore.
 
@@ -218,6 +219,12 @@ fn py_environment_to_data(py: Python<'_>, env: &PyEnvironment) -> PyResult<Py<Py
                 generated.insert(name.as_str());
             }
             if let Some(name) = &ind.rec_on_name {
+                generated.insert(name.as_str());
+            }
+            if let Some(name) = &ind.ind_cases_on_name {
+                generated.insert(name.as_str());
+            }
+            if let Some(name) = &ind.ind_rec_on_name {
                 generated.insert(name.as_str());
             }
         }

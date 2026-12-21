@@ -401,7 +401,7 @@ where
                 Ok(body_ty)
             }
         }
-        Expr::Lit(lit) => infer_literal(&lit.lit),
+        Expr::Lit(lit) => infer_literal(&lit.lit, env),
     }
 }
 
@@ -462,12 +462,20 @@ fn infer_const(
     Ok(Arc::new(inst_ty))
 }
 
-/// Infer the type of a literal expression.
-fn infer_literal(lit: &Literal) -> Result<Arc<Expr>, KernelError> {
-    match lit {
-        Literal::Nat(_) => Ok(Arc::new(Expr::const_("Nat", vec![]))),
-        Literal::String(_) => Ok(Arc::new(Expr::const_("String", vec![]))),
+/// Infer the type of a literal expression. The canonical type declaration
+/// (`Nat` / `String`) must exist in the environment; a literal has no type
+/// in an environment that does not declare it.
+fn infer_literal(lit: &Literal, env: &Environment) -> Result<Arc<Expr>, KernelError> {
+    let name = match lit {
+        Literal::Nat(_) => "Nat",
+        Literal::String(_) => "String",
+    };
+    if env.get(name).is_none() {
+        return Err(KernelError::UnknownConstant {
+            name: name.to_string(),
+        });
     }
+    Ok(Arc::new(Expr::const_(name, vec![])))
 }
 
 // ---------------------------------------------------------------------------

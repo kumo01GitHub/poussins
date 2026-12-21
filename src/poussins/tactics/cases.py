@@ -296,13 +296,17 @@ def _split_step(
         recursor_ty=recursor_decl.ty,
     )
 
-    # `casesOn` is the Type-elimination auxiliary; for a `Prop` goal use the
-    # `<name>.ind` recursor directly.
-    cases_on_decl = (
-        None
-        if is_zero_level(elim_level) or inductive_decl.cases_on_name is None
-        else env.get(inductive_decl.cases_on_name)
-    )
+    # Case analysis goes through the `casesOn` auxiliary derived from the
+    # recursor for the goal's sort: `.indCasesOn` for a `Prop` goal when
+    # large elimination applies, otherwise `.casesOn` (which is itself the
+    # `Prop` auxiliary for inductives whose `.rec` eliminates into `Prop`).
+    # Constructor-less inductives have no `casesOn`; the recursor is used
+    # directly with no branches.
+    if is_zero_level(elim_level) and inductive_decl.ind_cases_on_name is not None:
+        cases_on_name = inductive_decl.ind_cases_on_name
+    else:
+        cases_on_name = inductive_decl.cases_on_name
+    cases_on_decl = None if cases_on_name is None else env.get(cases_on_name)
     cases_on = cases_on_decl if isinstance(cases_on_decl, DefinitionDecl) else None
 
     return _CaseSplitPlan(
