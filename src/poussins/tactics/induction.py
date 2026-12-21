@@ -80,6 +80,30 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
     num_indices = recursor_decl.num_indices
 
 
+    # Minor premise structure comes from the recursor type: binders are
+    # params, motive, then one minor premise per constructor. Each minor
+    # premise binds the constructor fields first, then one induction
+    # hypothesis per recursive field. Reading it from the recursor (rather
+    # than matching field type head names) keeps e.g. `List (List Nat)`
+    # from giving the head argument a spurious hypothesis.
+    recursor_ty = instantiate_univ_level(
+        recursor_decl.ty, recursor_decl.level_params, rec_levels
+    )
+    recursor_binders: list[tuple[str, Expr]] = []
+    current_recursor_ty = recursor_ty
+    while isinstance(current_recursor_ty, EPi) and len(recursor_binders) < (
+        num_params + 1 + recursor_decl.num_minors
+    ):
+        recursor_binders.append((current_recursor_ty.var, current_recursor_ty.t))
+        current_recursor_ty = instantiate_bvar(
+            current_recursor_ty.body, var(current_recursor_ty.var)
+        )
+    param_binder_names = [name for name, _ in recursor_binders[:num_params]]
+    motive_binder_name = recursor_binders[num_params][0]
+    minor_tys = [
+        ty for _, ty in recursor_binders[num_params + 1 : num_params + 1 + len(ctors)]
+    ]
+
     motive_var = generate_unique_name("induction.motive")
     motive_body = subst_fvars(current_goal.statement, {hyp_name: var(motive_var)})
     motive = lam([(motive_var, hypothesis_type)], motive_body)
@@ -87,7 +111,7 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
     subgoals = []
     branch_terms: list[Expr] = []
 
-    for ctor_decl in ctors:
+    for ctor_index, ctor_decl in enumerate(ctors):
         if not isinstance(ctor_decl, ConstructorDecl):
             raise TacticError(f"'{ctor_decl.name}' is not a constructor declaration.")
 
@@ -135,20 +159,39 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
                 )
                 branch_ctx.append(LocalDecl(decl.name, new_ty, new_val))
 
+        minor_raw_binders: list[tuple[str, Expr]] = []
+        current_minor_ty = minor_tys[ctor_index]
+        while isinstance(current_minor_ty, EPi):
+            minor_raw_binders.append((current_minor_ty.var, current_minor_ty.t))
+            current_minor_ty = instantiate_bvar(
+                current_minor_ty.body, var(current_minor_ty.var)
+            )
+        field_raw_binders = minor_raw_binders[: len(ctor_arg_binders)]
+        ih_raw_binders = minor_raw_binders[len(ctor_arg_binders) :]
+
+        minor_subst: dict[str, Expr] = {
+            name: hypothesis_args[idx]
+            for idx, name in enumerate(param_binder_names)
+            if idx < len(hypothesis_args)
+        }
+        minor_subst[motive_binder_name] = motive
+        for (raw_name, _), (arg_name, _) in zip(
+            field_raw_binders, ctor_arg_binders, strict=True
+        ):
+            minor_subst[raw_name] = var(arg_name)
+
         minor_binders: list[tuple[str, Expr]] = []
         for arg_name, arg_ty in ctor_arg_binders:
             spec_ty = subst_fvars(arg_ty, param_subst) if param_subst else arg_ty
             minor_binders.append((arg_name, spec_ty))
             branch_ctx.append(LocalDecl(arg_name, spec_ty))
 
-            if head_name(spec_ty) == ind_head_name:
-                ih_name = generate_local_name("ih", current_goal, used_names=used_names)
-                used_names.add(ih_name)
-                ih_ty = subst_fvars(
-                    current_goal.statement, {hyp_name: var(arg_name)}
-                )
-                minor_binders.append((ih_name, ih_ty))
-                branch_ctx.append(LocalDecl(ih_name, ih_ty))
+        for _, ih_raw_ty in ih_raw_binders:
+            ih_name = generate_local_name("ih", current_goal, used_names=used_names)
+            used_names.add(ih_name)
+            ih_ty = whnf(subst_fvars(ih_raw_ty, minor_subst), manager)
+            minor_binders.append((ih_name, ih_ty))
+            branch_ctx.append(LocalDecl(ih_name, ih_ty))
 
         sg, mvar = subgoal(branch_statement, local_context=branch_ctx)
         subgoals.append(sg)
