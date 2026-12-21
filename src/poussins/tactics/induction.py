@@ -62,9 +62,9 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
     if not isinstance(inductive_decl, InductiveDecl):
         raise TacticError(f"'{ind_head_name}' is not an inductive type.")
 
+    # Constructor-less inductives (Empty, False) are the vacuous case:
+    # the recursor application below simply has zero minor premises.
     ctors = env.get_ctors(ind_head_name)
-    if not ctors:
-        raise TacticError(f"Inductive type '{ind_head_name}' has no constructors.")
 
     recs = env.get_recs(ind_head_name)
     if not recs:
