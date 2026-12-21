@@ -56,6 +56,12 @@ pub struct InductiveDecl {
     pub cases_on_name: Option<String>,
     /// Name of the generated `recOn` auxiliary definition, if any.
     pub rec_on_name: Option<String>,
+    /// Name of the generated `indCasesOn` auxiliary definition (derived
+    /// from `.ind`), if any.
+    pub ind_cases_on_name: Option<String>,
+    /// Name of the generated `indRecOn` auxiliary definition (derived
+    /// from `.ind`), if any.
+    pub ind_rec_on_name: Option<String>,
 }
 
 impl std::fmt::Display for InductiveDecl {

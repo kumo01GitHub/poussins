@@ -160,16 +160,21 @@ Universes lean toward Coq semantics in a unified `Sort(level)` representation:
   applies, elaboration generates `<name>.rec` (Type elimination, elim
   universe parameter `>= 1`) and `<name>.ind` (`Prop` elimination, elim level
   fixed to `Sort(0)`). Prop-only inductives get a single `<name>.rec`.
-  `casesOn`/`recOn` are Type-elimination auxiliaries; tactics select `.ind`
-  vs `.rec` by the goal's sort.
+  Each recursor also gets derived auxiliaries: `.casesOn`/`recOn` from
+  `.rec`, and `.indCasesOn`/`indRecOn` from `.ind` when it exists.
+  `casesOn` is case analysis without induction hypotheses, defined by
+  wrapping the recursor's minor premises to discard them; it needs a
+  `Prop` variant because its elim parameter cannot be instantiated with
+  `Prop`. Tactics select the recursor and auxiliary by the goal's sort.
 - The elaborator owns the naming rule for these generated declarations.
   Code that must reference one without an environment (static library
   specs) uses the core name functions `rec_name`, `ind_rec_name`,
-  `cases_on_name`, and `rec_on_name` instead of hard-coding literals
-  such as `"Nat.rec"`. Where an environment is available, prefer the
-  metadata on `InductiveDecl` (`recursor_names`, `cases_on_name`,
-  `rec_on_name`), which also records whether each declaration was
-  actually generated.
+  `cases_on_name`, `rec_on_name`, `ind_cases_on_name`, and
+  `ind_rec_on_name` instead of hard-coding literals such as `"Nat.rec"`.
+  Where an environment is available, prefer the metadata on
+  `InductiveDecl` (`recursor_names`, `cases_on_name`, `rec_on_name`,
+  `ind_cases_on_name`, `ind_rec_on_name`), which also records whether
+  each declaration was actually generated.
 
 ### Reduction relations and equality policy
 
