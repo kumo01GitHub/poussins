@@ -7,6 +7,7 @@ from .nat import Nat
 from .option import Option
 from .prod import Prod
 from .sigma import Sigma
+from .string import String, UnicodeCodePoint
 from .sum import Sum
 from .unit import Unit
 from .vector import Vector
@@ -23,4 +24,6 @@ __all__ = [
     "Sigma",
     "Sum",
     "Option",
+    "UnicodeCodePoint",
+    "String",
 ]

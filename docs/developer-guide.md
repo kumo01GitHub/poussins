@@ -127,7 +127,7 @@ The kernel expression type is `Expr` with these constructors:
 - `Lam`: lambda abstraction terms.
 - `Pi`: dependent function types.
 - `Let`: local definitions (`let x := v in body`) with explicit typing.
-- `Lit`: compact literal payloads (`Nat`, `String`).
+- `Lit`: compact literal payloads (`Nat`, `String` as a sequence of Unicode code points).
 - `MVar`: metavariables (holes) used by elaboration/proof state.
 
 `Lit` and `Let` are both intentionally retained:
@@ -192,7 +192,15 @@ Definitional equality also includes:
 - universe algebra normalization/equality (`max`, `succ`; universe parameters range over levels >= 1, so there is no `imax`);
 - proof irrelevance (for `Prop`);
 - eta-equivalence check (`Lam` vs non-`Lam`);
-- `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings.
+- `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings;
+- `String` literal equivalence with `List UnicodeCodePoint` constructor
+  form, where `UnicodeCodePoint` is `mk (n : Nat) (h : Nat.le n 0x10FFFF)`
+  and lone surrogates are ordinary code points, so Python `str` values
+  round-trip losslessly. Encodability is a predicate on `String`, not a
+  separate type. Recursor computation on a string literal peels one code
+  point at a time, and `Nat.add` on two literals computes directly.
+  Literal inference requires the canonical `Nat` / `String` declaration to
+  exist in the environment.
 
 #### Intentionally not modeled as kernel reduction steps
 

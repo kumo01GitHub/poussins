@@ -3,14 +3,67 @@ use std::{fmt, fmt::Display};
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBool, PyInt, PyString, PyTuple};
+use pyo3::types::{PyAny, PyBool, PyBytes, PyInt, PyString, PyTuple};
 
 use super::univ_level;
+
+/// Largest Unicode code point. Lone surrogates (`0xD800..=0xDFFF`) are
+/// ordinary code points here: `String` is a list of code points, matching
+/// Python `str` values, and encodability is a predicate on strings rather
+/// than a restriction of the type.
+pub const MAX_UNICODE_CODE_POINT: u32 = 0x10_FFFF;
 
 #[derive(Clone, Debug)]
 pub enum Literal {
     Nat(u64),
-    String(String),
+    /// A `String` literal: a sequence of Unicode code points, each
+    /// `<= MAX_UNICODE_CODE_POINT`. This is the compact representation of
+    /// `List UnicodeCodePoint` constructor form.
+    String(Vec<u32>),
+}
+
+impl Literal {
+    pub fn string(code_points: Vec<u32>) -> Option<Self> {
+        if code_points.iter().all(|&c| c <= MAX_UNICODE_CODE_POINT) {
+            Some(Self::String(code_points))
+        } else {
+            None
+        }
+    }
+}
+
+/// Format code points as a quoted string, escaping lone surrogates and
+/// control characters so the result is always printable.
+pub fn format_code_points(code_points: &[u32]) -> String {
+    let mut out = String::from("\"");
+    for &code in code_points {
+        match char::from_u32(code) {
+            Some(ch) => out.extend(ch.escape_debug()),
+            None => out.push_str(&format!("\\u{{{code:x}}}")),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn code_points_to_py<'py>(py: Python<'py>, code_points: &[u32]) -> PyResult<Bound<'py, PyAny>> {
+    let mut bytes = Vec::with_capacity(code_points.len() * 4);
+    for code in code_points {
+        bytes.extend_from_slice(&code.to_le_bytes());
+    }
+    PyBytes::new(py, &bytes).call_method1("decode", ("utf-32-le", "surrogatepass"))
+}
+
+fn code_points_from_py(ob: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
+    let bytes = ob
+        .call_method1("encode", ("utf-32-le", "surrogatepass"))?
+        .extract::<Vec<u8>>()?;
+    Ok(bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|chunk| u32::from_le_bytes(*chunk))
+        .collect())
 }
 
 impl PartialEq for Literal {
@@ -39,7 +92,7 @@ impl Display for Literal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Literal::Nat(n) => write!(f, "Nat({n})"),
-            Literal::String(s) => write!(f, "String({s:?})"),
+            Literal::String(s) => write!(f, "String({})", format_code_points(s)),
         }
     }
 }
@@ -52,7 +105,7 @@ impl<'py> IntoPyObject<'py> for Literal {
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         match self {
             Literal::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
-            Literal::String(val) => Ok(val.into_pyobject(py)?.into_any()),
+            Literal::String(val) => code_points_to_py(py, &val),
         }
     }
 }
@@ -73,7 +126,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
             })?;
             Ok(Literal::Nat(val))
         } else if ob.is_instance_of::<PyString>() {
-            Ok(Literal::String(ob.extract::<String>()?))
+            Ok(Literal::String(code_points_from_py(&ob)?))
         } else {
             let type_name = ob.get_type().name()?;
             Err(PyTypeError::new_err(format!(
@@ -586,7 +639,7 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                         write!(f, "Nat({})", nat.unwrap())?;
                     }
                     _ if string.is_some() => {
-                        write!(f, "String({:?})", string.unwrap())?;
+                        write!(f, "String({})", format_code_points(&string.unwrap()))?;
                     }
                     Expr::Const(c) => {
                         write!(f, "{}", c.name)?;
@@ -742,21 +795,24 @@ fn nat_value(expr: &Expr) -> Option<u64> {
     }
 }
 
-fn is_nat_const(expr: &Expr) -> bool {
-    matches!(expr, Expr::Const(c) if c.name == "Nat")
+fn is_unicode_code_point_const(expr: &Expr) -> bool {
+    matches!(expr, Expr::Const(c) if c.name == "UnicodeCodePoint" && c.levels.is_empty())
 }
 
-fn string_value(expr: &Expr) -> Option<String> {
+/// Recognize `List UnicodeCodePoint` constructor form whose heads are
+/// `UnicodeCodePoint.mk <code> <proof>`, returning the code points. This is
+/// the constructor representation a `String` literal abbreviates.
+fn string_value(expr: &Expr) -> Option<Vec<u32>> {
     let mut current = expr;
-    let mut chars = String::new();
+    let mut code_points = Vec::new();
     loop {
         let Expr::App(app3) = current else {
             return None;
         };
 
         if let Expr::Const(nil) = &*app3.f {
-            if nil.name == "List.nil" && is_nat_const(&app3.arg) {
-                return Some(chars);
+            if nil.name == "List.nil" && is_unicode_code_point_const(&app3.arg) {
+                return Some(code_points);
             }
             return None;
         }
@@ -770,14 +826,28 @@ fn string_value(expr: &Expr) -> Option<String> {
         let Expr::Const(cons) = &*app1.f else {
             return None;
         };
-        if cons.name != "List.cons" || !is_nat_const(&app1.arg) {
+        if cons.name != "List.cons" || !is_unicode_code_point_const(&app1.arg) {
             return None;
         }
 
-        let code = nat_value(&app2.arg)?;
-        let code = u32::try_from(code).ok()?;
-        let ch = char::from_u32(code)?;
-        chars.push(ch);
+        // Head: UnicodeCodePoint.mk <code> <proof>
+        let Expr::App(mk_app2) = &*app2.arg else {
+            return None;
+        };
+        let Expr::App(mk_app1) = &*mk_app2.f else {
+            return None;
+        };
+        let Expr::Const(mk) = &*mk_app1.f else {
+            return None;
+        };
+        if mk.name != "UnicodeCodePoint.mk" {
+            return None;
+        }
+        let code = u32::try_from(nat_value(&mk_app1.arg)?).ok()?;
+        if code > MAX_UNICODE_CODE_POINT {
+            return None;
+        }
+        code_points.push(code);
         current = &app3.arg;
     }
 }
@@ -1005,7 +1075,7 @@ pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny
             ],
             Literal::String(value) => vec![
                 "lit_string".into_pyobject(py)?.unbind().into_any(),
-                value.clone().into_pyobject(py)?.unbind().into_any(),
+                PyTuple::new(py, value.iter().copied())?.unbind().into_any(),
             ],
         },
         Expr::MVar(var) => vec![
@@ -1069,7 +1139,17 @@ pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
         "lit_nat" if fields.len() == 2 => {
             Ok(Expr::lit(Literal::Nat(fields[1].bind(py).extract()?)))
         }
-        "lit_string" if fields.len() == 2 => Ok(Expr::lit(Literal::String(text(1)?))),
+        "lit_string" if fields.len() == 2 => {
+            // Current format: tuple of code points. Accept the legacy
+            // plain-string payload as well.
+            if let Ok(code_points) = fields[1].bind(py).extract::<Vec<u32>>() {
+                Literal::string(code_points).map(Expr::lit).ok_or_else(|| {
+                    PyValueError::new_err("Invalid Unicode code point in string literal data")
+                })
+            } else {
+                Ok(Expr::lit(fields[1].bind(py).extract::<Literal>()?))
+            }
+        }
         "mvar" if fields.len() == 2 => Ok(Expr::mvar(text(1)?)),
         _ => Err(PyTypeError::new_err("Invalid expression data")),
     }

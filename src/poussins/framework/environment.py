@@ -13,6 +13,7 @@ from ..library import (
     LIST_SPEC,
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
+    NAT_LE_SPEC,
     NAT_MOD_SPEC,
     NAT_MUL_SPEC,
     NAT_SPEC,
@@ -25,8 +26,10 @@ from ..library import (
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
     SIGMA_SPEC,
+    STRING_SPEC,
     SUM_SPEC,
     TRUE_SPEC,
+    UNICODE_CODE_POINT_SPEC,
     UNIT_SPEC,
     VECTOR_SPEC,
 )
@@ -65,12 +68,16 @@ def create_standard_environment() -> Environment:
             NAT_MUL_SPEC,
             NAT_MOD_SPEC,
             NAT_DIV_SPEC,
+            NAT_LE_SPEC,
             # List
             LIST_SPEC,
             # Vector
             VECTOR_SPEC,
             # Finite
             FIN_SPEC,
+            # String
+            UNICODE_CODE_POINT_SPEC,
+            STRING_SPEC,
             # Product
             PROD_SPEC,
             # Sigma

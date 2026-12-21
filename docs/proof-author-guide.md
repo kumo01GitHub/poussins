@@ -330,7 +330,7 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 
 - Use `poussins.framework` for proof DSL objects: `Prop`, `Type`, `Example`, `Theorem` (and aliases `Lemma`, `Proposition`, `Corollary`, `Fact`, `Remark`, `Property`), `Axiom`, `Definition`, `Inductive`, `Quot`, environment creators (`create_environment`, `create_standard_environment`), and declaration helpers (`declare_axiom`, `declare_definition`, `declare_theorem`, `declare_inductive`, `declare_quot`).
 - Use `poussins.framework.inductive` for `Inductive` and `@inductive_type`.
-- Use `poussins.framework.inductive_types` for built-in types (`Nat`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`).
+- Use `poussins.framework.inductive_types` for built-in types (`Nat`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`, `UnicodeCodePoint`, `String`).
 - Use `poussins.framework.definitions` for predefined definition helpers such as `Eq`.
 - Use `poussins.tactics` when you want function-style tactics.
 - Use `poussins.core` only when intentionally using low-level APIs.
