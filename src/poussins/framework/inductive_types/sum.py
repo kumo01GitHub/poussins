@@ -34,12 +34,7 @@ class Sum(Inductive):
             if isinstance(right_item, type) and issubclass(right_item, Inductive)
             else right_item
         )
-        resolved_levels = Inductive.universe_levels_for((left_item, right_item))
-        universe_levels = (
-            resolved_levels[:1]
-            if resolved_levels is not None and resolved_levels[0] == resolved_levels[1]
-            else None
-        )
+        universe_levels = Inductive.universe_levels_for((left_item, right_item))
 
         @dataclass(frozen=True, init=False)
         class BoundSum(cls):
