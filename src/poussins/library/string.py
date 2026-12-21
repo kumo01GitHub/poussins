@@ -21,12 +21,7 @@ from ..core import (
 
 # 0x10FFFF = 1114111 in decimal, which is how the bound appears in
 # tactic contexts (``le_max : Nat.le value Nat(1114111)``).
-MAX_UNICODE_CODE_POINT = 0x10FFFF
-
-# The bound as an Expr constant, so the specification below references
-# the constant instead of embedding a literal call. It is not a
-# declaration in the environment; its entity happens to be a literal.
-UNICODE_CODE_POINT_MAX = lit(MAX_UNICODE_CODE_POINT)
+UNICODE_CODE_POINT_MAX = 0x10FFFF
 
 UNICODE_CODE_POINT_SPEC = InductiveSpec(
     name="UnicodeCodePoint",
@@ -42,7 +37,7 @@ UNICODE_CODE_POINT_SPEC = InductiveSpec(
                         app(
                             const_("Nat.le"),
                             "value",
-                            UNICODE_CODE_POINT_MAX,
+                            lit(UNICODE_CODE_POINT_MAX),
                         ),
                     ),
                 ),

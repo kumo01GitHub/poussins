@@ -11,20 +11,20 @@ use super::univ_level;
 /// ordinary code points here: `String` is a list of code points, matching
 /// Python `str` values, and encodability is a predicate on strings rather
 /// than a restriction of the type.
-pub const MAX_UNICODE_CODE_POINT: u32 = 0x10_FFFF;
+pub const UNICODE_CODE_POINT_MAX: u32 = 0x10_FFFF;
 
 #[derive(Clone, Debug)]
 pub enum Literal {
     Nat(u64),
     /// A `String` literal: a sequence of Unicode code points, each
-    /// `<= MAX_UNICODE_CODE_POINT`. This is the compact representation of
+    /// `<= UNICODE_CODE_POINT_MAX`. This is the compact representation of
     /// `List UnicodeCodePoint` constructor form.
     String(Vec<u32>),
 }
 
 impl Literal {
     pub fn string(code_points: Vec<u32>) -> Option<Self> {
-        if code_points.iter().all(|&c| c <= MAX_UNICODE_CODE_POINT) {
+        if code_points.iter().all(|&c| c <= UNICODE_CODE_POINT_MAX) {
             Some(Self::String(code_points))
         } else {
             None
@@ -855,7 +855,7 @@ fn string_value(expr: &Expr) -> Option<Vec<u32>> {
             return None;
         }
         let code = u32::try_from(nat_value(&mk_app1.arg)?).ok()?;
-        if code > MAX_UNICODE_CODE_POINT {
+        if code > UNICODE_CODE_POINT_MAX {
             return None;
         }
         code_points.push(code);

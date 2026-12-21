@@ -24,7 +24,7 @@ from ...core import (
     var,
 )
 from ...library import STRING_SPEC, UNICODE_CODE_POINT_SPEC
-from ...library.string import MAX_UNICODE_CODE_POINT
+from ...library.string import UNICODE_CODE_POINT_MAX
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 
@@ -41,18 +41,18 @@ def _le_max_proof(code: int) -> Expr:
             const_("Eq", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
             app(const_("Nat.add"), lit(code), "k"),
-            lit(MAX_UNICODE_CODE_POINT),
+            lit(UNICODE_CODE_POINT_MAX),
         ),
     )
     return app(
         const_("Exists.intro", univ_levels=(SORT_TYPE.level,)),
         const_("Nat"),
         predicate,
-        lit(MAX_UNICODE_CODE_POINT - code),
+        lit(UNICODE_CODE_POINT_MAX - code),
         app(
             const_("Eq.refl", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
-            lit(MAX_UNICODE_CODE_POINT),
+            lit(UNICODE_CODE_POINT_MAX),
         ),
     )
 
@@ -69,7 +69,7 @@ def _nat_constructor_value(expr: Expr) -> int | None:
             return value
         if head.name == "Nat.succ" and len(args) == 1:
             value += 1
-            if value > MAX_UNICODE_CODE_POINT:
+            if value > UNICODE_CODE_POINT_MAX:
                 return value
             current = args[0]
             continue
@@ -127,10 +127,10 @@ class UnicodeCodePoint(Inductive):
                 code = _nat_constructor_value(expr)
 
         if code is not None:
-            if not 0 <= code <= MAX_UNICODE_CODE_POINT:
+            if not 0 <= code <= UNICODE_CODE_POINT_MAX:
                 raise ValueError(
                     f"Unicode code point must be in "
-                    f"0..0x{MAX_UNICODE_CODE_POINT:X}, got {code}."
+                    f"0..0x{UNICODE_CODE_POINT_MAX:X}, got {code}."
                 )
             value_expr: Expr = lit(code)
             proof_expr = (

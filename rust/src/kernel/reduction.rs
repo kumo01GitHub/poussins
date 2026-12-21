@@ -13,7 +13,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal, MAX_UNICODE_CODE_POINT};
+use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal, UNICODE_CODE_POINT_MAX};
 use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
@@ -101,7 +101,7 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
             code_point_ty,
         ));
     };
-    let max = u64::from(MAX_UNICODE_CODE_POINT);
+    let max = u64::from(UNICODE_CODE_POINT_MAX);
     let code_nat = Arc::new(Expr::lit(Literal::Nat(u64::from(code))));
     let predicate = Arc::new(Expr::lam(
         "k",
