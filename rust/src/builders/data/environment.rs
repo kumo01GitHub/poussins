@@ -9,9 +9,9 @@ use crate::environment::environment::{Environment, PyEnvironment};
 // Environment data conversion (`_environment_to_data` / `_environment_from_data`)
 // ---------------------------------------------------------------------------
 //
-// The tuple-record format is owned by builders/data: Python only connects
-// it to pickle. Records are the
-// primitive declarations (inductive / axiom / definition / theorem) in
+// The data format is owned by builders/data: Python only connects it to
+// pickle. The data is a tuple of declaration entries, one per primitive
+// declaration (inductive / axiom / definition / theorem) in
 // registration order, which is dependency order, so restore replays them
 // once through the same elaboration + kernel registration path as
 // `declare_*` -- no dependency-retry loop, and generated declarations
@@ -33,7 +33,7 @@ use crate::elaborator::declaration::{
 use crate::elaborator::spec::{AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec};
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
-fn record<'py>(py: Python<'py>, fields: Vec<Py<PyAny>>) -> PyResult<Py<PyAny>> {
+fn entry<'py>(py: Python<'py>, fields: Vec<Py<PyAny>>) -> PyResult<Py<PyAny>> {
     Ok(PyTuple::new(py, fields)?.unbind().into_any())
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn py_environment_to_data(py: Python<'_>, env: &PyEnvironment) -> PyR
         }
     }
 
-    let mut records = Vec::new();
+    let mut entries = Vec::new();
     for (name, declaration) in env.iter() {
         if generated.contains(name.as_str()) {
             continue;
@@ -81,7 +81,7 @@ pub(crate) fn py_environment_to_data(py: Python<'_>, env: &PyEnvironment) -> PyR
                             "'{ctor_name}' is not an inductive constructor"
                         )));
                     };
-                    constructors.push(record(
+                    constructors.push(entry(
                         py,
                         vec![text_field(py, &ctor.name)?, expr::to_py_data(py, &ctor.ty)?],
                     )?);
@@ -115,25 +115,25 @@ pub(crate) fn py_environment_to_data(py: Python<'_>, env: &PyEnvironment) -> PyR
             // declarations of an inductive, handled above.
             Declaration::Constructor(_) | Declaration::Recursor(_) => continue,
         };
-        records.push(record(py, fields)?);
+        entries.push(entry(py, fields)?);
     }
-    Ok(PyTuple::new(py, records)?.unbind().into_any())
+    Ok(PyTuple::new(py, entries)?.unbind().into_any())
 }
 
 #[pyfunction(name = "_environment_from_data")]
 pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEnvironment> {
     let py = data.py();
-    let records = data.extract::<Vec<Py<PyAny>>>()?;
+    let entries = data.extract::<Vec<Py<PyAny>>>()?;
     let mut env = Environment::new();
-    // Records are in registration (dependency) order, so a single replay
+    // Entries are in registration (dependency) order, so a single replay
     // pass suffices; a failure is a real error, reported as-is.
-    for record in &records {
-        let fields = record.bind(py).extract::<Vec<Py<PyAny>>>()?;
+    for entry in &entries {
+        let fields = entry.bind(py).extract::<Vec<Py<PyAny>>>()?;
         let field = |index: usize| -> PyResult<&Bound<'_, PyAny>> {
             fields
                 .get(index)
                 .map(|item| item.bind(py))
-                .ok_or_else(|| PyTypeError::new_err("Incomplete environment data record"))
+                .ok_or_else(|| PyTypeError::new_err("Incomplete declaration entry"))
         };
         let kind = field(0)?.extract::<String>()?;
         match kind.as_str() {
@@ -144,7 +144,7 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                     .map(|ctor| {
                         let ctor = ctor.bind(py).extract::<Vec<Py<PyAny>>>()?;
                         if ctor.len() != 2 {
-                            return Err(PyTypeError::new_err("Invalid constructor data record"));
+                            return Err(PyTypeError::new_err("Invalid constructor entry"));
                         }
                         Ok((
                             ctor[0].bind(py).extract::<String>()?,
@@ -186,7 +186,7 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
             }
             _ => {
                 return Err(PyTypeError::new_err(format!(
-                    "Unknown environment data record '{kind}'"
+                    "Unknown declaration entry '{kind}'"
                 )));
             }
         }

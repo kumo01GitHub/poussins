@@ -1,8 +1,8 @@
 //! Bidirectional conversion between Rust objects and their tuple data forms.
 //!
-//! The tuple-record format is owned here, split by target: `expr`,
+//! The data format is owned here, split by target: `expr`,
 //! `univ_level`, and `environment`. Python only connects these conversions
-//! to pickle; it does not interpret the records.
+//! to pickle; it does not interpret the data.
 
 pub mod environment;
 pub mod expr;
