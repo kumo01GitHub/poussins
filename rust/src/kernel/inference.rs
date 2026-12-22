@@ -15,7 +15,6 @@
 //!                          bind `x : t := v` in scope and infer `b` without eager substitution
 //! - `Lit(...)`         ==> `Nat` or `String`
 //!
-//! Stage 3 TODOs:
 
 use std::cell::Cell;
 use std::sync::Arc;
