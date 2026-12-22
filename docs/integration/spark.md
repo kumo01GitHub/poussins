@@ -14,7 +14,7 @@ The Poussins Spark integration provides a distributed execution layer that evalu
 
 - **Stage-Based Parallelism**: Tasks at the same dependency depth are partitioned and executed concurrently on worker nodes.
 - **Strict Kernel Isolation**: Worker nodes execute proof tactic scripts independently and verify resulting proof terms against the trusted Poussins kernel before returning declarations to the driver.
-- **Cumulative Logical Environment**: Verified `TheoremDeclaration` objects from upstream stages are aggregated on the driver and broadcast to downstream stages, allowing dependent proofs to safely reference preceding lemmas.
+- **Cumulative Logical Environment**: Verified theorem declarations from upstream stages are aggregated into the driver environment and broadcast to downstream stages, allowing dependent proofs to safely reference preceding lemmas. Workers return a `(name, statement, proof term)` tuple; the driver registers it with `declare_theorem`, which stores it as an opaque `DefinitionDecl` (there is no `TheoremDecl` type).
 - **Fail-Fast Error Handling**: Any worker-side tactic failure or unclosed proof immediately propagates back to the driver as a `SparkIntegrationError`, preserving sound verification guarantees.
 
 > [!NOTE]
@@ -71,7 +71,7 @@ Expected output:
 === 1. Initializing SparkSession for Local Spark Cluster ===
 === 2. Setting up Environment and Task Registry ===
 === 3. Executing Distributed Proof Solve ===
-🎉 Success! Main theorem verified: TheoremDeclaration(name='main_theorem', ...)
+🎉 Success! Main theorem verified: theorem main_theorem : ...
 === 4. Stopping Spark Session ===
 ```
 
@@ -165,11 +165,11 @@ sequenceDiagram
         Orch->>SC: parallelize(stage_tasks)
         SC->>Worker: map(lambda task: ProofTaskExecutor(task, broadcast_env.value).execute())
         Worker->>Kernel: execute_plan() & declare()
-        Kernel-->>Worker: TheoremDeclaration
+        Kernel-->>Worker: proof term
         Worker-->>SC: TaskExecutionResult
         SC-->>Orch: collect()
         Orch->>SC: broadcast_env.unpersist()
-        Orch->>Orch: register_theorem(self.env, decl)
+        Orch->>Orch: declare_theorem(self.env, TheoremSpec(...))
     end
 
     Orch-->>Runner: final Environment
