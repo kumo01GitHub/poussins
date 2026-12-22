@@ -1,16 +1,11 @@
 //! Definitional equality for universe levels and expressions in the poussins kernel.
 //!
-//! Stage 1 (pure syntactic + WHNF + delta/iota equality):
-//! - Universe level algebra (`is_def_eq_univ_level`): `max`/`succ` normalization & semilattice laws.
-//! - Expression definitional equality (`is_def_eq`):
-//!   1. Fast pointer / structural equality check.
-//!   2. Weak Head Normal Form (WHNF) reduction via `whnf_arc` (beta, zeta, delta, iota).
-//!   3. Structural head & binder comparison (`Sort`, `Const`, `FVar`, `BVar`, `Lit`, `MVar`, `App`, `Lam`, `Pi`, `Let`).
-//!
-//! Stage 2 (proof irrelevance, eta-equivalence, Nat/String literals):
-//! - Proof irrelevance and context-aware expression equality are implemented.
-//! - Eta-equivalence is implemented for `Lam` vs non-`Lam`.
-//! - Nat literals compare with `Nat.zero` / `Nat.succ` representations.
+//! Universe level equality (`is_def_eq_univ_level`) compares `max`/`succ`
+//! normal forms. Expression equality (`is_def_eq`) combines a fast
+//! pointer/structural check, WHNF reduction (beta, zeta, delta, iota),
+//! structural head and binder comparison, proof irrelevance,
+//! eta-equivalence for `Lam` vs non-`Lam`, and Nat/String literal
+//! comparison against their constructor representations.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -164,7 +159,7 @@ pub fn is_def_eq_univ_level(l1: &UnivLevel, l2: &UnivLevel) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Expression Definitional Equality (Stage 1: WHNF + Structural + Binder)
+// Expression Definitional Equality
 // ---------------------------------------------------------------------------
 
 /// Create a fresh free variable for opening binders during equality checks.
