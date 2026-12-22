@@ -21,6 +21,7 @@ from ..core import (
     instantiate_univ_level,
     var,
 )
+from ..errors import FrameworkError
 from ..library import EQ_SPEC
 from .bound_var import BindableMixin
 from .environment import STANDARD_ENV
@@ -43,11 +44,20 @@ class Inductive(BindableMixin, ABC):
             object.__setattr__(self, "value", var(value))
 
     @classmethod
+    def _require_spec(cls) -> InductiveSpec:
+        if cls.SPEC is None:
+            raise FrameworkError(
+                f"{cls.__name__} does not define SPEC. "
+                + "Use a concrete Inductive subclass that defines SPEC, "
+                + "or define one with @inductive_type."
+            )
+        return cls.SPEC
+
+    @classmethod
     def declare(cls, env: Environment) -> None:
         """Declare the inductive type in the environment."""
-        if cls.SPEC is None:
-            raise NotImplementedError
-        declare_inductive(env, cls.SPEC)
+        spec = cls._require_spec()
+        declare_inductive(env, spec)
         cls._env = env
 
     @classmethod
@@ -63,9 +73,7 @@ class Inductive(BindableMixin, ABC):
     @classmethod
     def spec(cls) -> InductiveSpec:
         """Return the inductive specification for this class."""
-        if cls.SPEC is None:
-            raise NotImplementedError
-        return cls.SPEC
+        return cls._require_spec()
 
     @classmethod
     def constructor_name(cls, index: int) -> str:

@@ -18,6 +18,7 @@ from ..core import (
     ind_rec_name,
     var,
 )
+from ..errors import FrameworkError
 from ..library import EQ_SPEC
 from ..library.quot import (
     QUOT_LIFT_SPEC,
@@ -44,9 +45,18 @@ class Quot(BindableMixin):
     env: ClassVar[Environment | None] = None
     value: Expr
 
+    @staticmethod
+    def _unbound() -> FrameworkError:
+        return FrameworkError(
+            "Quot must be bound to a relation before constructing or "
+            + "operating on quotient values: use Quot[relation]. "
+            + "Quot.declare(env) is the entry point for registering the "
+            + "quotient declarations in an environment."
+        )
+
     def __init__(self, a: Quot | Inductive | Expr | str) -> None:
         """Construct (Quot.mk .{u} A rel a) or a named quotient variable."""
-        raise NotImplementedError
+        raise Quot._unbound()
 
     @classmethod
     def type_ref(cls) -> Expr:
@@ -86,12 +96,12 @@ class Quot(BindableMixin):
     @classmethod
     def rel(cls) -> Expr:
         """Return the equivalence relation associated with this quotient type."""
-        raise NotImplementedError
+        raise Quot._unbound()
 
     @classmethod
     def mk(cls, a: Quot | Inductive | Expr | str) -> Quot:
         """Construct (Quot.mk .{u} A rel a)."""
-        raise NotImplementedError
+        raise Quot._unbound()
 
     @classmethod
     def sound(
@@ -101,7 +111,7 @@ class Quot(BindableMixin):
         h: Expr | str | None = None,
     ) -> Expr:
         """Construct (Quot.sound .{u} A r a b h)."""
-        raise NotImplementedError
+        raise Quot._unbound()
 
     @classmethod
     def lift(
@@ -112,7 +122,7 @@ class Quot(BindableMixin):
         q: Quot | Inductive | Expr | str,
     ) -> Expr:
         """Construct (Quot.lift .{u, v} A r B f compat q)."""
-        raise NotImplementedError
+        raise Quot._unbound()
 
     @classmethod
     def ind(
@@ -122,7 +132,7 @@ class Quot(BindableMixin):
         q: Quot | Inductive | Expr | str,
     ) -> Expr:
         """Construct (Quot.ind .{u} A r motive h q)."""
-        raise NotImplementedError
+        raise Quot._unbound()
 
     @classmethod
     def eq(
@@ -131,7 +141,7 @@ class Quot(BindableMixin):
         right: Quot | Inductive | Expr | str,
     ) -> Expr:
         """Construct (Eq (Quot A r) left right)."""
-        raise NotImplementedError
+        raise Quot._unbound()
 
     @classmethod
     def to_expr(cls, obj: Quot | Inductive | Expr | str) -> Expr:
