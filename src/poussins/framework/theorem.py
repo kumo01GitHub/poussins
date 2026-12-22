@@ -88,7 +88,7 @@ class Theorem(TacticMixin):
         """Admit the theorem without a proof.
 
         Register the statement as an admitted (unproven) declaration and
-        end the proof session, like Coq's ``Admitted``. Downstream proofs
+        end the proof session. Downstream proofs
         may use the name, and ``env.assumptions(...)`` reports the
         dependence. There is no resume: to complete the proof, edit the
         source and rerun.

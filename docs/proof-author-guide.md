@@ -365,7 +365,7 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 - `declare_quot(env)`: register quotient declarations.
 - `Example(statement, env)`: anonymous proof in an environment copy.
 - `Theorem(name, statement, env)`: named proof registered by `qed()`.
-- `Theorem.admit()`: register the statement without a proof and end the session, like Coq's `Admitted`. Downstream proofs may use the name; `env.admitted_names()` lists admitted declarations and `env.assumptions(name)` reports intended axioms and admitted dependencies separately. There is no resume: complete the proof in the source and rerun. `Example.admit()` is rejected.
+- `Theorem.admit()`: register the statement without a proof and end the session. Downstream proofs may use the name; `env.admitted_names()` lists admitted declarations and `env.assumptions(name)` reports intended axioms and admitted dependencies separately. There is no resume: complete the proof in the source and rerun. `Example.admit()` is rejected.
 
 ### Method style vs function style
 

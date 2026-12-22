@@ -180,7 +180,7 @@ The kernel expression type is `Expr` with these constructors:
 
 ### Universe levels
 
-Universes lean toward Coq semantics in a unified `Sort(level)` representation:
+Universes use a unified `Sort(level)` representation:
 
 - `Sort(0)` is `Prop` (impredicative, proof-irrelevant); `Sort(1)`, `Sort(2)`, ...
   are the predicative Type hierarchy.
