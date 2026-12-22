@@ -5,6 +5,7 @@ import copyreg
 from .._core import (
     SORT_PROP,
     SORT_TYPE,
+    AdmittedSpec,
     AxiomDecl,
     AxiomSpec,
     BuilderError,
@@ -51,6 +52,7 @@ from .._core import (
     collect_fvar_names,
     collect_mvar_ids,
     const_,
+    declare_admitted,
     declare_axiom,
     declare_definition,
     declare_inductive,
@@ -209,10 +211,12 @@ __all__ = [
     "environment",
     # Declaration Specs and Entry Points
     "AxiomSpec",
+    "AdmittedSpec",
     "DefinitionSpec",
     "TheoremSpec",
     "InductiveSpec",
     "declare_axiom",
+    "declare_admitted",
     "declare_definition",
     "declare_theorem",
     "declare_inductive",

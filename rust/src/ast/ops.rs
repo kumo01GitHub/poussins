@@ -455,6 +455,18 @@ pub(crate) fn collect_mvar_ids(expr: &Expr) -> Vec<String> {
     ordered
 }
 
+/// Collect all constant (`Expr::Const`) names occurring in `expr`.
+pub(crate) fn collect_const_names(expr: &Expr) -> HashSet<String> {
+    let mut names = HashSet::new();
+    walk_expr(expr, &mut |cur| {
+        if let Expr::Const(c) = cur {
+            names.insert(c.name.clone());
+        }
+        true
+    });
+    names
+}
+
 /// Check iteratively whether a constant named `const_name` occurs anywhere in `expr`.
 pub(crate) fn occurs_in_const(const_name: &str, expr: &Expr) -> bool {
     let mut found = false;

@@ -328,7 +328,7 @@ ex.qed()
 
 Prefer importing from the subpackage that owns the API. The root package `poussins` is intentionally minimal.
 
-- Use `poussins.framework` for proof DSL objects: `Prop`, `Type`, `Example`, `Theorem` (and aliases `Lemma`, `Proposition`, `Corollary`, `Fact`, `Remark`, `Property`), `Axiom`, `Definition`, `Inductive`, `Quot`, environment creators (`create_environment`, `create_standard_environment`), and declaration helpers (`declare_axiom`, `declare_definition`, `declare_theorem`, `declare_inductive`, `declare_quot`).
+- Use `poussins.framework` for proof DSL objects: `Prop`, `Type`, `Example`, `Theorem` (and aliases `Lemma`, `Proposition`, `Corollary`, `Fact`, `Remark`, `Property`), `Axiom`, `Definition`, `Inductive`, `Quot`, environment creators (`create_environment`, `create_standard_environment`), and declaration helpers (`declare_axiom`, `declare_admitted`, `declare_definition`, `declare_theorem`, `declare_inductive`, `declare_quot`).
 - Use `poussins.framework.inductive` for `Inductive` and `@inductive_type`.
 - Use `poussins.framework.inductive_types` for built-in types (`Nat`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`, `UnicodeCodePoint`, `String`).
 - Use `poussins.framework.definitions` for predefined definition helpers such as `Eq`.
@@ -352,10 +352,12 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 - `declare_inductive(env, spec)`: register custom inductive declaration.
 - `declare_definition(env, spec)`: register a definition declaration.
 - `declare_axiom(env, spec)`: register an axiom declaration.
+- `declare_admitted(env, spec)`: register an admitted (unproven) theorem. It is stored as an `AxiomDecl` with `admitted = true`, distinguishable from an intended axiom.
 - `declare_theorem(env, spec)`: register a theorem declaration. Theorems are stored as opaque `DefinitionDecl`s; there is no separate `TheoremDecl` type.
 - `declare_quot(env)`: register quotient declarations.
 - `Example(statement, env)`: anonymous proof in an environment copy.
 - `Theorem(name, statement, env)`: named proof registered by `qed()`.
+- `Theorem.admit()`: register the statement without a proof and end the session, like Coq's `Admitted`. Downstream proofs may use the name; `env.admitted_names()` lists admitted declarations and `env.assumptions(name)` reports intended axioms and admitted dependencies separately. There is no resume: complete the proof in the source and rerun. `Example.admit()` is rejected.
 
 ### Method style vs function style
 

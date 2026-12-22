@@ -32,11 +32,17 @@ pub struct AxiomDecl {
     pub name: String,
     pub ty: Expr,
     pub level_params: Vec<String>,
+    /// True for an admitted (unproven) theorem, false for an intended axiom.
+    pub admitted: bool,
 }
 
 impl std::fmt::Display for AxiomDecl {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "axiom {} : {}", self.name, self.ty)
+        if self.admitted {
+            write!(f, "admitted {} : {}", self.name, self.ty)
+        } else {
+            write!(f, "axiom {} : {}", self.name, self.ty)
+        }
     }
 }
 

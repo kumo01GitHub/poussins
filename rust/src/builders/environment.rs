@@ -3,10 +3,12 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
 use crate::elaborator::declaration::{
-    elaborate_axiom, elaborate_definition, elaborate_inductive, elaborate_theorem,
-    register_inductive_with_aux,
+    elaborate_admitted, elaborate_axiom, elaborate_definition, elaborate_inductive,
+    elaborate_theorem, register_inductive_with_aux,
 };
-use crate::elaborator::spec::{AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec};
+use crate::elaborator::spec::{
+    AdmittedSpec, AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec,
+};
 use crate::environment::environment::{Environment, PyEnvironment};
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
@@ -32,6 +34,9 @@ pub fn environment(
             if let Ok(spec) = item.extract::<PyRef<'_, AxiomSpec>>() {
                 let decl = elaborate_axiom(&spec);
                 register_axiom(&mut env, decl)?;
+            } else if let Ok(spec) = item.extract::<PyRef<'_, AdmittedSpec>>() {
+                let decl = elaborate_admitted(&spec);
+                register_axiom(&mut env, decl)?;
             } else if let Ok(spec) = item.extract::<PyRef<'_, DefinitionSpec>>() {
                 let decl = elaborate_definition(&spec);
                 if decl.is_opaque {
@@ -47,7 +52,7 @@ pub fn environment(
                 register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decls, aux_defs)?;
             } else {
                 return Err(PyTypeError::new_err(
-                    "Expected one of: AxiomSpec, DefinitionSpec, TheoremSpec, InductiveSpec",
+                    "Expected one of: AxiomSpec, AdmittedSpec, DefinitionSpec, TheoremSpec, InductiveSpec",
                 ));
             }
         }
