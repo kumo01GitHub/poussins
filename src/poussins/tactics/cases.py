@@ -393,8 +393,7 @@ def _parse_rcases_branches(
     if isinstance(pattern, str):
         return ((pattern,),), {}
     if not pattern:
-        # Destructure without naming any fields, as in Lean's rcases ⟨⟩
-        # or Coq's destruct ... as [].
+        # Destructure without naming any fields.
         return tuple((name,) for name in constructor_names), {}
 
     is_multi_branch = all(
