@@ -352,7 +352,7 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 - `declare_inductive(env, spec)`: register custom inductive declaration.
 - `declare_definition(env, spec)`: register a definition declaration.
 - `declare_axiom(env, spec)`: register an axiom declaration.
-- `declare_theorem(env, spec)`: register a theorem declaration.
+- `declare_theorem(env, spec)`: register a theorem declaration. Theorems are stored as opaque `DefinitionDecl`s; there is no separate `TheoremDecl` type.
 - `declare_quot(env)`: register quotient declarations.
 - `Example(statement, env)`: anonymous proof in an environment copy.
 - `Theorem(name, statement, env)`: named proof registered by `qed()`.

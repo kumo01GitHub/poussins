@@ -109,6 +109,27 @@ The public Python-facing Rust API is re-exported by
 Changes to exported Rust classes or functions should update both the Rust
 registration code and this typing surface.
 
+## Declaration specifications and declarations
+
+Declaration specifications (`*Spec`) name the intent of the code registering
+a declaration. Declarations (`*Decl`) are the kernel's representation in the
+environment. The elaborator owns the mapping between the two, so callers do
+not need to know how an intent is encoded:
+
+| Specification | Environment declaration |
+|---|---|
+| `AxiomSpec` | `AxiomDecl` |
+| `DefinitionSpec` | `DefinitionDecl`, transparent unless `is_opaque` is set |
+| `TheoremSpec` | `DefinitionDecl` with `is_opaque = true` |
+| `InductiveSpec` | `InductiveDecl`, plus generated constructor and recursor declarations |
+
+There is no `TheoremDecl`. A theorem is an opaque definition: its proof term
+is stored in the `DefinitionDecl`, but delta reduction does not unfold it.
+Keeping `TheoremSpec` and `declare_theorem` as separate entry points means
+callers state that they are registering a theorem without having to remember
+the `is_opaque` encoding, including callers that bypass the framework such as
+library specifications, the Spark orchestrator, and environment restore.
+
 ## Mathematical and Kernel Semantics
 
 This section defines the core semantic contract contributors should preserve.
