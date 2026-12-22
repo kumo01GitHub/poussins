@@ -2,29 +2,13 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyAny;
 
-use crate::ast::expr::{Expr, Literal};
+use crate::ast::expr::{Expr, ExprInput, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
 use crate::ast::univ_level::UnivLevel;
-use crate::builders::univ_level::{UnivLevelInput, try_build_univ_level};
+use crate::ast::univ_level::{UnivLevelInput, try_build_univ_level};
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::PyEnvironment;
-
-/// Input wrapper accepting either an `Expr` or a `str` (coerced into `Expr::FVar`).
-pub struct ExprInput(pub Expr);
-
-impl<'a, 'py> FromPyObject<'a, 'py> for ExprInput {
-    type Error = PyErr;
-
-    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        if let Ok(s) = ob.extract::<String>() {
-            Ok(Self(Expr::fvar(s)))
-        } else {
-            ob.extract::<Expr>().map(Self)
-        }
-    }
-}
 
 /// Build a Sort expression from a universe level.
 #[pyfunction]

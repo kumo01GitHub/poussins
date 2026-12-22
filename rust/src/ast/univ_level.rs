@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::{fmt, fmt::Display};
 
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyTuple};
+use pyo3::types::{PyAny, PyBool};
 
 // ---------------------------------------------------------------------------
 // Struct variants (each is a #[pyclass] exposed to Python)
@@ -317,61 +317,79 @@ impl<'a, 'py> FromPyObject<'a, 'py> for UnivLevel {
     }
 }
 
-pub(crate) fn to_py_data<'py>(py: Python<'py>, level: &UnivLevel) -> PyResult<Py<PyAny>> {
-    let fields: Vec<Py<PyAny>> = match level {
-        UnivLevel::Zero(_) => vec!["zero".into_pyobject(py)?.unbind().into_any()],
-        UnivLevel::Succ(succ) => vec![
-            "succ".into_pyobject(py)?.unbind().into_any(),
-            to_py_data(py, &succ.pred)?,
-        ],
-        UnivLevel::Param(param) => vec![
-            "param".into_pyobject(py)?.unbind().into_any(),
-            param.name.clone().into_pyobject(py)?.unbind().into_any(),
-        ],
-        UnivLevel::Max(max) => vec![
-            "max".into_pyobject(py)?.unbind().into_any(),
-            to_py_data(py, &max.left)?,
-            to_py_data(py, &max.right)?,
-        ],
-    };
-    Ok(PyTuple::new(py, fields)?.unbind().into_any())
+/// Input type for universe-level builders (usable from both Rust and Python).
+pub enum UnivLevelInput {
+    Int(i64),
+    Param(String),
+    Level(UnivLevel),
 }
 
-pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<UnivLevel> {
-    let fields = data.extract::<Vec<Py<PyAny>>>()?;
-    let Some(tag) = fields.first() else {
-        return Err(PyTypeError::new_err("Universe level data cannot be empty"));
-    };
-    let tag = tag.bind(data.py()).extract::<String>()?;
-    let child = |index: usize| -> PyResult<UnivLevel> {
-        let item = fields
-            .get(index)
-            .ok_or_else(|| PyTypeError::new_err("Incomplete universe level data"))?;
-        from_py_data(item.bind(data.py()))
-    };
-    match tag.as_str() {
-        "zero" if fields.len() == 1 => Ok(UnivLevel::zero()),
-        "succ" if fields.len() == 2 => Ok(UnivLevel::succ(Arc::new(child(1)?))),
-        "param" if fields.len() == 2 => Ok(UnivLevel::param(
-            fields[1].bind(data.py()).extract::<String>()?,
-        )),
-        "max" if fields.len() == 3 => Ok(UnivLevel::max(Arc::new(child(1)?), Arc::new(child(2)?))),
-        _ => Err(PyTypeError::new_err("Invalid universe level data")),
+impl From<i64> for UnivLevelInput {
+    fn from(n: i64) -> Self {
+        Self::Int(n)
     }
 }
 
-#[pyfunction(name = "_univ_level_to_data")]
-fn py_univ_level_to_data(
-    py: Python<'_>,
-    level: crate::builders::univ_level::UnivLevelInput,
-) -> PyResult<Py<PyAny>> {
-    let level = crate::builders::univ_level::try_build_univ_level(level)?;
-    to_py_data(py, &level)
+impl From<String> for UnivLevelInput {
+    fn from(s: String) -> Self {
+        Self::Param(s)
+    }
 }
 
-#[pyfunction(name = "_univ_level_from_data")]
-fn py_univ_level_from_data(data: &Bound<'_, PyAny>) -> PyResult<UnivLevel> {
-    from_py_data(data)
+impl From<&str> for UnivLevelInput {
+    fn from(s: &str) -> Self {
+        Self::Param(s.to_string())
+    }
+}
+
+impl From<UnivLevel> for UnivLevelInput {
+    fn from(level: UnivLevel) -> Self {
+        Self::Level(level)
+    }
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for UnivLevelInput {
+    type Error = PyErr;
+
+    fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        if ob.is_instance_of::<PyBool>() {
+            Err(PyTypeError::new_err(
+                "Expected int, str, or UnivLevel, got bool",
+            ))
+        } else if let Ok(n) = ob.extract::<i64>() {
+            Ok(Self::Int(n))
+        } else if let Ok(s) = ob.extract::<String>() {
+            Ok(Self::Param(s))
+        } else if let Ok(lvl) = ob.extract::<UnivLevel>() {
+            Ok(Self::Level(lvl))
+        } else {
+            let name = ob.get_type().name()?;
+            Err(PyTypeError::new_err(format!(
+                "Expected int, str, or UnivLevel, got {}",
+                name
+            )))
+        }
+    }
+}
+
+/// Try to build a universe level from input, returning an error if an integer is negative.
+pub fn try_build_univ_level(level: UnivLevelInput) -> PyResult<UnivLevel> {
+    match level {
+        UnivLevelInput::Int(n) => {
+            if n < 0 {
+                return Err(PyValueError::new_err(format!(
+                    "Universe level must be non-negative, got {n}"
+                )));
+            }
+            let mut result = UnivLevel::zero();
+            for _ in 0..n {
+                result = UnivLevel::succ(Arc::new(result));
+            }
+            Ok(result)
+        }
+        UnivLevelInput::Param(name) => Ok(UnivLevel::param(name)),
+        UnivLevelInput::Level(level) => Ok(level),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +401,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<UnivLevelSucc>()?;
     m.add_class::<UnivLevelParam>()?;
     m.add_class::<UnivLevelMax>()?;
-    m.add_function(wrap_pyfunction!(py_univ_level_to_data, m)?)?;
-    m.add_function(wrap_pyfunction!(py_univ_level_from_data, m)?)?;
     Ok(())
 }

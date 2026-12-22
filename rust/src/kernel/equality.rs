@@ -17,9 +17,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::ast::expr::{Expr, Literal};
-use crate::ast::ops::instantiate_bvar;
+use crate::ast::ops::{instantiate_bvar, subst_univ_params};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
+use crate::error::KernelError;
 use crate::kernel::inference::{InferScope, infer, is_prop};
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
@@ -570,4 +571,37 @@ pub(crate) fn is_leq_univ_level(l1: &UnivLevel, l2: &UnivLevel) -> bool {
 /// cannot diverge on levels such as `max(0, 0)`.
 pub(crate) fn is_zero_univ_level(l: &UnivLevel) -> bool {
     is_def_eq_univ_level(l, &UnivLevel::zero())
+}
+
+/// Instantiate universe parameters in `expr`, enforcing the semantic rules:
+/// arity must match and parameters range over levels >= 1, so no argument may
+/// be definitionally `0` (`Prop`). The substitution itself is structural
+/// (`ast::ops::subst_univ_params`); the decision of whether it is allowed
+/// belongs to the kernel.
+pub(crate) fn instantiate_univ_level(
+    expr: &Expr,
+    params: &[String],
+    args: &[UnivLevel],
+) -> Result<Expr, KernelError> {
+    if params.len() != args.len() {
+        return Err(KernelError::InvalidValue {
+            message: format!(
+                "params length ({}) must match args length ({})",
+                params.len(),
+                args.len()
+            ),
+            expr: None,
+        });
+    }
+    for (param, arg) in params.iter().zip(args) {
+        if is_zero_univ_level(arg) {
+            return Err(KernelError::InvalidValue {
+                message: format!(
+                    "universe parameter '{param}' cannot be instantiated with level {arg}: parameters range over levels >= 1"
+                ),
+                expr: None,
+            });
+        }
+    }
+    Ok(subst_univ_params(expr, params, args))
 }

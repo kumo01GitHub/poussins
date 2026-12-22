@@ -1,3 +1,4 @@
+pub mod data;
 pub mod environment;
 pub mod expr;
 pub mod goal;
@@ -10,6 +11,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     expr::register(m)?;
     goal::register(m)?;
     environment::register(m)?;
+    data::register(m)?;
 
     Ok(())
 }
