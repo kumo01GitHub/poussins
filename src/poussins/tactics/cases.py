@@ -100,18 +100,37 @@ def _normalize_patterns(
     if patterns is None:
         return tuple((name, ()) for name in constructor_names)
 
-    by_constructor: dict[str, tuple[str, ...]] = {}
-    for pattern in patterns:
-        if not pattern:
-            raise TacticError("Empty patterns are not supported.")
-        constructor_name = pattern[0]
-        if constructor_name not in constructor_names:
-            raise TacticError(f"Unknown constructor '{constructor_name}' in patterns.")
-        if constructor_name in by_constructor:
-            raise TacticError(f"Duplicate constructor pattern '{constructor_name}'.")
-        by_constructor[constructor_name] = tuple(pattern[1:])
-
-    return tuple((name, by_constructor.get(name, ())) for name in constructor_names)
+    # Two forms: explicit, where each pattern starts with a constructor
+    # name, and positional, where patterns are binder names matched to
+    # constructors by position (an empty tuple names no binders). Mixing
+    # the forms is rejected: a binder name equal to a constructor name
+    # would otherwise be ambiguous.
+    explicit = [
+        bool(pattern) and pattern[0] in constructor_names for pattern in patterns
+    ]
+    if all(explicit):
+        by_constructor: dict[str, tuple[str, ...]] = {}
+        for pattern in patterns:
+            constructor_name = pattern[0]
+            if constructor_name in by_constructor:
+                raise TacticError(
+                    f"Duplicate constructor pattern '{constructor_name}'."
+                )
+            by_constructor[constructor_name] = tuple(pattern[1:])
+        return tuple((name, by_constructor.get(name, ())) for name in constructor_names)
+    if any(explicit):
+        raise TacticError(
+            "Do not mix constructor-named and positional patterns in cases; "
+            "either name every constructor or give binder names for every "
+            "branch in constructor order."
+        )
+    if len(patterns) != len(constructor_names):
+        raise TacticError(
+            f"Positional cases patterns need one branch per constructor "
+            f"({len(constructor_names)} expected, got {len(patterns)}); "
+            "name constructors explicitly to specify only some branches."
+        )
+    return tuple(zip(constructor_names, patterns, strict=True))
 
 
 def _subst_local_context(
@@ -374,7 +393,9 @@ def _parse_rcases_branches(
     if isinstance(pattern, str):
         return ((pattern,),), {}
     if not pattern:
-        raise TacticError("Empty rcases pattern is not supported.")
+        # Destructure without naming any fields, as in Lean's rcases ⟨⟩
+        # or Coq's destruct ... as [].
+        return tuple((name,) for name in constructor_names), {}
 
     is_multi_branch = all(
         isinstance(item, tuple)
@@ -391,9 +412,6 @@ def _parse_rcases_branches(
     nested_by_ctor: dict[str, list[tuple[str, RCasesPattern]]] = {}
 
     for branch in branches:
-        if not branch:
-            raise TacticError("Empty rcases branch pattern is not supported.")
-
         first = branch[0]
         if isinstance(first, str) and first in constructor_names:
             ctor_name = first

@@ -15,8 +15,8 @@ example1 = Example(Prop.forall(bound_vars, (p & (q | r)) >> p), env)
 
 example1.intros(["P", "Q", "R"])
 example1.intro("hAnd")
-example1.cases("hAnd", with_=(("And.intro", "hP", "hOr"),))
-example1.cases("hOr", with_=(("Or.inl", "hQ"), ("Or.inr", "hR")))
+example1.cases("hAnd", with_=(("hP", "hOr"),))
+example1.cases("hOr", with_=(("hQ",), ("hR",)))
 example1.exact("hP")
 example1.exact("hP")
 
