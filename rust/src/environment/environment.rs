@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use indexmap::IndexMap;
 use std::sync::{Arc, RwLock};
 
@@ -5,6 +7,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
 use super::declaration::{ConstructorDecl, Declaration, RecursorDecl};
+use crate::ast::ops::collect_const_names;
 
 /// Pure Rust environment mapping declaration names to their kernel declarations.
 ///
@@ -150,6 +153,78 @@ impl PyEnvironment {
             .iter()
             .map(|(name, declaration)| (name.clone(), declaration.clone()))
             .collect())
+    }
+
+    /// Return the names of admitted (unproven) declarations, in registration order.
+    pub fn admitted_names(&self) -> PyResult<Vec<String>> {
+        Ok(self
+            .read_guard()?
+            .iter()
+            .filter_map(|(name, declaration)| match declaration {
+                Declaration::Axiom(axiom) if axiom.admitted => Some(name.clone()),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// Return the assumptions `name` transitively depends on.
+    ///
+    /// Intended axioms and admitted (unproven) declarations are reported
+    /// separately, each in registration order. Dependencies are recomputed
+    /// from declaration types, values, and recursor rules on every call;
+    /// nothing is stored on the declarations themselves.
+    pub fn assumptions(&self, name: &str) -> PyResult<HashMap<String, Vec<String>>> {
+        let env = self.read_guard()?;
+        if env.get(name).is_none() {
+            return Err(PyValueError::new_err(format!(
+                "'{name}' is not a declaration in this environment."
+            )));
+        }
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut stack = vec![name.to_string()];
+        while let Some(current) = stack.pop() {
+            if !visited.insert(current.clone()) {
+                continue;
+            }
+            let Some(declaration) = env.get(&current) else {
+                continue;
+            };
+            let mut referenced = HashSet::new();
+            match declaration {
+                Declaration::Definition(d) => {
+                    referenced.extend(collect_const_names(&d.ty));
+                    referenced.extend(collect_const_names(&d.value));
+                }
+                Declaration::Axiom(a) => referenced.extend(collect_const_names(&a.ty)),
+                Declaration::Inductive(i) => referenced.extend(collect_const_names(&i.ty)),
+                Declaration::Constructor(c) => referenced.extend(collect_const_names(&c.ty)),
+                Declaration::Recursor(r) => {
+                    referenced.extend(collect_const_names(&r.ty));
+                    for rule in &r.rules {
+                        referenced.extend(collect_const_names(&rule.rhs));
+                    }
+                }
+            }
+            stack.extend(referenced);
+        }
+        let mut axioms = Vec::new();
+        let mut admitted = Vec::new();
+        for (decl_name, declaration) in env.iter() {
+            if !visited.contains(decl_name) {
+                continue;
+            }
+            if let Declaration::Axiom(axiom) = declaration {
+                if axiom.admitted {
+                    admitted.push(decl_name.clone());
+                } else {
+                    axioms.push(decl_name.clone());
+                }
+            }
+        }
+        Ok(HashMap::from([
+            ("axioms".to_string(), axioms),
+            ("admitted".to_string(), admitted),
+        ]))
     }
 
     fn __contains__(&self, name: &str) -> PyResult<bool> {

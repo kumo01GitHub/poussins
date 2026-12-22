@@ -126,6 +126,7 @@ not need to know how an intent is encoded:
 | Specification | Environment declaration |
 |---|---|
 | `AxiomSpec` | `AxiomDecl` |
+| `AdmittedSpec` | `AxiomDecl` with `admitted = true` |
 | `DefinitionSpec` | `DefinitionDecl`, transparent unless `is_opaque` is set |
 | `TheoremSpec` | `DefinitionDecl` with `is_opaque = true` |
 | `InductiveSpec` | `InductiveDecl`, plus generated constructor and recursor declarations |
@@ -136,6 +137,16 @@ Keeping `TheoremSpec` and `declare_theorem` as separate entry points means
 callers state that they are registering a theorem without having to remember
 the `is_opaque` encoding, including callers that bypass the framework such as
 library specifications, the Spark orchestrator, and environment restore.
+
+An admitted theorem is a statement registered without a proof, for top-down
+development. It is stored as a valueless `AxiomDecl` with `admitted = true`,
+so the kernel treats it exactly like an axiom while the intent stays visible:
+`env.admitted_names()` lists admitted declarations, and
+`env.assumptions(name)` reports the intended axioms and admitted declarations
+a declaration transitively depends on, separately. Admitting ends the proof
+session; there is no resume or in-place replacement with a proved theorem, so
+completing an admitted proof means editing the source and rerunning. This
+keeps the kernel minimal and the environment append-only.
 
 ## Mathematical and Kernel Semantics
 

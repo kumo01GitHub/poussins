@@ -11,7 +11,7 @@ use crate::environment::environment::{Environment, PyEnvironment};
 //
 // The data format is owned by builders/data: Python only connects it to
 // pickle. The data is a tuple of declaration entries, one per primitive
-// declaration (inductive / axiom / definition / theorem) in
+// declaration (inductive / axiom / admitted / definition / theorem) in
 // registration order, which is dependency order, so restore replays them
 // once through the same elaboration + kernel registration path as
 // `declare_*` -- no dependency-retry loop, and generated declarations
@@ -27,10 +27,12 @@ use pyo3::types::PyTuple;
 
 use super::expr;
 use crate::elaborator::declaration::{
-    elaborate_axiom, elaborate_definition, elaborate_inductive, elaborate_theorem,
-    register_inductive_with_aux,
+    elaborate_admitted, elaborate_axiom, elaborate_definition, elaborate_inductive,
+    elaborate_theorem, register_inductive_with_aux,
 };
-use crate::elaborator::spec::{AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec};
+use crate::elaborator::spec::{
+    AdmittedSpec, AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec,
+};
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
 fn entry<'py>(py: Python<'py>, fields: Vec<Py<PyAny>>) -> PyResult<Py<PyAny>> {
@@ -94,7 +96,7 @@ pub(crate) fn py_environment_to_data(py: Python<'_>, env: &PyEnvironment) -> PyR
                 ]
             }
             Declaration::Axiom(axiom) => vec![
-                text_field(py, "axiom")?,
+                text_field(py, if axiom.admitted { "admitted" } else { "axiom" })?,
                 text_field(py, &axiom.name)?,
                 expr::to_py_data(py, &axiom.ty)?,
             ],
@@ -166,6 +168,13 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                     ty: expr::from_py_data(field(2)?)?,
                 };
                 register_axiom(&mut env, elaborate_axiom(&spec))?;
+            }
+            "admitted" if fields.len() == 3 => {
+                let spec = AdmittedSpec {
+                    name: field(1)?.extract()?,
+                    ty: expr::from_py_data(field(2)?)?,
+                };
+                register_axiom(&mut env, elaborate_admitted(&spec))?;
             }
             "definition" if fields.len() == 4 => {
                 let spec = DefinitionSpec {

@@ -23,6 +23,27 @@ impl AxiomSpec {
     }
 }
 
+/// Specification for admitting an unproven theorem in an [`Environment`].
+///
+/// The elaborator lowers this to a valueless `AxiomDecl` with
+/// `admitted = true`, keeping it distinguishable from an intended axiom.
+#[pyclass(module = "poussins._core", frozen)]
+#[derive(Clone, Debug)]
+pub struct AdmittedSpec {
+    #[pyo3(get)]
+    pub name: String,
+    #[pyo3(get)]
+    pub ty: Expr,
+}
+
+#[pymethods]
+impl AdmittedSpec {
+    #[new]
+    fn new(name: String, ty: ExprInput) -> Self {
+        Self { name, ty: ty.0 }
+    }
+}
+
 /// Specification for declaring a transparent or opaque definition in an [`Environment`].
 #[pyclass(module = "poussins._core", frozen)]
 #[derive(Clone, Debug)]
@@ -105,6 +126,7 @@ impl InductiveSpec {
 /// Register declaration specification classes into the `poussins._core` Python module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<AxiomSpec>()?;
+    m.add_class::<AdmittedSpec>()?;
     m.add_class::<DefinitionSpec>()?;
     m.add_class::<TheoremSpec>()?;
     m.add_class::<InductiveSpec>()?;

@@ -17,7 +17,9 @@ use crate::ast::ops::{
     collect_univ_level_params_into, decompose_app, instantiate_bvar, subst_fvars,
 };
 use crate::ast::univ_level::UnivLevel;
-use crate::elaborator::spec::{AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec};
+use crate::elaborator::spec::{
+    AdmittedSpec, AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec,
+};
 use crate::environment::declaration::{
     AxiomDecl, ConstructorDecl, DefinitionDecl, InductiveDecl, RecursorDecl, RecursorRule,
 };
@@ -206,6 +208,18 @@ pub(crate) fn elaborate_axiom(spec: &AxiomSpec) -> AxiomDecl {
         name: spec.name.clone(),
         ty: spec.ty.clone(),
         level_params,
+        admitted: false,
+    }
+}
+
+/// Elaborate an [`AdmittedSpec`] into a kernel [`AxiomDecl`] marked admitted.
+pub(crate) fn elaborate_admitted(spec: &AdmittedSpec) -> AxiomDecl {
+    let level_params = collect_univ_level_params(&spec.ty);
+    AxiomDecl {
+        name: spec.name.clone(),
+        ty: spec.ty.clone(),
+        level_params,
+        admitted: true,
     }
 }
 
@@ -884,6 +898,16 @@ pub fn declare_axiom(env: &PyEnvironment, spec: &AxiomSpec) -> PyResult<()> {
     Ok(())
 }
 
+/// Elaborate, kernel-validate, and atomically register an admitted theorem into `env`.
+#[pyfunction]
+pub fn declare_admitted(env: &PyEnvironment, spec: &AdmittedSpec) -> PyResult<()> {
+    let shared = env.shared();
+    let mut guard = write_env(&shared)?;
+    let decl = elaborate_admitted(spec);
+    register_axiom(&mut guard, decl)?;
+    Ok(())
+}
+
 /// Elaborate, kernel-validate, and atomically register a definition into `env`.
 #[pyfunction]
 pub fn declare_definition(env: &PyEnvironment, spec: &DefinitionSpec) -> PyResult<()> {
@@ -924,6 +948,7 @@ pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<
 /// Register `declare_*` and generated-name functions into the `poussins._core` module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(declare_axiom, m)?)?;
+    m.add_function(wrap_pyfunction!(declare_admitted, m)?)?;
     m.add_function(wrap_pyfunction!(declare_definition, m)?)?;
     m.add_function(wrap_pyfunction!(declare_theorem, m)?)?;
     m.add_function(wrap_pyfunction!(declare_inductive, m)?)?;

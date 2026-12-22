@@ -5,10 +5,12 @@ from typing import Final
 from uuid import uuid4
 
 from ..core import (
+    AdmittedSpec,
     Environment,
     Expr,
     ProofManager,
     TheoremSpec,
+    declare_admitted,
     declare_theorem,
     environment,
 )
@@ -31,6 +33,7 @@ class Theorem(TacticMixin):
         self.name: Final[str] = name
         self.statement: Final[Expr] = Prop.to_expr(statement)
         self.env: Final[Environment] = env
+        self._admitted = False
 
         logger = get_logger(__name__)
         TacticMixin.__init__(
@@ -51,6 +54,12 @@ class Theorem(TacticMixin):
         Verify that the proof is closed, extract the final proof term,
         and register it into the environment.
         """
+        if self._admitted:
+            raise FrameworkError(
+                f"Theorem '{self.name}' was admitted and cannot be proved "
+                + "in the same session; complete the proof in the source "
+                + "and rerun."
+            )
         if not self.is_closed:
             raise FrameworkError(
                 f"Theorem '{self.name}' cannot be closed: The proof is not finished."
@@ -73,6 +82,32 @@ class Theorem(TacticMixin):
             "Theorem '%s' is proved: %s",
             self.name,
             term,
+        )
+
+    def admit(self) -> None:
+        """Admit the theorem without a proof.
+
+        Register the statement as an admitted (unproven) declaration and
+        end the proof session, like Coq's ``Admitted``. Downstream proofs
+        may use the name, and ``env.assumptions(...)`` reports the
+        dependence. There is no resume: to complete the proof, edit the
+        source and rerun.
+        """
+        if self._admitted:
+            raise FrameworkError(f"Theorem '{self.name}' is already admitted.")
+        if self.is_closed:
+            raise FrameworkError(
+                f"Theorem '{self.name}' is already proved; use qed() instead."
+            )
+        declare_admitted(
+            self.env,
+            AdmittedSpec(name=self.name, ty=self.statement),
+        )
+        self._admitted = True
+        self.logger.info(
+            "Theorem '%s' is admitted (unproven): %s",
+            self.name,
+            self.statement,
         )
 
 
@@ -102,4 +137,11 @@ class Example(Theorem):
             name=f"__example:{uuid4()}__",
             statement=statement,
             env=environment(base=env),
+        )
+
+    def admit(self) -> None:
+        """Reject admitting an anonymous example."""
+        raise FrameworkError(
+            "Example cannot be admitted: it has no name to register. "
+            + "Use Theorem for a statement you want to admit."
         )
