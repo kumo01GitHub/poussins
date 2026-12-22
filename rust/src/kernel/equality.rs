@@ -11,12 +11,6 @@
 //! - Proof irrelevance and context-aware expression equality are implemented.
 //! - Eta-equivalence is implemented for `Lam` vs non-`Lam`.
 //! - Nat literals compare with `Nat.zero` / `Nat.succ` representations.
-//!
-//! Stage 3 TODOs (review items — optimization, stack safety, and design evaluation):
-//! - [Pre-WHNF structural check] Evaluate whether `*t == *s` before `whnf_arc` causes redundant tree
-//!   traversals on large terms that differ only at leaves; consider restricting the fast path to
-//!   `Arc::ptr_eq(&t, &s)` (or leaf nodes) unless structural hashing/size metadata is cached on `Expr`.
-//! - Deep recursion is guarded by an explicit per-thread depth limit.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -36,7 +30,10 @@ thread_local! {
     static EQ_DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
-struct EqDepthGuard;
+struct EqDepthGuard {
+    /// Whether this is the outermost equality call on this thread.
+    outermost: bool,
+}
 
 impl EqDepthGuard {
     fn enter() -> Option<Self> {
@@ -46,7 +43,9 @@ impl EqDepthGuard {
                 None
             } else {
                 depth.set(current + 1);
-                Some(Self)
+                Some(Self {
+                    outermost: current == 0,
+                })
             }
         })
     }
@@ -198,7 +197,7 @@ fn is_def_eq_arc_ref(
     env: &Environment,
     local_context: &[LocalDecl],
 ) -> bool {
-    let _guard = match EqDepthGuard::enter() {
+    let guard = match EqDepthGuard::enter() {
         Some(guard) => guard,
         None => return false,
     };
@@ -229,8 +228,16 @@ fn is_def_eq_arc_ref(
         Err(_) => return false,
     };
 
-    // Re-check pointer / structural equality after WHNF reduction.
-    if Arc::ptr_eq(&t_whnf, &s_whnf) || *t_whnf == *s_whnf {
+    // Re-check pointer / structural equality after WHNF reduction. The full
+    // structural traversal runs only at the outermost call: repeating it at
+    // every recursion level makes large terms that differ only at a leaf
+    // quadratic, while dropping it entirely makes identical large terms fall
+    // through to per-node structural comparison. Recursive calls keep the
+    // atom-node check; shared subterms are caught by `Arc::ptr_eq`.
+    if Arc::ptr_eq(&t_whnf, &s_whnf)
+        || are_structurally_equal_atoms(&t_whnf, &s_whnf)
+        || (guard.outermost && *t_whnf == *s_whnf)
+    {
         return true;
     }
 
