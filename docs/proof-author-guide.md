@@ -116,6 +116,14 @@ Arguments such as `via`, `type`, and `at` accept `ExprLike = Expr | Prop | Induc
 - `cases(at, with_=None)`, `rcases(at, with_)`
 - `induction(at)`
 
+`cases` patterns come in two forms. Positional patterns give binder
+names for every branch in constructor order, without naming the
+constructors: `cases("hOr", with_=(("hQ",), ("hR",)))`, where an empty
+tuple names no binders. Explicit patterns start each branch with a
+constructor name and may specify only some branches:
+`cases("hOr", with_=(("Or.inr", "hR"),))`. Do not mix the two forms.
+An empty `rcases` pattern `()` destructures without naming any fields.
+
 ### D. Equality and reduction
 
 - `reflexivity()` / `rfl()`
