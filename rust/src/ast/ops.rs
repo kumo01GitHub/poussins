@@ -8,15 +8,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PySet};
 
+use crate::ast::expr::ExprInput;
 use crate::ast::expr::{EApp, EBVar, EFVar, ELam, ELet, EPi, Expr};
 use crate::ast::univ_level::UnivLevel;
-use crate::builders::expr::ExprInput;
-use crate::builders::univ_level::{UnivLevelInput, try_build_univ_level};
-use crate::kernel::equality::is_zero_univ_level;
 
 // ---------------------------------------------------------------------------
 // Common iterative traversal framework with Copy-on-Write (Maximal Sharing)
@@ -260,7 +257,12 @@ pub fn instantiate_bvar(expr: &Expr, replacement: &Expr) -> Expr {
 }
 
 /// Instantiate universe level parameters `params` with `args` in `expr` iteratively.
-pub fn instantiate_univ_level(expr: &Expr, params: &[String], args: &[UnivLevel]) -> Expr {
+/// Substitute universe parameters with level expressions (structural only).
+///
+/// This performs no semantic validation: whether the substitution is allowed
+/// (matching arity, parameters ranging over levels >= 1) is the kernel's
+/// decision; see `kernel::equality::instantiate_univ_level`.
+pub fn subst_univ_params(expr: &Expr, params: &[String], args: &[UnivLevel]) -> Expr {
     if params.is_empty() || params.len() != args.len() {
         return expr.clone();
     }
@@ -617,38 +619,6 @@ fn py_subst_fvars(expr: Expr, subst: &Bound<'_, PyAny>) -> PyResult<Expr> {
 }
 
 #[pyfunction]
-#[pyo3(name = "instantiate_univ_level")]
-fn py_instantiate_univ_level(
-    expr: Expr,
-    params: Vec<String>,
-    args: Vec<UnivLevelInput>,
-) -> PyResult<Expr> {
-    if params.len() != args.len() {
-        return Err(PyValueError::new_err(format!(
-            "params length ({}) must match args length ({})",
-            params.len(),
-            args.len()
-        )));
-    }
-    let resolved_args: Vec<UnivLevel> = args
-        .into_iter()
-        .map(try_build_univ_level)
-        .collect::<PyResult<Vec<_>>>()?;
-    // Universe parameters range over levels >= 1; they cannot be
-    // instantiated with `Prop` (`Sort(0)`).
-    if let Some((param, arg)) = params
-        .iter()
-        .zip(&resolved_args)
-        .find(|(_, arg)| is_zero_univ_level(arg))
-    {
-        return Err(PyValueError::new_err(format!(
-            "universe parameter '{param}' cannot be instantiated with level {arg}: parameters range over levels >= 1"
-        )));
-    }
-    Ok(instantiate_univ_level(&expr, &params, &resolved_args))
-}
-
-#[pyfunction]
 #[pyo3(name = "collect_fvar_names")]
 fn py_collect_fvar_names<'py>(py: Python<'py>, expr: Expr) -> PyResult<Bound<'py, PySet>> {
     PySet::new(py, collect_fvar_names(&expr))
@@ -674,7 +644,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_shift, m)?)?;
     m.add_function(wrap_pyfunction!(py_subst_expr, m)?)?;
     m.add_function(wrap_pyfunction!(py_subst_fvars, m)?)?;
-    m.add_function(wrap_pyfunction!(py_instantiate_univ_level, m)?)?;
     m.add_function(wrap_pyfunction!(py_collect_fvar_names, m)?)?;
     m.add_function(wrap_pyfunction!(py_collect_mvar_ids, m)?)?;
     m.add_function(wrap_pyfunction!(py_occurs_in_fvar, m)?)?;

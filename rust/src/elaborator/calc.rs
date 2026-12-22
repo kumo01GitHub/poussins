@@ -21,10 +21,11 @@ use pyo3::prelude::*;
 
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{bind, instantiate_bvar, shift};
+use crate::ast::univ_level::{UnivLevelInput, try_build_univ_level};
 use crate::elaborator::manager::ProofManager;
 use crate::environment::environment::{Environment, PyEnvironment};
 use crate::error::KernelError;
-use crate::kernel::equality::is_def_eq_arc;
+use crate::kernel::equality::{instantiate_univ_level, is_def_eq_arc};
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::kernel::reduction::{beta, delta, iota, whnf_arc as kernel_whnf_arc, zeta};
 use crate::state::goal::{Goal, LocalDecl};
@@ -722,8 +723,8 @@ pub fn py_infer(expr: Expr, manager: &ProofManager, goal: Option<&Goal>) -> PyRe
 #[pyo3(name = "rewrite_def_eq", signature = (expr, old, new, manager, goal = None))]
 pub fn py_rewrite_def_eq(
     expr: Expr,
-    old: crate::builders::expr::ExprInput,
-    new: crate::builders::expr::ExprInput,
+    old: crate::ast::expr::ExprInput,
+    new: crate::ast::expr::ExprInput,
     manager: &ProofManager,
     goal: Option<&Goal>,
 ) -> PyResult<(Expr, bool)> {
@@ -752,6 +753,22 @@ pub fn py_normalize(
     })
 }
 
+/// Instantiate universe parameters in `expr` through the kernel's checked
+/// entry point (arity and parameters >= 1 are enforced there).
+#[pyfunction]
+#[pyo3(name = "instantiate_univ_level")]
+pub fn py_instantiate_univ_level(
+    expr: Expr,
+    params: Vec<String>,
+    args: Vec<UnivLevelInput>,
+) -> PyResult<Expr> {
+    let resolved_args = args
+        .into_iter()
+        .map(try_build_univ_level)
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok(instantiate_univ_level(&expr, &params, &resolved_args)?)
+}
+
 /// Register calculation functions into the `poussins._core` Python module.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_instantiate_mvars, m)?)?;
@@ -760,5 +777,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_infer, m)?)?;
     m.add_function(wrap_pyfunction!(py_rewrite_def_eq, m)?)?;
     m.add_function(wrap_pyfunction!(py_normalize, m)?)?;
+    m.add_function(wrap_pyfunction!(py_instantiate_univ_level, m)?)?;
     Ok(())
 }

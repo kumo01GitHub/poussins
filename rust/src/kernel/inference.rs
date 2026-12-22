@@ -21,12 +21,12 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use crate::ast::expr::{Expr, Literal};
-use crate::ast::ops::{bind, collect_mvar_ids, instantiate_bvar, instantiate_univ_level};
+use crate::ast::ops::{bind, collect_mvar_ids, instantiate_bvar};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
-use crate::kernel::equality::{is_def_eq_arc, is_zero_univ_level};
+use crate::kernel::equality::{instantiate_univ_level, is_def_eq_arc, is_zero_univ_level};
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
@@ -259,7 +259,7 @@ where
                         assignments.iter().map(|(name, _)| name.clone()).collect();
                     let args: Vec<UnivLevel> =
                         assignments.iter().map(|(_, level)| level.clone()).collect();
-                    let resolved_body = instantiate_univ_level(&pi.body, &params, &args);
+                    let resolved_body = instantiate_univ_level(&pi.body, &params, &args)?;
                     return Ok(Arc::new(instantiate_bvar(&resolved_body, &app.arg)));
                 }
             }
@@ -458,7 +458,7 @@ fn infer_const(
             });
         }
     }
-    let inst_ty = instantiate_univ_level(decl_ty, level_params, levels);
+    let inst_ty = instantiate_univ_level(decl_ty, level_params, levels)?;
     Ok(Arc::new(inst_ty))
 }
 

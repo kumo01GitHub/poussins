@@ -3,7 +3,7 @@
 use pyo3::prelude::*;
 
 use crate::ast::expr::Expr;
-use crate::builders::expr::ExprInput;
+use crate::ast::expr::ExprInput;
 
 /// Specification for declaring an axiom in an [`Environment`].
 #[pyclass(module = "poussins._core", frozen)]

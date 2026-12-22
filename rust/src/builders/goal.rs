@@ -1,7 +1,7 @@
 use pyo3::prelude::*;
 
+use crate::ast::expr::ExprInput;
 use crate::ast::expr::{EMVar, Expr};
-use crate::builders::expr::ExprInput;
 use crate::state::goal::{Goal, LocalDecl};
 
 /// Create a new proof subgoal (`Goal`) paired with its corresponding metavariable (`EMVar`).

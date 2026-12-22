@@ -36,8 +36,8 @@ Re-run Maturin after Rust or `_core.pyi` changes.
 
 ```text
 rust/src/
-  ast/             Expression, universe, and application types
-  builders/        Construction and conversion helpers
+  ast/             Expression and universe types, structural operations, input rules
+  builders/        Construction helpers and tuple-data conversion (builders/data/)
   environment/     Declaration and environment storage
   elaborator/      Proof operations, declarations, and unification
   kernel/          Type inference, reduction, equality, and validation
@@ -96,10 +96,17 @@ flowchart LR
 
 The Rust crate in `rust/` owns the implementation-critical proof state:
 
-- expression and universe representations in `ast/`;
-- declaration and environment storage in `environment/`;
+- expression and universe representations, structural operations, and the
+  input rules for operating on them from Python in `ast/`;
+- declaration and environment storage in `environment/` (storage only:
+  restoring an environment replays elaboration and kernel registration, so
+  data conversion lives in `builders/data/`, split by target);
 - proof-session, goal, and snapshot state in `state/`;
-- type inference, reduction, definitional equality, and validation in `kernel/`;
+- semantics in `kernel/`: type inference, reduction, definitional equality
+  (including universe-level equality), and validation of semantic
+  invariants such as universe parameters ranging over levels >= 1. The
+  kernel is not exposed to Python directly; Python reaches it through the
+  elaborator (e.g. `elaborator/calc.rs`);
 - declaration elaboration and unification in `elaborator/`;
 - Python classes and functions exported through PyO3 in the module
   `poussins._core`.
@@ -245,7 +252,7 @@ literal module. When changing literal behaviour, start from this map.
 
 | Concern | Location |
 |---|---|
-| Payload type, validation, Python bridge (`int`/`str` <-> `Literal`), display formatting and constructor-form recognition (`nat_value` / `string_value`), expression-data serialization (`lit_nat` / `lit_string`) | `rust/src/ast/expr.rs` |
+| Payload type, validation, Python bridge (`int`/`str` <-> `Literal`), display formatting and constructor-form recognition (`nat_value` / `string_value`), expression-data serialization (`lit_nat` / `lit_string`) | `rust/src/builders/data/expr.rs` |
 | `lit()` builder exposed to Python | `rust/src/builders/expr.rs`, `src/poussins/_core.pyi`, `src/poussins/core/__init__.py` |
 | Literal type inference (canonical `Nat` / `String` declaration must exist) | `rust/src/kernel/inference.rs` (`infer_literal`) |
 | Definitional equality with constructor form (peeling) | `rust/src/kernel/equality.rs` (`is_nat_literal_equivalent`, `is_string_literal_equivalent`) |

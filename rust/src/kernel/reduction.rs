@@ -14,11 +14,12 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal, UNICODE_CODE_POINT_MAX};
-use crate::ast::ops::{instantiate_bvar, instantiate_univ_level};
+use crate::ast::ops::instantiate_bvar;
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
+use crate::kernel::equality::instantiate_univ_level;
 use crate::state::goal::LocalDecl;
 
 const MAX_WHNF_DEPTH: usize = 512;
@@ -80,11 +81,7 @@ pub(crate) fn delta(env: &Environment, c: &EConst) -> Option<Expr> {
     if def.is_opaque || def.level_params.len() != c.levels.len() {
         return None;
     }
-    Some(instantiate_univ_level(
-        &def.value,
-        &def.level_params,
-        &c.levels,
-    ))
+    instantiate_univ_level(&def.value, &def.level_params, &c.levels).ok()
 }
 
 /// One-step constructor form of a `String` literal: `List.nil` for the
@@ -247,7 +244,7 @@ pub(crate) fn iota(
         &rule.rhs,
         &rec.level_params,
         &rec_const.levels,
-    ));
+    )?);
 
     // Consume `params`, `motives`, `minors` (popping from `spine` yields them in forward order)
     // and apply them to `rhs`.
