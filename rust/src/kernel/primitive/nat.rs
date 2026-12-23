@@ -45,27 +45,22 @@ fn modulo(values: &[PrimitiveValue]) -> Option<PrimitiveValue> {
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Nat.add",
-        arity: 2,
         eval: add,
     },
     PrimOp {
         name: "Nat.sub",
-        arity: 2,
         eval: sub,
     },
     PrimOp {
         name: "Nat.mul",
-        arity: 2,
         eval: mul,
     },
     PrimOp {
         name: "Nat.div",
-        arity: 2,
         eval: div,
     },
     PrimOp {
         name: "Nat.mod",
-        arity: 2,
         eval: modulo,
     },
 ];

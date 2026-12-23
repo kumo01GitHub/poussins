@@ -35,12 +35,10 @@ fn length(values: &[PrimitiveValue]) -> Option<PrimitiveValue> {
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "String.append",
-        arity: 2,
         eval: append,
     },
     PrimOp {
         name: "String.length",
-        arity: 1,
         eval: length,
     },
 ];

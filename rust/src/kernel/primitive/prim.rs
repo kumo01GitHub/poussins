@@ -5,28 +5,27 @@
 //! - The bundle definition is the specification; the evaluator here is
 //!   its implementation and must agree with it on every input,
 //!   including edge cases such as division by zero.
-//! - It fires only when the environment declaration of the same name
-//!   carries `is_prim` (registered through a primitive bundle), the
-//!   constant has no universe levels, and the leading arguments are
-//!   syntactically literals. The name is only a lookup key;
-//!   the mark is the soundness basis.
+//! - Reduction dispatches only when the environment declaration of
+//!   the same name carries `is_prim` (registered through a primitive
+//!   bundle), the constant has no universe levels, and the leading
+//!   arguments are syntactically literals. The name passed to the
+//!   dispatcher is only a lookup key; the mark is the soundness basis.
 //! - An evaluator returning `None` (for example a result outside the
 //!   payload range) falls back to ordinary reduction, so definitional
 //!   equality is never changed by acceleration.
 //! - Evaluators are deterministic, side-effect free, and terminating.
 
-use crate::ast::expr::{EConst, Expr, PrimitiveValue};
+use crate::ast::expr::PrimitiveValue;
 use crate::environment::environment::Environment;
 
 use super::{nat, string};
 
 /// One accelerated operation in the closed primitive set.
 pub(crate) struct PrimOp {
-    /// Declaration name, used as the lookup key and `is_prim` check.
+    /// Declaration name, used only as the dispatcher lookup key.
     pub name: &'static str,
-    /// Number of leading primitive arguments the operation consumes.
-    pub arity: usize,
-    /// Evaluate closed primitive arguments; `None` falls back to
+    /// Evaluate closed primitive arguments. The evaluator matches
+    /// the argument count and kinds itself; `None` falls back to
     /// ordinary reduction.
     pub eval: fn(&[PrimitiveValue]) -> Option<PrimitiveValue>,
 }
@@ -43,35 +42,18 @@ pub(crate) fn is_prim_value(env: &Environment, value: &PrimitiveValue) -> bool {
     is_prim_decl(env, value.root_name())
 }
 
-/// Try to accelerate `head` applied to `args` (in logical order).
+/// Dispatch a primitive operation by declaration name.
 ///
-/// Returns the consumed arity and the resulting literal, or
-/// `None` when the operation is unknown, not primitive in this
-/// environment, under-applied, given non-primitive arguments, or the
-/// evaluator declines (overflow). Over-application is allowed: the
-/// remaining arguments stay applied to the result, as with ordinary
-/// reduction of the definition.
-pub(crate) fn try_accelerate(
-    env: &Environment,
-    head: &EConst,
-    args: &[&Expr],
-) -> Option<(usize, PrimitiveValue)> {
-    if !head.levels.is_empty() {
-        return None;
-    }
+/// Reduction has already checked that the declaration carries
+/// `is_prim`, that the constant has no universe levels, and extracted
+/// the leading literal argument values. This dispatcher only selects
+/// the evaluator by name. It returns `None` when the operation is
+/// unknown or the evaluator declines, including an argument count or
+/// kind mismatch; reduction then falls back to ordinary reduction.
+pub(crate) fn dispatch(name: &str, values: &[PrimitiveValue]) -> Option<PrimitiveValue> {
     let op = nat::OPS
         .iter()
         .chain(string::OPS.iter())
-        .find(|op| op.name == head.name)?;
-    if args.len() < op.arity || !is_prim_decl(env, op.name) {
-        return None;
-    }
-    let mut values = Vec::with_capacity(op.arity);
-    for arg in &args[..op.arity] {
-        let Expr::Lit(prim) = arg else {
-            return None;
-        };
-        values.push(prim.lit.clone());
-    }
-    (op.eval)(&values).map(|value| (op.arity, value))
+        .find(|op| op.name == name)?;
+    (op.eval)(values)
 }

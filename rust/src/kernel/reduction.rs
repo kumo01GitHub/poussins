@@ -19,7 +19,7 @@ use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::instantiate_univ_level;
-use crate::kernel::primitive::prim::{is_prim_value, try_accelerate};
+use crate::kernel::primitive::prim::{dispatch, is_prim_decl, is_prim_value};
 use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::goal::LocalDecl;
 
@@ -274,10 +274,21 @@ fn whnf_core(
                 // through its definition. It fires only when the
                 // declaration carries `is_prim`; see
                 // `kernel::primitive::prim` for the full rule.
-                let logical_args: Vec<&Expr> = spine.iter().rev().map(|arg| &**arg).collect();
-                let accelerated = try_accelerate(env, c, &logical_args);
-                if let Some((arity, value)) = accelerated {
-                    for _ in 0..arity {
+                let accelerated = if c.levels.is_empty() && is_prim_decl(env, &c.name) {
+                    let values: Vec<PrimitiveValue> = spine
+                        .iter()
+                        .rev()
+                        .map_while(|arg| match &**arg {
+                            Expr::Lit(prim) => Some(prim.lit.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    dispatch(&c.name, &values).map(|value| (values.len(), value))
+                } else {
+                    None
+                };
+                if let Some((consumed, value)) = accelerated {
+                    for _ in 0..consumed {
                         spine.pop();
                     }
                     curr = Arc::new(Expr::lit(value));
