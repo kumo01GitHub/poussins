@@ -6,7 +6,7 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
-use crate::ast::expr::{Expr, Literal};
+use crate::ast::expr::{Expr, PrimitiveValue};
 
 pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny>> {
     let fields: Vec<Py<PyAny>> = match expr {
@@ -58,13 +58,13 @@ pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny
             to_py_data(py, &let_expr.value)?,
             to_py_data(py, &let_expr.body)?,
         ],
-        Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(value) => vec![
-                "lit_nat".into_pyobject(py)?.unbind().into_any(),
+        Expr::Prim(prim) => match &prim.value {
+            PrimitiveValue::Nat(value) => vec![
+                "prim_nat".into_pyobject(py)?.unbind().into_any(),
                 (*value).into_pyobject(py)?.unbind().into_any(),
             ],
-            Literal::String(value) => vec![
-                "lit_string".into_pyobject(py)?.unbind().into_any(),
+            PrimitiveValue::String(value) => vec![
+                "prim_string".into_pyobject(py)?.unbind().into_any(),
                 PyTuple::new(py, value.iter().copied())?.unbind().into_any(),
             ],
         },
@@ -126,18 +126,20 @@ pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
             Arc::new(child(3)?),
             Arc::new(child(4)?),
         )),
-        "lit_nat" if fields.len() == 2 => {
-            Ok(Expr::lit(Literal::Nat(fields[1].bind(py).extract()?)))
-        }
-        "lit_string" if fields.len() == 2 => {
+        "prim_nat" | "lit_nat" if fields.len() == 2 => Ok(Expr::prim(PrimitiveValue::Nat(
+            fields[1].bind(py).extract()?,
+        ))),
+        "prim_string" | "lit_string" if fields.len() == 2 => {
             // Current format: tuple of code points. Accept the legacy
-            // plain-string payload as well.
+            // plain-string payload and legacy tag as well.
             if let Ok(code_points) = fields[1].bind(py).extract::<Vec<u32>>() {
-                Literal::string(code_points).map(Expr::lit).ok_or_else(|| {
-                    PyValueError::new_err("Invalid Unicode code point in string literal data")
-                })
+                PrimitiveValue::string(code_points)
+                    .map(Expr::prim)
+                    .ok_or_else(|| {
+                        PyValueError::new_err("Invalid Unicode code point in string primitive data")
+                    })
             } else {
-                Ok(Expr::lit(fields[1].bind(py).extract::<Literal>()?))
+                Ok(Expr::prim(fields[1].bind(py).extract::<PrimitiveValue>()?))
             }
         }
         "mvar" if fields.len() == 2 => Ok(Expr::mvar(text(1)?)),

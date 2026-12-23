@@ -13,19 +13,20 @@
 //!                          (impredicative `Prop`), else `Sort(max(u, v))`
 //! - `Let(x, t, v, b)`  ==> verify `infer(t)` reduces to `Sort` and `infer(v) ≡ t`,
 //!                          bind `x : t := v` in scope and infer `b` without eager substitution
-//! - `Lit(...)`         ==> `Nat` or `String`
+//! - `Prim(...)`        ==> `Nat` or `String`, only when that declaration is primitive
 //!
 
 use std::cell::Cell;
 use std::sync::Arc;
 
-use crate::ast::expr::{Expr, Literal};
+use crate::ast::expr::{Expr, PrimitiveValue};
 use crate::ast::ops::{bind, collect_mvar_ids, instantiate_bvar};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::{instantiate_univ_level, is_def_eq_arc, is_zero_univ_level};
+use crate::kernel::primitive::prim::is_prim_value;
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
@@ -400,7 +401,7 @@ where
                 Ok(body_ty)
             }
         }
-        Expr::Lit(lit) => infer_literal(&lit.lit, env),
+        Expr::Prim(prim) => infer_prim(&prim.value, env),
     }
 }
 
@@ -419,7 +420,7 @@ fn fresh_infer_fvar_name() -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers: Constant Lookup & Literals
+// Helpers: Constant Lookup & PrimitiveValues
 // ---------------------------------------------------------------------------
 
 /// Look up a constant in `env` and instantiate its universe level parameters.
@@ -461,17 +462,23 @@ fn infer_const(
     Ok(Arc::new(inst_ty))
 }
 
-/// Infer the type of a literal expression. The canonical type declaration
-/// (`Nat` / `String`) must exist in the environment; a literal has no type
-/// in an environment that does not declare it.
-fn infer_literal(lit: &Literal, env: &Environment) -> Result<Arc<Expr>, KernelError> {
-    let name = match lit {
-        Literal::Nat(_) => "Nat",
-        Literal::String(_) => "String",
-    };
+/// Infer the type of a primitive value. The root declaration (`Nat` /
+/// `String`) must exist in the environment as a primitive declaration
+/// registered through a primitive bundle; a same-name custom declaration
+/// does not give the primitive value a type.
+fn infer_prim(value: &PrimitiveValue, env: &Environment) -> Result<Arc<Expr>, KernelError> {
+    let name = value.root_name();
     if env.get(name).is_none() {
         return Err(KernelError::UnknownConstant {
             name: name.to_string(),
+        });
+    }
+    if !is_prim_value(env, value) {
+        return Err(KernelError::InvalidValue {
+            message: format!(
+                "primitive value of type {name} requires {name} to be registered                  as a primitive declaration through a primitive bundle; this environment's                  {name} is not primitive"
+            ),
+            expr: Some(Expr::prim(value.clone())),
         });
     }
     Ok(Arc::new(Expr::const_(name, vec![])))

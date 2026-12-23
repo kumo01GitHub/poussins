@@ -225,6 +225,17 @@ pub(crate) fn elaborate_admitted(spec: &AdmittedSpec) -> AxiomDecl {
 
 /// Elaborate a [`DefinitionSpec`] into a kernel [`DefinitionDecl`].
 pub(crate) fn elaborate_definition(spec: &DefinitionSpec) -> DefinitionDecl {
+    elaborate_definition_with_prim(spec, false)
+}
+
+/// Elaborate a [`DefinitionSpec`], optionally marking the declaration
+/// primitive. This is the elaborator-side mechanism only: it does not
+/// know which declarations are primitive, and it is not exposed to
+/// Python. The primitive bundles in builders decide the mark.
+pub(crate) fn elaborate_definition_with_prim(
+    spec: &DefinitionSpec,
+    is_prim: bool,
+) -> DefinitionDecl {
     let params = collect_univ_level_params(&spec.ty);
     let level_params = collect_univ_level_params_into(&spec.value, &params);
     DefinitionDecl {
@@ -234,6 +245,7 @@ pub(crate) fn elaborate_definition(spec: &DefinitionSpec) -> DefinitionDecl {
         level_params,
         mutual_decls: Vec::new(),
         is_opaque: spec.is_opaque,
+        is_prim,
     }
 }
 
@@ -248,6 +260,7 @@ pub(crate) fn elaborate_theorem(spec: &TheoremSpec) -> DefinitionDecl {
         level_params,
         mutual_decls: Vec::new(),
         is_opaque: true,
+        is_prim: false,
     }
 }
 
@@ -261,6 +274,26 @@ pub(crate) fn elaborate_theorem(spec: &TheoremSpec) -> DefinitionDecl {
 pub(crate) fn elaborate_inductive(
     env: &Environment,
     spec: &InductiveSpec,
+) -> Result<
+    (
+        InductiveDecl,
+        Vec<ConstructorDecl>,
+        Vec<RecursorDecl>,
+        Vec<DefinitionDecl>,
+    ),
+    KernelError,
+> {
+    elaborate_inductive_with_prim(env, spec, false)
+}
+
+/// Elaborate an [`InductiveSpec`], optionally marking the inductive
+/// declaration primitive. Generated constructors, recursors, and
+/// auxiliaries never carry the mark. Not exposed to Python; builders'
+/// primitive bundles decide which root types are primitive.
+pub(crate) fn elaborate_inductive_with_prim(
+    env: &Environment,
+    spec: &InductiveSpec,
+    is_prim: bool,
 ) -> Result<
     (
         InductiveDecl,
@@ -331,6 +364,7 @@ pub(crate) fn elaborate_inductive(
         rec_on_name: None,
         ind_cases_on_name: None,
         ind_rec_on_name: None,
+        is_prim,
     };
 
     let ctor_decls: Vec<ConstructorDecl> = spec
@@ -789,6 +823,7 @@ fn build_rec_on(aux_name: &str, info: &RecursorInfo) -> DefinitionDecl {
         level_params: info.decl.level_params.clone(),
         mutual_decls: Vec::new(),
         is_opaque: false,
+        is_prim: false,
     }
 }
 
@@ -863,6 +898,7 @@ fn build_cases_on(aux_name: &str, info: &RecursorInfo) -> DefinitionDecl {
         level_params: info.decl.level_params.clone(),
         mutual_decls: Vec::new(),
         is_opaque: false,
+        is_prim: false,
     }
 }
 

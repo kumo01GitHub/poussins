@@ -12,10 +12,24 @@ use crate::elaborator::spec::{
 use crate::environment::environment::{Environment, PyEnvironment};
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
+use super::primitive::register_primitive_bundle;
+
+/// Build an environment from ordinary declaration specifications
+/// and, separately, named primitive bundles.
+///
+/// `primitives` contains bundle-name constants (`NAT_PRIMITIVE`,
+/// `STRING_PRIMITIVE`), never specifications. Keeping the two
+/// arguments structurally separate is what lets Rust distinguish a
+/// primitive bundle from an ordinary spec: a spec carries no
+/// primitive information, and only the builder registering a named
+/// bundle asks the elaborator to mark declarations primitive.
+/// Primitive bundles are registered before `specs`, so specifications
+/// may depend on primitive declarations.
 #[pyfunction]
-#[pyo3(signature = (specs = None, *, base = None))]
+#[pyo3(signature = (specs = None, primitives = None, *, base = None))]
 pub fn environment(
     specs: Option<&Bound<'_, PyAny>>,
+    primitives: Option<&Bound<'_, PyAny>>,
     base: Option<PyRef<'_, PyEnvironment>>,
 ) -> PyResult<PyEnvironment> {
     let mut env = if let Some(base_env) = base {
@@ -27,6 +41,19 @@ pub fn environment(
     } else {
         Environment::new()
     };
+
+    if let Some(primitives) = primitives {
+        for item in primitives.try_iter()? {
+            let item = item?;
+            let name = item.extract::<String>().map_err(|_| {
+                PyTypeError::new_err(
+                    "primitives must contain bundle-name strings such as \
+                     NAT_PRIMITIVE or STRING_PRIMITIVE",
+                )
+            })?;
+            register_primitive_bundle(&mut env, &name)?;
+        }
+    }
 
     if let Some(specs) = specs {
         for item in specs.try_iter()? {
@@ -52,7 +79,8 @@ pub fn environment(
                 register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decls, aux_defs)?;
             } else {
                 return Err(PyTypeError::new_err(
-                    "Expected one of: AxiomSpec, AdmittedSpec, DefinitionSpec, TheoremSpec, InductiveSpec",
+                    "Expected one of: AxiomSpec, AdmittedSpec, DefinitionSpec, TheoremSpec, InductiveSpec; \
+                     pass primitive bundle names separately as primitives=[...]",
                 ));
             }
         }

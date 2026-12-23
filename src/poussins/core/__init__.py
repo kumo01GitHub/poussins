@@ -3,8 +3,10 @@
 import copyreg
 
 from .._core import (
+    NAT_PRIMITIVE,
     SORT_PROP,
     SORT_TYPE,
+    STRING_PRIMITIVE,
     AdmittedSpec,
     AxiomDecl,
     AxiomSpec,
@@ -19,10 +21,10 @@ from .._core import (
     EFVar,
     ELam,
     ELet,
-    ELit,
     EMVar,
     Environment,
     EPi,
+    EPrim,
     ESort,
     Goal,
     InductiveDecl,
@@ -71,7 +73,6 @@ from .._core import (
     is_def_eq,
     lam,
     let_,
-    lit,
     normalize,
     occurs_in_fvar,
     pi,
@@ -97,7 +98,7 @@ UnivLevel = (
     | UnivLevelParam
     | UnivLevelMax
 )
-Literal = int | str
+PrimitiveValue = int | str
 Expr = (
     ESort
     | EFVar
@@ -107,7 +108,7 @@ Expr = (
     | ELam
     | EPi
     | ELet
-    | ELit
+    | EPrim
     | EMVar
 )
 Declaration = (
@@ -131,7 +132,7 @@ def _reduce_environment(env: Environment):
     return _environment_from_data, (_environment_to_data(env),)
 
 
-for _expr_type in (ESort, EFVar, EBVar, EConst, EApp, ELam, EPi, ELet, ELit, EMVar):
+for _expr_type in (ESort, EFVar, EBVar, EConst, EApp, ELam, EPi, ELet, EPrim, EMVar):
     copyreg.pickle(_expr_type, _reduce_expr)
 for _level_type in (
     UnivLevelZero,
@@ -145,7 +146,7 @@ copyreg.pickle(Environment, _reduce_environment)
 __all__ = [
     # AST classes
     "Expr",
-    "Literal",
+    "PrimitiveValue",
     "UnivLevel",
     "UnivLevelZero",
     "UnivLevelSucc",
@@ -159,7 +160,7 @@ __all__ = [
     "ELam",
     "EPi",
     "ELet",
-    "ELit",
+    "EPrim",
     "EMVar",
     # Sort constants
     "SORT_PROP",
@@ -177,7 +178,6 @@ __all__ = [
     "app",
     "lam",
     "let_",
-    "lit",
     "pi",
     "const_",
     "subgoal",
@@ -209,6 +209,10 @@ __all__ = [
     "Declaration",
     "Environment",
     "environment",
+    # Primitive bundle names, passed separately from specs as
+    # environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE])
+    "NAT_PRIMITIVE",
+    "STRING_PRIMITIVE",
     # Declaration Specs and Entry Points
     "AxiomSpec",
     "AdmittedSpec",

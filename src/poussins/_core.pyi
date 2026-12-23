@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Final
+from typing import Final, Literal
 
 class UnivLevelZero:
     pass
@@ -77,15 +77,15 @@ class ELet:
     @property
     def body(self) -> Expr: ...
 
-class ELit:
+class EPrim:
     @property
-    def lit(self) -> Literal: ...
+    def value(self) -> PrimitiveValue: ...
 
 class EMVar:
     @property
     def id(self) -> str: ...
 
-Literal = int | str
+PrimitiveValue = int | str
 Expr = (
     ESort
     | EFVar
@@ -95,7 +95,7 @@ Expr = (
     | ELam
     | EPi
     | ELet
-    | ELit
+    | EPrim
     | EMVar
 )
 
@@ -109,7 +109,8 @@ def sort(level: int | str | UnivLevel) -> ESort: ...
 def var(name: str) -> EFVar: ...
 def free_var(name: str) -> EFVar: ...
 def app(fn: Expr | str, *args: Expr | str) -> Expr: ...
-def lit(value: Literal) -> Expr: ...
+def _nat_prim(value: int) -> EPrim: ...
+def _string_prim(value: str) -> EPrim: ...
 def lam(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> ELam: ...
 def let_(
     var_name: str, var_type: Expr | str, value: Expr | str, body: Expr | str
@@ -158,14 +159,19 @@ def _set_log_emitter(
     emitter: Callable[[str, Mapping[str, object]], object] | None = None,
 ) -> None: ...
 
+# Primitive bundle names. These are plain string constants passed
+# separately from specifications: environment(primitives=[NAT_PRIMITIVE]).
+# A specification carries no primitive information.
+NAT_PRIMITIVE: Final[Literal["nat"]]
+STRING_PRIMITIVE: Final[Literal["string"]]
+PrimitiveBundle = Literal["nat", "string"]
+
 def environment(
     specs: Iterable[
-        AxiomSpec
-        | AdmittedSpec
-        | DefinitionSpec
-        | TheoremSpec
-        | InductiveSpec
-    ] | None = None,
+        AxiomSpec | AdmittedSpec | DefinitionSpec | TheoremSpec | InductiveSpec
+    ]
+    | None = None,
+    primitives: Iterable[PrimitiveBundle] | None = None,
     *,
     base: Environment | None = None,
 ) -> Environment: ...
@@ -183,6 +189,8 @@ class DefinitionDecl:
     def mutual_decls(self) -> list[str]: ...
     @property
     def is_opaque(self) -> bool: ...
+    @property
+    def is_prim(self) -> bool: ...
 
 class AxiomDecl:
     @property
@@ -217,6 +225,8 @@ class InductiveDecl:
     def ind_cases_on_name(self) -> str | None: ...
     @property
     def ind_rec_on_name(self) -> str | None: ...
+    @property
+    def is_prim(self) -> bool: ...
 
 class ConstructorDecl:
     @property
@@ -336,6 +346,18 @@ def declare_admitted(env: Environment, spec: AdmittedSpec) -> None: ...
 def declare_definition(env: Environment, spec: DefinitionSpec) -> None: ...
 def declare_theorem(env: Environment, spec: TheoremSpec) -> None: ...
 def declare_inductive(env: Environment, spec: InductiveSpec) -> None: ...
+
+NAT_SPEC: Final[InductiveSpec]
+NAT_ADD_SPEC: Final[DefinitionSpec]
+NAT_SUB_SPEC: Final[DefinitionSpec]
+NAT_MUL_SPEC: Final[DefinitionSpec]
+NAT_MOD_SPEC: Final[DefinitionSpec]
+NAT_DIV_SPEC: Final[DefinitionSpec]
+NAT_LE_SPEC: Final[DefinitionSpec]
+UNICODE_CODE_POINT_SPEC: Final[InductiveSpec]
+STRING_SPEC: Final[DefinitionSpec]
+STRING_APPEND_SPEC: Final[DefinitionSpec]
+STRING_LENGTH_SPEC: Final[DefinitionSpec]
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -465,7 +487,7 @@ __all__ = [
     "ELam",
     "EPi",
     "ELet",
-    "ELit",
+    "EPrim",
     "EMVar",
     # Sort constants
     "SORT_PROP",
@@ -481,7 +503,6 @@ __all__ = [
     "var",
     "free_var",
     "app",
-    "lit",
     "lam",
     "let_",
     "pi",
@@ -525,6 +546,21 @@ __all__ = [
     "declare_definition",
     "declare_theorem",
     "declare_inductive",
+    # Primitive bundle names and specifications
+    "NAT_PRIMITIVE",
+    "STRING_PRIMITIVE",
+    "PrimitiveBundle",
+    "NAT_SPEC",
+    "NAT_ADD_SPEC",
+    "NAT_SUB_SPEC",
+    "NAT_MUL_SPEC",
+    "NAT_MOD_SPEC",
+    "NAT_DIV_SPEC",
+    "NAT_LE_SPEC",
+    "UNICODE_CODE_POINT_SPEC",
+    "STRING_SPEC",
+    "STRING_APPEND_SPEC",
+    "STRING_LENGTH_SPEC",
     # ProofManager class
     "ProofManager",
     # Error classes

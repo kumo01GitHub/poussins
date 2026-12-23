@@ -154,7 +154,7 @@ This section defines the core semantic contract contributors should preserve.
 It is the reference for "what the kernel computes" and "what it intentionally
 does not compute."
 
-### AST node roles (and why `Lit` / `Let` exist)
+### AST node roles (and why `Prim` / `Let` exist)
 
 The kernel expression type is `Expr` with these constructors:
 
@@ -166,12 +166,12 @@ The kernel expression type is `Expr` with these constructors:
 - `Lam`: lambda abstraction terms.
 - `Pi`: dependent function types.
 - `Let`: local definitions (`let x := v in body`) with explicit typing.
-- `Lit`: compact literal payloads (`Nat`, `String` as a sequence of Unicode code points).
+- `Prim`: compact primitive payloads (`Nat`, `String` as a sequence of Unicode code points).
 - `MVar`: metavariables (holes) used by elaboration/proof state.
 
-`Lit` and `Let` are both intentionally retained:
+`Prim` and `Let` are both intentionally retained:
 
-- `Lit` is a compact representation to avoid materializing very large constructor
+- `Prim` is a compact representation to avoid materializing very large constructor
   trees (`Nat.succ (... Nat.zero)` chains and char-list strings) in hot paths,
   reducing allocation and recursion pressure.
 - `Let` preserves sharing and explicit local definitions in typing/equality
@@ -236,15 +236,21 @@ Definitional equality also includes:
 - universe algebra normalization/equality (`max`, `succ`; universe parameters range over levels >= 1, so there is no `imax`);
 - proof irrelevance (for `Prop`);
 - eta-equivalence check (`Lam` vs non-`Lam`);
-- `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings;
-- `String` literal equivalence with `List UnicodeCodePoint` constructor
+- primitive `Nat` equivalence with `Nat.zero` / `Nat.succ` encodings;
+- primitive `String` equivalence with `List UnicodeCodePoint` constructor
   form, where `UnicodeCodePoint` is `mk (value : Nat) (le_max : Nat.le value 0x10FFFF)`
   and lone surrogates are ordinary code points, so Python `str` values
   round-trip losslessly. Encodability is a predicate on `String`, not a
-  separate type. Recursor computation on a string literal peels one code
-  point at a time, and `Nat.add` on two literals computes directly.
-  Literal inference requires the canonical `Nat` / `String` declaration to
-  exist in the environment.
+  separate type. Recursor computation on a primitive string peels one
+  code point at a time. The accelerated operations (`Nat.add/sub/mul/
+  div/mod`, `String.append/length`) compute directly on primitive
+  values, agreeing with their bundle definitions on every input
+  (including `Nat.div n 0 = n` and `Nat.mod n 0 = 0`); overflow of the
+  `u64` payload declines acceleration and falls back to the definition.
+  Primitive typing, peeling, iota, unification, and acceleration all
+  require the root/operation declaration to carry `is_prim` in the
+  environment; a same-name custom declaration does not qualify, and a
+  primitive value in a non-primitive environment is a kernel error.
 
 #### Intentionally not modeled as kernel reduction steps
 
@@ -255,36 +261,69 @@ Definitional equality also includes:
 - **No full normalization in the kernel WHNF engine**: WHNF is the kernel
   contract; deeper normalization is layered in elaborator utilities when needed.
 
-### Literal intrinsic logic: where it lives
+### Primitive bundles and primitive logic: where they live
 
-Literal handling is deliberately spread across layers: each piece sits
-with the layer that owns the corresponding rule, so there is no single
-literal module. When changing literal behaviour, start from this map.
+Primitive declarations enter an environment only as named bundles,
+passed separately from ordinary specifications:
+
+```python
+from poussins.core import NAT_PRIMITIVE, STRING_PRIMITIVE, environment
+
+env = environment(
+    primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE],  # "nat", "string"
+    specs=[...],                                    # ordinary specs
+)
+```
+
+The bundle names are plain string constants. Keeping them structurally
+separate from `specs` is what lets Rust distinguish a primitive bundle
+from a specification: a specification carries no primitive
+information, and registering one through the ordinary declare path
+(`Nat.declare(env)`, `String.declare(env)`,
+`UnicodeCodePoint.declare(env)`, `declare_inductive`,
+`declare_definition`) always creates a non-primitive declaration.
+Only the builder registering a named bundle asks the elaborator —
+through its internal, Python-unexposed prim-capable elaboration entry
+points — to mark the root type and accelerated operations `is_prim`.
+The elaborator does not know which declarations are primitive; the
+bundle definition in builders decides, and the kernel holds the
+semantics. Bundles register before `specs`, overlapping bundle
+entries deduplicate, and a conflicting same-name declaration is an
+error rather than an overwrite or upgrade. `List` and
+`UnicodeCodePoint` are accompanying declarations in the String bundle
+and are not primitive; `String` itself is a definition
+(`List UnicodeCodePoint`) and is the primitive subject. Users write
+`Nat(3)` and `String.lit("hello")`; there is no generic primitive
+builder in the public API.
 
 | Concern | Location |
 |---|---|
-| Payload type, validation, Python bridge (`int`/`str` <-> `Literal`), display formatting and constructor-form recognition (`nat_value` / `string_value`), expression-data serialization (`lit_nat` / `lit_string`) | `rust/src/builders/data/expr.rs` |
-| `lit()` builder exposed to Python | `rust/src/builders/expr.rs`, `src/poussins/_core.pyi`, `src/poussins/core/__init__.py` |
-| Literal type inference (canonical `Nat` / `String` declaration must exist) | `rust/src/kernel/inference.rs` (`infer_literal`) |
-| Definitional equality with constructor form (peeling) | `rust/src/kernel/equality.rs` (`is_nat_literal_equivalent`, `is_string_literal_equivalent`) |
-| Recursor iota peeling, synthesized `le_max` proof, `Nat.add` literal acceleration | `rust/src/kernel/reduction.rs` (`string_literal_constructor`, WHNF) |
-| Unification of a literal with its one-step constructor form | `rust/src/elaborator/unification.rs` |
-| Literal as a leaf in elaborator calculation | `rust/src/elaborator/calc.rs` |
-| Library declarations (`Nat.le`, `UnicodeCodePoint`, `String`) | `src/poussins/library/nat.py`, `src/poussins/library/string.py` |
-| Framework construction and proof synthesis for concrete code points | `src/poussins/framework/inductive_types/string.py` |
+| Bundle definitions (contents, which entries are `is_prim`, dedupe/conflict, bundle-name constants) | `rust/src/builders/primitive.rs` |
+| Bundle specifications (held in Rust, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/nat.py`, `src/poussins/library/string.py` |
+| `environment(specs=..., primitives=..., base=...)` entry point | `rust/src/builders/environment.rs` |
+| Prim-capable elaboration mechanism (internal only) | `rust/src/elaborator/declaration.rs` (`elaborate_inductive_with_prim`, `elaborate_definition_with_prim`) |
+| Payload type, validation, display formatting | `rust/src/ast/expr.rs` (`PrimitiveValue`, `EPrim`) |
+| Expression/environment data serialization (`prim_nat` / `prim_string`, `is_prim`; legacy `lit_*` tags still read) | `rust/src/builders/data/expr.rs`, `rust/src/builders/data/environment.rs` |
+| Primitive type inference (`is_prim` gate) | `rust/src/kernel/inference.rs` (`infer_prim`) |
+| Definitional equality with constructor form (peeling) | `rust/src/kernel/equality.rs` (`is_nat_prim_equivalent`, `is_string_prim_equivalent`) |
+| Acceleration interface and evaluators | `rust/src/kernel/primitive/prim.rs`, `rust/src/kernel/primitive/nat.rs`, `rust/src/kernel/primitive/string.rs` |
+| Recursor iota peeling, synthesized `le_max` proof, acceleration dispatch in WHNF | `rust/src/kernel/reduction.rs`, `rust/src/kernel/primitive/string.rs` (`string_prim_constructor`) |
+| Unification with one-step constructor form | `rust/src/elaborator/unification.rs` |
+| Framework construction (`Nat(3)`, `String.lit(...)`, code-point proof synthesis) | `src/poussins/framework/inductive_types/nat.py`, `src/poussins/framework/inductive_types/string.py` |
 
-The kernel pieces assume the canonical declaration names (`Nat.zero`,
-`Nat.succ`, `Nat.add`, `List.nil`, `List.cons`, `UnicodeCodePoint.mk`,
-`Exists.intro`, `Eq.refl`), the same way literal inference assumes the
-canonical `Nat` / `String` types. Adding a new literal kind means
-touching every row above; changing only display or only the Python
-bridge stays in `ast/expr.rs`.
+Environment data records `is_prim` per declaration, so a restored
+environment keeps its primitive declarations. That restore path trusts
+the data it was given; directly editing environment data to forge
+`is_prim` is outside the supported use, the same way editing any other
+declaration entry is.
 
 ### Python Library Specs
 
 `src/poussins/library/` contains Python definitions that construct Rust-backed
-declaration specifications. These definitions initialize standard environments
-with logic, equality, inductive types, arithmetic, and quotient declarations.
+declaration specifications, and re-exports the `Nat` / `String` bundle
+specifications held in Rust. These definitions initialize standard
+environments with logic, equality, inductive types, arithmetic, and
+quotient declarations.
 
 Add new standard library declarations beside the relevant module and re-export
 their specification constants from `src/poussins/library/__init__.py`.
@@ -415,7 +454,7 @@ tables directly.
   `core.kernel.declaration_registered` event (prefixed with `core.` by the
   Python emitter) with `name`, `kind`, and formatted `declaration` fields.
   This covers both `declare_*` entry points and bulk registration through
-  `environment(specs=[...])`.
+  `environment(specs=[...], primitives=[...])`.
 
 ## Adding an Inductive Type
 

@@ -423,7 +423,7 @@ fn walk_expr<'a>(expr: &'a Expr, visit: &mut dyn FnMut(&'a Expr) -> bool) {
             | Expr::Sort(_)
             | Expr::Const(_)
             | Expr::MVar(_)
-            | Expr::Lit(_) => {}
+            | Expr::Prim(_) => {}
         }
     }
 }

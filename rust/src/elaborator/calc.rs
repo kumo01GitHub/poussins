@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use pyo3::prelude::*;
 
-use crate::ast::expr::{Expr, Literal};
+use crate::ast::expr::{Expr, PrimitiveValue};
 use crate::ast::ops::{bind, instantiate_bvar, shift};
 use crate::ast::univ_level::{UnivLevelInput, try_build_univ_level};
 use crate::elaborator::manager::ProofManager;
@@ -87,7 +87,7 @@ fn contains_solved_mvar(expr: &Expr, snapshot: &Snapshot) -> bool {
                 || contains_solved_mvar(&let_expr.value, snapshot)
                 || contains_solved_mvar(&let_expr.body, snapshot)
         }
-        Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::Lit(_) => false,
+        Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::Prim(_) => false,
     }
 }
 
@@ -179,8 +179,8 @@ fn instantiate_mvars_inner(
                 Ok(Arc::new(Expr::let_(let_expr.var.clone(), t, value, body)))
             }
         }
-        Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::String(_) => Ok(Arc::clone(expr)),
+        Expr::Prim(prim) => match &prim.value {
+            PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => Ok(Arc::clone(expr)),
         },
     }
 }
@@ -376,7 +376,7 @@ fn normalize_inner(
         | Expr::Sort(_)
         | Expr::Const(_)
         | Expr::MVar(_)
-        | Expr::Lit(_) => Ok(head_reduced),
+        | Expr::Prim(_) => Ok(head_reduced),
 
         Expr::App(app) => {
             let new_f =
@@ -605,8 +605,8 @@ fn rewrite_def_eq_arc(
         Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_) => {
             Ok((cur, false))
         }
-        Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::String(_) => Ok((cur, false)),
+        Expr::Prim(prim) => match &prim.value {
+            PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => Ok((cur, false)),
         },
         Expr::App(app) => {
             let (new_f, f_changed) = rewrite_def_eq_arc(Arc::clone(&app.f), ctx)?;

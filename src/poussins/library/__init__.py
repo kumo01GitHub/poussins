@@ -29,7 +29,12 @@ from .quot import (
     QUOT_SPEC,
 )
 from .sigma import SIGMA_SPEC
-from .string import STRING_SPEC, UNICODE_CODE_POINT_SPEC
+from .string import (
+    STRING_APPEND_SPEC,
+    STRING_LENGTH_SPEC,
+    STRING_SPEC,
+    UNICODE_CODE_POINT_SPEC,
+)
 from .sum import SUM_SPEC
 from .unit import UNIT_SPEC
 from .vector import VECTOR_SPEC
@@ -64,6 +69,8 @@ __all__ = [
     "OPTION_SPEC",
     "UNICODE_CODE_POINT_SPEC",
     "STRING_SPEC",
+    "STRING_APPEND_SPEC",
+    "STRING_LENGTH_SPEC",
     # Quotient declarations
     "QUOT_SPEC",
     "QUOT_LIFT_SPEC",

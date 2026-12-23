@@ -3,7 +3,7 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
-use crate::ast::expr::{Expr, ExprInput, Literal};
+use crate::ast::expr::{Expr, ExprInput, PrimitiveValue};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
 use crate::ast::univ_level::UnivLevel;
 use crate::ast::univ_level::{UnivLevelInput, try_build_univ_level};
@@ -23,10 +23,20 @@ pub fn free_var(name: String) -> Expr {
     Expr::fvar(name)
 }
 
-/// Build a literal expression.
-#[pyfunction]
-pub fn lit(value: Literal) -> Expr {
-    Expr::lit(value)
+/// Build a `Nat` primitive value. Internal entry point for the typed
+/// framework constructor; there is deliberately no generic primitive
+/// builder in the public API.
+#[pyfunction(name = "_nat_prim")]
+pub fn nat_prim(value: u64) -> Expr {
+    Expr::prim(PrimitiveValue::Nat(value))
+}
+
+/// Build a `String` primitive value. Internal entry point for the typed
+/// framework constructor.
+#[pyfunction(name = "_string_prim")]
+pub fn string_prim(value: &Bound<'_, PyAny>) -> PyResult<Expr> {
+    // Route through the payload conversion so lone surrogates round-trip.
+    Ok(Expr::prim(PrimitiveValue::string_from_py(value)?))
 }
 
 /// Shorthand alias for `free_var`.
@@ -137,7 +147,8 @@ pub fn const_(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sort, m)?)?;
-    m.add_function(wrap_pyfunction!(lit, m)?)?;
+    m.add_function(wrap_pyfunction!(nat_prim, m)?)?;
+    m.add_function(wrap_pyfunction!(string_prim, m)?)?;
     m.add_function(wrap_pyfunction!(var, m)?)?;
     m.add_function(wrap_pyfunction!(free_var, m)?)?;
     m.add_function(wrap_pyfunction!(app, m)?)?;

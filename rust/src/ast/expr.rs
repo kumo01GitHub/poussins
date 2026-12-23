@@ -13,16 +13,30 @@ use super::univ_level;
 /// than a restriction of the type.
 pub const UNICODE_CODE_POINT_MAX: u32 = 0x10_FFFF;
 
+/// A primitive value: the compact payload of an `EPrim` expression.
+///
+/// The payload is only meaningful in an environment where the matching
+/// root declaration (`Nat` or `String`) was registered through a primitive bundle
+/// with `is_prim` set; the kernel checks that before typing, peeling, or
+/// accelerating it.
 #[derive(Clone, Debug)]
-pub enum Literal {
+pub enum PrimitiveValue {
     Nat(u64),
-    /// A `String` literal: a sequence of Unicode code points, each
+    /// A `String` primitive value: a sequence of Unicode code points, each
     /// `<= UNICODE_CODE_POINT_MAX`. This is the compact representation of
     /// `List UnicodeCodePoint` constructor form.
     String(Vec<u32>),
 }
 
-impl Literal {
+impl PrimitiveValue {
+    /// Name of the root declaration this payload belongs to.
+    pub fn root_name(&self) -> &'static str {
+        match self {
+            Self::Nat(_) => "Nat",
+            Self::String(_) => "String",
+        }
+    }
+
     pub fn string(code_points: Vec<u32>) -> Option<Self> {
         if code_points.iter().all(|&c| c <= UNICODE_CODE_POINT_MAX) {
             Some(Self::String(code_points))
@@ -66,7 +80,18 @@ fn code_points_from_py(ob: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
         .collect())
 }
 
-impl PartialEq for Literal {
+impl PrimitiveValue {
+    pub(crate) fn string_from_py(ob: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if !ob.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err(
+                "Expected str for a String primitive value",
+            ));
+        }
+        Ok(Self::String(code_points_from_py(ob)?))
+    }
+}
+
+impl PartialEq for PrimitiveValue {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Nat(a), Self::Nat(b)) => a == b,
@@ -76,51 +101,51 @@ impl PartialEq for Literal {
     }
 }
 
-impl Eq for Literal {}
+impl Eq for PrimitiveValue {}
 
-impl Display for Literal {
+impl Display for PrimitiveValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Literal::Nat(n) => write!(f, "Nat({n})"),
-            Literal::String(s) => write!(f, "String({})", format_code_points(s)),
+            PrimitiveValue::Nat(n) => write!(f, "Nat({n})"),
+            PrimitiveValue::String(s) => write!(f, "String({})", format_code_points(s)),
         }
     }
 }
 
-impl<'py> IntoPyObject<'py> for Literal {
+impl<'py> IntoPyObject<'py> for PrimitiveValue {
     type Target = PyAny;
     type Output = Bound<'py, Self::Target>;
     type Error = PyErr;
 
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         match self {
-            Literal::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
-            Literal::String(val) => code_points_to_py(py, &val),
+            PrimitiveValue::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
+            PrimitiveValue::String(val) => code_points_to_py(py, &val),
         }
     }
 }
 
-impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
+impl<'a, 'py> FromPyObject<'a, 'py> for PrimitiveValue {
     type Error = PyErr;
 
     fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         if ob.is_instance_of::<PyBool>() {
             Err(PyTypeError::new_err(
-                "Expected int (non-negative) or str for Literal, got bool",
+                "Expected int (non-negative) or str for a primitive value, got bool",
             ))
         } else if ob.is_instance_of::<PyInt>() {
             let val = ob.extract::<u64>().map_err(|_| {
                 PyValueError::new_err(
-                    "Natural number literal must be a non-negative integer within u64 range.",
+                    "Natural number primitive value must be a non-negative integer within u64 range.",
                 )
             })?;
-            Ok(Literal::Nat(val))
+            Ok(PrimitiveValue::Nat(val))
         } else if ob.is_instance_of::<PyString>() {
-            Ok(Literal::String(code_points_from_py(&ob)?))
+            Ok(PrimitiveValue::String(code_points_from_py(&ob)?))
         } else {
             let type_name = ob.get_type().name()?;
             Err(PyTypeError::new_err(format!(
-                "Expected int (non-negative) or str for Literal, got {type_name}"
+                "Expected int (non-negative) or str for a primitive value, got {type_name}"
             )))
         }
     }
@@ -326,19 +351,19 @@ impl ELet {
 
 #[pyclass(module = "poussins._core", frozen)]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ELit {
-    pub lit: Literal,
+pub struct EPrim {
+    pub value: PrimitiveValue,
 }
 
 #[pymethods]
-impl ELit {
+impl EPrim {
     #[getter]
-    fn lit(&self) -> Literal {
-        self.lit.clone()
+    fn value(&self) -> PrimitiveValue {
+        self.value.clone()
     }
 
     fn __str__(&self) -> String {
-        Expr::Lit(self.clone()).to_string()
+        Expr::Prim(self.clone()).to_string()
     }
 
     fn __repr__(&self) -> String {
@@ -374,7 +399,7 @@ impl EMVar {
 /// - Lam(Arc<ELam>) --- Lambda abstraction with variable `var`, type `t`, and body `body`.
 /// - Pi(Arc<EPi>)   --- Dependent function type with variable `var`, type `t`, and body `body`.
 /// - Let(Arc<ELet>) --- Let binding with variable `var`, type `t`, value `value`, and body `body`.
-/// - Lit(ELit)      --- Literal value `lit`.
+/// - Prim(EPrim)     --- Primitive value payload.
 /// - MVar(EMVar)    --- Metavariable with identifier `id`.
 #[derive(Clone, Debug)]
 pub enum Expr {
@@ -386,7 +411,7 @@ pub enum Expr {
     Lam(Arc<ELam>),
     Pi(Arc<EPi>),
     Let(Arc<ELet>),
-    Lit(ELit),
+    Prim(EPrim),
     MVar(EMVar),
 }
 
@@ -403,8 +428,8 @@ impl Expr {
             Self::Lam(l) => l.loose_bvars,
             Self::Pi(p) => p.loose_bvars,
             Self::Let(l) => l.loose_bvars,
-            Self::Lit(el) => match &el.lit {
-                Literal::Nat(_) | Literal::String(_) => 0,
+            Self::Prim(ep) => match &ep.value {
+                PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => 0,
             },
             Self::Sort(_) | Self::FVar(_) | Self::Const(_) | Self::MVar(_) => 0,
         }
@@ -476,8 +501,8 @@ impl Expr {
         }))
     }
 
-    pub fn lit(lit: Literal) -> Self {
-        Self::Lit(ELit { lit })
+    pub fn prim(value: PrimitiveValue) -> Self {
+        Self::Prim(EPrim { value })
     }
 
     pub fn mvar(id: impl Into<String>) -> Self {
@@ -508,7 +533,7 @@ impl PartialEq for Expr {
             (Self::Lam(a), Self::Lam(b)) => Arc::ptr_eq(a, b) || a == b,
             (Self::Pi(a), Self::Pi(b)) => Arc::ptr_eq(a, b) || a == b,
             (Self::Let(a), Self::Let(b)) => Arc::ptr_eq(a, b) || a == b,
-            (Self::Lit(a), Self::Lit(b)) => a == b,
+            (Self::Prim(a), Self::Prim(b)) => a == b,
             (Self::MVar(a), Self::MVar(b)) => a == b,
             _ => false,
         }
@@ -628,7 +653,7 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                         tasks.push(ExprFmtTask::Text(" := "));
                         tasks.push(ExprFmtTask::Expr(&let_.t, 0));
                     }
-                    Expr::Lit(lit) => write!(f, "{}", lit.lit)?,
+                    Expr::Prim(prim) => write!(f, "{}", prim.value)?,
                     Expr::MVar(v) => write!(f, "?{}", v.id)?,
                 }
             }
@@ -714,8 +739,8 @@ fn nat_value(expr: &Expr) -> Option<u64> {
             Expr::Const(c) if c.name == "Nat.zero" => {
                 return Some(successors);
             }
-            Expr::Lit(lit) => {
-                if let Literal::Nat(value) = lit.lit {
+            Expr::Prim(prim) => {
+                if let PrimitiveValue::Nat(value) = prim.value {
                     return successors.checked_add(value);
                 }
                 return None;
@@ -741,17 +766,17 @@ fn is_unicode_code_point_const(expr: &Expr) -> bool {
 
 /// Recognize `List UnicodeCodePoint` constructor form whose heads are
 /// `UnicodeCodePoint.mk <code> <proof>`, returning the code points. This is
-/// the constructor representation a `String` literal abbreviates.
+/// the constructor representation a `String` primitive value abbreviates.
 fn string_value(expr: &Expr) -> Option<Vec<u32>> {
     let mut current = expr;
     let mut code_points = Vec::new();
     loop {
-        // A literal tail folds into the constructor form before it, the
-        // same way `Nat.succ` folds into a Nat literal in `nat_value`.
+        // A primitive tail folds into the constructor form before it, the
+        // same way `Nat.succ` folds into a Nat primitive value in `nat_value`.
         // This is the shape iota peeling produces: one cons cell whose
-        // tail is the remaining literal.
-        if let Expr::Lit(lit) = current {
-            if let Literal::String(rest) = &lit.lit {
+        // tail is the remaining primitive value.
+        if let Expr::Prim(prim) = current {
+            if let PrimitiveValue::String(rest) = &prim.value {
                 code_points.extend_from_slice(rest);
                 return Some(code_points);
             }
@@ -900,8 +925,8 @@ impl Drop for Expr {
                         }
                     }
                 }
-                Expr::Lit(el) => {
-                    let _ = el;
+                Expr::Prim(ep) => {
+                    let _ = ep;
                 }
                 Expr::Sort(_) | Expr::FVar(_) | Expr::BVar(_) | Expr::Const(_) | Expr::MVar(_) => {}
             }
@@ -930,7 +955,7 @@ impl<'py> IntoPyObject<'py> for Expr {
             Expr::Lam(ref l) => (**l).clone().into_pyobject(py).map(Bound::into_any),
             Expr::Pi(ref p) => (**p).clone().into_pyobject(py).map(Bound::into_any),
             Expr::Let(ref l) => (**l).clone().into_pyobject(py).map(Bound::into_any),
-            Expr::Lit(ref l) => l.clone().into_pyobject(py).map(Bound::into_any),
+            Expr::Prim(ref l) => l.clone().into_pyobject(py).map(Bound::into_any),
             Expr::MVar(ref m) => m.clone().into_pyobject(py).map(Bound::into_any),
         }
     }
@@ -946,7 +971,7 @@ enum PyExprRef<'py> {
     Lam(PyRef<'py, ELam>),
     Pi(PyRef<'py, EPi>),
     Let(PyRef<'py, ELet>),
-    Lit(PyRef<'py, ELit>),
+    Prim(PyRef<'py, EPrim>),
     MVar(PyRef<'py, EMVar>),
 }
 
@@ -963,7 +988,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Expr {
             PyExprRef::Lam(l) => Ok(Expr::Lam(Arc::new((*l).clone()))),
             PyExprRef::Pi(p) => Ok(Expr::Pi(Arc::new((*p).clone()))),
             PyExprRef::Let(l) => Ok(Expr::Let(Arc::new((*l).clone()))),
-            PyExprRef::Lit(l) => Ok(Expr::Lit(l.clone())),
+            PyExprRef::Prim(p) => Ok(Expr::Prim(p.clone())),
             PyExprRef::MVar(m) => Ok(Expr::MVar(m.clone())),
         }
     }
@@ -1003,7 +1028,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ELam>()?;
     m.add_class::<EPi>()?;
     m.add_class::<ELet>()?;
-    m.add_class::<ELit>()?;
+    m.add_class::<EPrim>()?;
     m.add_class::<EMVar>()?;
     m.add("SORT_PROP", SORT_PROP.clone())?;
     m.add("SORT_TYPE", SORT_TYPE.clone())?;

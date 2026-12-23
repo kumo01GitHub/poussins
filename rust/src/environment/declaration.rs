@@ -5,7 +5,7 @@ use crate::ast::expr::Expr;
 
 /// A definition declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DefinitionDecl {
     pub name: String,
     pub ty: Expr,
@@ -13,6 +13,10 @@ pub struct DefinitionDecl {
     pub level_params: Vec<String>,
     pub mutual_decls: Vec<String>,
     pub is_opaque: bool,
+    /// True only for a primitive declaration registered through a Rust
+    /// primitive bundle. The kernel accelerates / types primitive values
+    /// only against declarations carrying this mark.
+    pub is_prim: bool,
 }
 
 impl std::fmt::Display for DefinitionDecl {
@@ -27,7 +31,7 @@ impl std::fmt::Display for DefinitionDecl {
 
 /// An axiom declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AxiomDecl {
     pub name: String,
     pub ty: Expr,
@@ -48,7 +52,7 @@ impl std::fmt::Display for AxiomDecl {
 
 /// An inductive type declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InductiveDecl {
     pub name: String,
     pub ty: Expr,
@@ -68,6 +72,9 @@ pub struct InductiveDecl {
     /// Name of the generated `indRecOn` auxiliary definition (derived
     /// from `.ind`), if any.
     pub ind_rec_on_name: Option<String>,
+    /// True only for a primitive root type registered through a Rust
+    /// primitive bundle (see `DefinitionDecl::is_prim`).
+    pub is_prim: bool,
 }
 
 impl std::fmt::Display for InductiveDecl {
@@ -78,7 +85,7 @@ impl std::fmt::Display for InductiveDecl {
 
 /// A constructor declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConstructorDecl {
     pub name: String,
     pub ty: Expr,
@@ -94,7 +101,7 @@ impl std::fmt::Display for ConstructorDecl {
 
 /// A computation rule for a recursor applied to a specific constructor.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecursorRule {
     pub constructor_name: String,
     pub num_fields: usize,
@@ -113,7 +120,7 @@ impl std::fmt::Display for RecursorRule {
 
 /// A recursor declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecursorDecl {
     pub name: String,
     pub ty: Expr,
@@ -199,13 +206,37 @@ impl RecursorDecl {
 }
 
 /// Represents a declaration in the environment.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Declaration {
     Definition(DefinitionDecl),
     Axiom(AxiomDecl),
     Inductive(InductiveDecl),
     Constructor(ConstructorDecl),
     Recursor(RecursorDecl),
+}
+
+impl Declaration {
+    pub fn name(&self) -> &str {
+        match self {
+            Declaration::Definition(d) => &d.name,
+            Declaration::Axiom(a) => &a.name,
+            Declaration::Inductive(i) => &i.name,
+            Declaration::Constructor(c) => &c.name,
+            Declaration::Recursor(r) => &r.name,
+        }
+    }
+
+    /// Whether this declaration is a primitive declaration registered
+    /// through a primitive bundle. Only inductive root types and definition
+    /// declarations (a primitive type such as `String`, or an accelerated
+    /// operation) can carry the mark.
+    pub fn is_prim(&self) -> bool {
+        match self {
+            Declaration::Definition(d) => d.is_prim,
+            Declaration::Inductive(i) => i.is_prim,
+            Declaration::Axiom(_) | Declaration::Constructor(_) | Declaration::Recursor(_) => false,
+        }
+    }
 }
 
 impl<'py> IntoPyObject<'py> for Declaration {
