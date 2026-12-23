@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ...core import Expr, app, const_
+from ...core import Expr, app, const_, lit
 from ...library import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
@@ -30,15 +30,22 @@ class Nat(Inductive):
     SUCC_IDX: ClassVar[int] = 1
 
     def __init__(self, value: int | Expr | str) -> None:
-        """Initialize a natural number."""
+        """Initialize a natural number.
+
+        A Python ``int`` becomes a ``Nat`` literal, which the kernel
+        only types in an environment where ``Nat`` was registered as
+        primitive through the Nat bundle (as in the standard
+        environment). A string is a variable.
+        """
         if isinstance(value, int):
-            if value < 0:
-                raise ValueError("Natural numbers must be non-negative.")
-            expr: Expr = Nat.zero().value
-            for _ in range(value):
-                expr = Nat.succ(expr).value
-            value = expr
+            value = lit(value)
         super().__init__(value)
+
+    # ``declare`` is inherited from ``Inductive``: it registers the
+    # ordinary, non-primitive ``Nat`` from ``NAT_SPEC``. Primitive
+    # ``Nat`` is only available by naming the bundle separately,
+    # ``environment(primitives=[NAT_PRIMITIVE])``; a specification
+    # carries no primitive information.
 
     @classmethod
     def zero(cls) -> Nat:
