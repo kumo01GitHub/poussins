@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Final, Literal
+from typing import Final
 
 class UnivLevelZero:
     pass
@@ -77,15 +77,15 @@ class ELet:
     @property
     def body(self) -> Expr: ...
 
-class EPrim:
+class ELit:
     @property
-    def value(self) -> PrimitiveValue: ...
+    def lit(self) -> Literal: ...
 
 class EMVar:
     @property
     def id(self) -> str: ...
 
-PrimitiveValue = int | str
+Literal = int | str
 Expr = (
     ESort
     | EFVar
@@ -95,7 +95,7 @@ Expr = (
     | ELam
     | EPi
     | ELet
-    | EPrim
+    | ELit
     | EMVar
 )
 
@@ -109,8 +109,7 @@ def sort(level: int | str | UnivLevel) -> ESort: ...
 def var(name: str) -> EFVar: ...
 def free_var(name: str) -> EFVar: ...
 def app(fn: Expr | str, *args: Expr | str) -> Expr: ...
-def _nat_prim(value: int) -> EPrim: ...
-def _string_prim(value: str) -> EPrim: ...
+def lit(value: Literal) -> ELit: ...
 def lam(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> ELam: ...
 def let_(
     var_name: str, var_type: Expr | str, value: Expr | str, body: Expr | str
@@ -162,16 +161,15 @@ def _set_log_emitter(
 # Primitive bundle names. These are plain string constants passed
 # separately from specifications: environment(primitives=[NAT_PRIMITIVE]).
 # A specification carries no primitive information.
-NAT_PRIMITIVE: Final[Literal["nat"]]
-STRING_PRIMITIVE: Final[Literal["string"]]
-PrimitiveBundle = Literal["nat", "string"]
+NAT_PRIMITIVE: Final[str]
+STRING_PRIMITIVE: Final[str]
 
 def environment(
     specs: Iterable[
         AxiomSpec | AdmittedSpec | DefinitionSpec | TheoremSpec | InductiveSpec
     ]
     | None = None,
-    primitives: Iterable[PrimitiveBundle] | None = None,
+    primitives: Iterable[str] | None = None,
     *,
     base: Environment | None = None,
 ) -> Environment: ...
@@ -487,7 +485,7 @@ __all__ = [
     "ELam",
     "EPi",
     "ELet",
-    "EPrim",
+    "ELit",
     "EMVar",
     # Sort constants
     "SORT_PROP",
@@ -503,6 +501,7 @@ __all__ = [
     "var",
     "free_var",
     "app",
+    "lit",
     "lam",
     "let_",
     "pi",
@@ -549,7 +548,6 @@ __all__ = [
     # Primitive bundle names and specifications
     "NAT_PRIMITIVE",
     "STRING_PRIMITIVE",
-    "PrimitiveBundle",
     "NAT_SPEC",
     "NAT_ADD_SPEC",
     "NAT_SUB_SPEC",

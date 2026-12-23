@@ -13,7 +13,7 @@
 //!                          (impredicative `Prop`), else `Sort(max(u, v))`
 //! - `Let(x, t, v, b)`  ==> verify `infer(t)` reduces to `Sort` and `infer(v) ≡ t`,
 //!                          bind `x : t := v` in scope and infer `b` without eager substitution
-//! - `Prim(...)`        ==> `Nat` or `String`, only when that declaration is primitive
+//! - `Lit(...)`        ==> `Nat` or `String`, only when that declaration is primitive
 //!
 
 use std::cell::Cell;
@@ -401,7 +401,7 @@ where
                 Ok(body_ty)
             }
         }
-        Expr::Prim(prim) => infer_prim(&prim.value, env),
+        Expr::Lit(prim) => infer_literal(&prim.lit, env),
     }
 }
 
@@ -462,11 +462,11 @@ fn infer_const(
     Ok(Arc::new(inst_ty))
 }
 
-/// Infer the type of a primitive value. The root declaration (`Nat` /
+/// Infer the type of a literal. The root declaration (`Nat` /
 /// `String`) must exist in the environment as a primitive declaration
 /// registered through a primitive bundle; a same-name custom declaration
-/// does not give the primitive value a type.
-fn infer_prim(value: &PrimitiveValue, env: &Environment) -> Result<Arc<Expr>, KernelError> {
+/// does not give the literal a type.
+fn infer_literal(value: &PrimitiveValue, env: &Environment) -> Result<Arc<Expr>, KernelError> {
     let name = value.root_name();
     if env.get(name).is_none() {
         return Err(KernelError::UnknownConstant {
@@ -476,9 +476,9 @@ fn infer_prim(value: &PrimitiveValue, env: &Environment) -> Result<Arc<Expr>, Ke
     if !is_prim_value(env, value) {
         return Err(KernelError::InvalidValue {
             message: format!(
-                "primitive value of type {name} requires {name} to be registered                  as a primitive declaration through a primitive bundle; this environment's                  {name} is not primitive"
+                "literal of type {name} requires {name} to be registered as a primitive declaration through a primitive bundle; this environment's {name} is not primitive"
             ),
-            expr: Some(Expr::prim(value.clone())),
+            expr: Some(Expr::lit(value.clone())),
         });
     }
     Ok(Arc::new(Expr::const_(name, vec![])))

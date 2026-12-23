@@ -2,7 +2,7 @@
 
 ``String`` is a list of ``UnicodeCodePoint`` values, matching Python
 ``str`` values (including lone surrogates). A Python string is the
-compact primitive representation of the constructor form.
+compact literal representation of the constructor form.
 """
 
 from __future__ import annotations
@@ -10,31 +10,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, override
 
-from ..._core import _nat_prim, _string_prim
 from ...core import (
     SORT_TYPE,
     EConst,
-    Environment,
-    EPrim,
+    ELit,
     Expr,
     UnivLevel,
     app,
     const_,
-    declare_definition,
     decompose_app,
     lam,
+    lit,
     var,
 )
-from ...library import (
-    STRING_APPEND_SPEC,
-    STRING_LENGTH_SPEC,
-    STRING_SPEC,
-    UNICODE_CODE_POINT_SPEC,
-)
+from ...library import STRING_SPEC, UNICODE_CODE_POINT_SPEC
 from ...library.string import UNICODE_CODE_POINT_MAX
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
-from .nat import Nat
 
 
 def _le_max_proof(code: int) -> Expr:
@@ -48,19 +40,19 @@ def _le_max_proof(code: int) -> Expr:
         app(
             const_("Eq", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
-            app(const_("Nat.add"), _nat_prim(code), "k"),
-            _nat_prim(UNICODE_CODE_POINT_MAX),
+            app(const_("Nat.add"), lit(code), "k"),
+            lit(UNICODE_CODE_POINT_MAX),
         ),
     )
     return app(
         const_("Exists.intro", univ_levels=(SORT_TYPE.level,)),
         const_("Nat"),
         predicate,
-        _nat_prim(UNICODE_CODE_POINT_MAX - code),
+        lit(UNICODE_CODE_POINT_MAX - code),
         app(
             const_("Eq.refl", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
-            _nat_prim(UNICODE_CODE_POINT_MAX),
+            lit(UNICODE_CODE_POINT_MAX),
         ),
     )
 
@@ -124,13 +116,13 @@ class UnicodeCodePoint(Inductive):
             code = value
         elif isinstance(value, (Inductive, Expr)):
             expr = self.to_expr(value)
-            if isinstance(expr, EPrim):
-                if not isinstance(expr.value, int):
+            if isinstance(expr, ELit):
+                if not isinstance(expr.lit, int):
                     raise TypeError(
                         "UnicodeCodePoint expression must be a Nat primitive "
-                        "value, got a String primitive value."
+                        "value, got a String literal."
                     )
-                code = expr.value
+                code = expr.lit
             else:
                 code = _nat_constructor_value(expr)
 
@@ -140,7 +132,7 @@ class UnicodeCodePoint(Inductive):
                     f"Unicode code point must be in "
                     f"0..0x{UNICODE_CODE_POINT_MAX:X}, got {code}."
                 )
-            value_expr: Expr = _nat_prim(code)
+            value_expr: Expr = lit(code)
             proof_expr = (
                 self.to_expr(le_max) if le_max is not None else _le_max_proof(code)
             )
@@ -214,53 +206,12 @@ class String(Inductive):
         return SORT_TYPE.level
 
     @classmethod
-    def declare(cls, env: Environment) -> None:
-        """Declare the ordinary, non-primitive ``String`` in ``env``.
-
-        This registers ``String`` from ``STRING_SPEC`` as a plain
-        definition (``List UnicodeCodePoint`` must already be
-        declared). It does not enable the primitive String bundle;
-        that is named separately as
-        ``environment(primitives=[STRING_PRIMITIVE])``.
-        """
-        declare_definition(env, STRING_SPEC)
-        cls._env = env
-
-    @classmethod
     def lit(cls, value: str) -> String:
         """Write a string literal from a Python string."""
-        return cls(_string_prim(value))
+        return cls(lit(value))
 
     @classmethod
     def literal(cls, value: str) -> String:
         """Write a string literal; alias of ``lit``."""
         return cls.lit(value)
 
-    @classmethod
-    def append(cls, s: String | Expr, t: String | Expr) -> String:
-        """Construct ``String.append s t``."""
-        env = cls.env()
-        return cls(
-            app(
-                const_(
-                    STRING_APPEND_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
-                ),
-                cls.to_expr(s),
-                cls.to_expr(t),
-            )
-        )
-
-    @classmethod
-    def length(cls, s: String | Expr) -> Nat:
-        """Construct ``String.length s``."""
-        env = cls.env()
-        return Nat(
-            app(
-            const_(
-                STRING_LENGTH_SPEC.name,
-                env=env if env is not None else STANDARD_ENV,
-            ),
-                cls.to_expr(s),
-            )
-        )

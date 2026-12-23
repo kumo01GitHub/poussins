@@ -7,27 +7,18 @@
 //! inductive generated through the elaborator, constructors included;
 //! only `String` and its accelerated operations are primitive.
 
+use std::sync::LazyLock;
+
 use crate::ast::expr::{Expr, PrimitiveValue, UNICODE_CODE_POINT_MAX};
-use crate::elaborator::declaration::rec_name;
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
-use super::common::nat_ty;
-use super::{app, const_, const_at, fvar, lam, pi, sort_type, type_level};
+use crate::builders::expr::spec_expr::{
+    app, code_point_ty, const_, const_at, fvar, lam, list_code_point_ty, list_rec, nat_ty, pi,
+    sort_type, string_ty, type_level,
+};
 
-fn code_point_ty() -> Expr {
-    const_("UnicodeCodePoint")
-}
-
-fn string_ty() -> Expr {
-    const_("String")
-}
-
-fn list_code_point_ty() -> Expr {
-    app(const_at("List", vec![type_level()]), vec![code_point_ty()])
-}
-
-pub(crate) fn unicode_code_point_spec() -> InductiveSpec {
-    InductiveSpec {
+pub(crate) static UNICODE_CODE_POINT_SPEC: LazyLock<InductiveSpec> =
+    LazyLock::new(|| InductiveSpec {
         name: "UnicodeCodePoint".to_string(),
         ty: sort_type(),
         constructors: vec![(
@@ -41,7 +32,7 @@ pub(crate) fn unicode_code_point_spec() -> InductiveSpec {
                             const_("Nat.le"),
                             vec![
                                 fvar("value"),
-                                Expr::prim(PrimitiveValue::Nat(u64::from(UNICODE_CODE_POINT_MAX))),
+                                Expr::lit(PrimitiveValue::Nat(u64::from(UNICODE_CODE_POINT_MAX))),
                             ],
                         ),
                     ),
@@ -49,78 +40,58 @@ pub(crate) fn unicode_code_point_spec() -> InductiveSpec {
                 code_point_ty(),
             ),
         )],
-    }
-}
+    });
 
-pub(crate) fn string_spec() -> DefinitionSpec {
-    DefinitionSpec {
-        name: "String".to_string(),
-        ty: sort_type(),
-        value: list_code_point_ty(),
-        is_opaque: false,
-    }
-}
+pub(crate) static STRING_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| DefinitionSpec {
+    name: "String".to_string(),
+    ty: sort_type(),
+    value: list_code_point_ty(),
+    is_opaque: false,
+});
 
-fn list_rec(motive_result: Expr, nil_case: Expr, cons_case: Expr, major: Expr) -> Expr {
-    app(
-        const_at(&rec_name("List"), vec![type_level(), type_level()]),
-        vec![
-            code_point_ty(),
-            lam(vec![("_", list_code_point_ty())], motive_result),
-            nil_case,
-            cons_case,
-            major,
-        ],
-    )
-}
-
-pub(crate) fn string_append_spec() -> DefinitionSpec {
-    DefinitionSpec {
-        name: "String.append".to_string(),
-        ty: pi(vec![("s", string_ty()), ("t", string_ty())], string_ty()),
-        value: lam(
-            vec![("s", string_ty()), ("t", string_ty())],
-            list_rec(
-                string_ty(),
-                fvar("t"),
-                lam(
-                    vec![
-                        ("head", code_point_ty()),
-                        ("tail", list_code_point_ty()),
-                        ("ih", string_ty()),
-                    ],
-                    app(
-                        const_at("List.cons", vec![type_level()]),
-                        vec![code_point_ty(), fvar("head"), fvar("ih")],
-                    ),
+pub(crate) static STRING_APPEND_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| DefinitionSpec {
+    name: "String.append".to_string(),
+    ty: pi(vec![("s", string_ty()), ("t", string_ty())], string_ty()),
+    value: lam(
+        vec![("s", string_ty()), ("t", string_ty())],
+        list_rec(
+            string_ty(),
+            fvar("t"),
+            lam(
+                vec![
+                    ("head", code_point_ty()),
+                    ("tail", list_code_point_ty()),
+                    ("ih", string_ty()),
+                ],
+                app(
+                    const_at("List.cons", vec![type_level()]),
+                    vec![code_point_ty(), fvar("head"), fvar("ih")],
                 ),
-                fvar("s"),
             ),
+            fvar("s"),
         ),
-        is_opaque: false,
-    }
-}
+    ),
+    is_opaque: false,
+});
 
-pub(crate) fn string_length_spec() -> DefinitionSpec {
-    DefinitionSpec {
-        name: "String.length".to_string(),
-        ty: pi(vec![("s", string_ty())], nat_ty()),
-        value: lam(
-            vec![("s", string_ty())],
-            list_rec(
-                nat_ty(),
-                const_("Nat.zero"),
-                lam(
-                    vec![
-                        ("head", code_point_ty()),
-                        ("tail", list_code_point_ty()),
-                        ("ih", nat_ty()),
-                    ],
-                    app(const_("Nat.succ"), vec![fvar("ih")]),
-                ),
-                fvar("s"),
+pub(crate) static STRING_LENGTH_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| DefinitionSpec {
+    name: "String.length".to_string(),
+    ty: pi(vec![("s", string_ty())], nat_ty()),
+    value: lam(
+        vec![("s", string_ty())],
+        list_rec(
+            nat_ty(),
+            const_("Nat.zero"),
+            lam(
+                vec![
+                    ("head", code_point_ty()),
+                    ("tail", list_code_point_ty()),
+                    ("ih", nat_ty()),
+                ],
+                app(const_("Nat.succ"), vec![fvar("ih")]),
             ),
+            fvar("s"),
         ),
-        is_opaque: false,
-    }
-}
+    ),
+    is_opaque: false,
+});

@@ -245,8 +245,8 @@ fn is_def_eq_arc_ref(
     }
 
     if is_eta_equivalent(&t_whnf, &s_whnf, env, local_context)
-        || is_nat_prim_equivalent(&t_whnf, &s_whnf, env, local_context)
-        || is_string_prim_equivalent(&t_whnf, &s_whnf, env, local_context)
+        || is_nat_literal_equivalent(&t_whnf, &s_whnf, env, local_context)
+        || is_string_literal_equivalent(&t_whnf, &s_whnf, env, local_context)
     {
         return true;
     }
@@ -340,16 +340,16 @@ fn is_eta_equivalent(
     is_def_eq_arc_ref(&lam_body, &app_body, env, &eta_context)
 }
 
-/// Check a `Nat` primitive value against a constructor-headed term by
+/// Check a `Nat` literal against a constructor-headed term by
 /// peeling one `Nat.succ` at a time and recursing on the argument with
-/// full definitional equality, so the primitive value `2` matches
-/// `Nat.succ` applied to the primitive value `1`, and arguments that
+/// full definitional equality, so the literal `2` matches
+/// `Nat.succ` applied to the literal `1`, and arguments that
 /// only reduce to a constructor form after delta/beta/let unfolding.
 /// Peeling instead of building the unary constructor chain keeps the
 /// work bounded by the size of the other term, even for huge values.
 /// Fires only when `Nat` is primitive in this environment, which is
 /// what binds `Nat.zero` / `Nat.succ` to the bundle constructors.
-fn is_nat_prim_equivalent(
+fn is_nat_literal_equivalent(
     t: &Arc<Expr>,
     s: &Arc<Expr>,
     env: &Environment,
@@ -363,7 +363,7 @@ fn is_nat_prim_equivalent(
         return false;
     }
     let (n, expr) = match (&**t, &**s) {
-        (Expr::Prim(prim), expr) | (expr, Expr::Prim(prim)) => match &prim.value {
+        (Expr::Lit(prim), expr) | (expr, Expr::Lit(prim)) => match &prim.lit {
             PrimitiveValue::Nat(n) => (*n, expr),
             PrimitiveValue::String(_) => return false,
         },
@@ -376,7 +376,7 @@ fn is_nat_prim_equivalent(
     match expr {
         Expr::App(app) if is_nat_ctor(&app.f, "Nat.succ") => is_def_eq_arc_ref(
             &app.arg,
-            &Arc::new(Expr::prim(PrimitiveValue::Nat(n - 1))),
+            &Arc::new(Expr::lit(PrimitiveValue::Nat(n - 1))),
             env,
             local_context,
         ),
@@ -384,7 +384,7 @@ fn is_nat_prim_equivalent(
     }
 }
 
-/// Check a `String` primitive value against `List UnicodeCodePoint`
+/// Check a `String` literal against `List UnicodeCodePoint`
 /// constructor form, peeling one `List.cons` at a time. The head must
 /// reduce to `UnicodeCodePoint.mk <code> <proof>` with `<code>`
 /// definitionally equal to the primitive code point; the proof
@@ -393,7 +393,7 @@ fn is_nat_prim_equivalent(
 /// cannot make this diverge. Fires only when `String` is primitive in
 /// this environment; the primitive bundle then also supplies the
 /// accompanying `List` / `UnicodeCodePoint` declarations.
-fn is_string_prim_equivalent(
+fn is_string_literal_equivalent(
     t: &Arc<Expr>,
     s: &Arc<Expr>,
     env: &Environment,
@@ -418,7 +418,7 @@ fn is_string_prim_equivalent(
         return false;
     }
     let (code_points, expr) = match (&**t, &**s) {
-        (Expr::Prim(prim), expr) | (expr, Expr::Prim(prim)) => match &prim.value {
+        (Expr::Lit(prim), expr) | (expr, Expr::Lit(prim)) => match &prim.lit {
             PrimitiveValue::String(code_points) => (code_points, expr),
             PrimitiveValue::Nat(_) => return false,
         },
@@ -451,7 +451,7 @@ fn is_string_prim_equivalent(
         if !is_const(&mk_head, "UnicodeCodePoint.mk") || mk_args.len() != 2 {
             return false;
         }
-        let code_prim = Arc::new(Expr::prim(PrimitiveValue::Nat(u64::from(remaining[0]))));
+        let code_prim = Arc::new(Expr::lit(PrimitiveValue::Nat(u64::from(remaining[0]))));
         if !is_def_eq_arc_ref(&mk_args[0], &code_prim, env, local_context) {
             return false;
         }
@@ -476,7 +476,7 @@ fn is_def_eq_whnf(t: &Expr, s: &Expr, env: &Environment, local_context: &[LocalD
                     .zip(c2.levels.iter())
                     .all(|(l1, l2)| is_def_eq_univ_level(l1, l2))
         }
-        (Expr::Prim(l1), Expr::Prim(l2)) => is_def_eq_prim(env, &l1.value, &l2.value),
+        (Expr::Lit(l1), Expr::Lit(l2)) => is_def_eq_literal(env, &l1.lit, &l2.lit),
         (Expr::App(a1), Expr::App(a2)) => {
             is_def_eq_arc_ref(&a1.f, &a2.f, env, local_context)
                 && is_def_eq_arc_ref(&a1.arg, &a2.arg, env, local_context)
@@ -544,12 +544,12 @@ fn are_structurally_equal_atoms(t: &Expr, s: &Expr) -> bool {
         | (Expr::BVar(_), Expr::BVar(_))
         | (Expr::MVar(_), Expr::MVar(_))
         | (Expr::Const(_), Expr::Const(_))
-        | (Expr::Prim(_), Expr::Prim(_)) => t == s,
+        | (Expr::Lit(_), Expr::Lit(_)) => t == s,
         _ => false,
     }
 }
 
-fn is_def_eq_prim(env: &Environment, l1: &PrimitiveValue, l2: &PrimitiveValue) -> bool {
+fn is_def_eq_literal(env: &Environment, l1: &PrimitiveValue, l2: &PrimitiveValue) -> bool {
     if !is_prim_value(env, l1) {
         return false;
     }

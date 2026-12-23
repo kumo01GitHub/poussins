@@ -20,8 +20,7 @@ use crate::environment::environment::{Environment, PyEnvironment};
 // `indRecOn`) are excluded via the
 // metadata on `InductiveDecl`, never by name guessing, and regenerated on
 // restore. Inductive and definition entries carry a trailing `is_prim`
-// field so primitive declarations survive a round trip; entries without
-// it (older data) restore as non-primitive, never inferred from the name.
+// field so primitive declarations survive a round trip.
 
 use std::collections::HashSet;
 
@@ -149,7 +148,7 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
         };
         let kind = field(0)?.extract::<String>()?;
         match kind.as_str() {
-            "inductive" if fields.len() == 4 || fields.len() == 5 => {
+            "inductive" if fields.len() == 5 => {
                 let constructors = field(3)?
                     .extract::<Vec<Py<PyAny>>>()?
                     .iter()
@@ -169,11 +168,7 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                     ty: expr::from_py_data(field(2)?)?,
                     constructors,
                 };
-                let is_prim = if fields.len() == 5 {
-                    field(4)?.extract::<bool>()?
-                } else {
-                    false
-                };
+                let is_prim = field(4)?.extract::<bool>()?;
                 let (ind_decl, ctor_decls, rec_decls, aux_defs) =
                     elaborate_inductive_with_prim(&env, &spec, is_prim)?;
                 register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decls, aux_defs)?;
@@ -192,18 +187,14 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                 };
                 register_axiom(&mut env, elaborate_admitted(&spec))?;
             }
-            "definition" if fields.len() == 4 || fields.len() == 5 => {
+            "definition" if fields.len() == 5 => {
                 let spec = DefinitionSpec {
                     name: field(1)?.extract()?,
                     ty: expr::from_py_data(field(2)?)?,
                     value: expr::from_py_data(field(3)?)?,
                     is_opaque: false,
                 };
-                let is_prim = if fields.len() == 5 {
-                    field(4)?.extract::<bool>()?
-                } else {
-                    false
-                };
+                let is_prim = field(4)?.extract::<bool>()?;
                 register_definition(&mut env, elaborate_definition_with_prim(&spec, is_prim))?;
             }
             "theorem" if fields.len() == 4 => {

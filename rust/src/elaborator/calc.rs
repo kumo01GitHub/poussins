@@ -87,7 +87,7 @@ fn contains_solved_mvar(expr: &Expr, snapshot: &Snapshot) -> bool {
                 || contains_solved_mvar(&let_expr.value, snapshot)
                 || contains_solved_mvar(&let_expr.body, snapshot)
         }
-        Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::Prim(_) => false,
+        Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::Lit(_) => false,
     }
 }
 
@@ -179,7 +179,7 @@ fn instantiate_mvars_inner(
                 Ok(Arc::new(Expr::let_(let_expr.var.clone(), t, value, body)))
             }
         }
-        Expr::Prim(prim) => match &prim.value {
+        Expr::Lit(prim) => match &prim.lit {
             PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => Ok(Arc::clone(expr)),
         },
     }
@@ -376,7 +376,7 @@ fn normalize_inner(
         | Expr::Sort(_)
         | Expr::Const(_)
         | Expr::MVar(_)
-        | Expr::Prim(_) => Ok(head_reduced),
+        | Expr::Lit(_) => Ok(head_reduced),
 
         Expr::App(app) => {
             let new_f =
@@ -605,7 +605,7 @@ fn rewrite_def_eq_arc(
         Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_) => {
             Ok((cur, false))
         }
-        Expr::Prim(prim) => match &prim.value {
+        Expr::Lit(prim) => match &prim.lit {
             PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => Ok((cur, false)),
         },
         Expr::App(app) => {

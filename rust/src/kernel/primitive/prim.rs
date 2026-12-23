@@ -8,7 +8,7 @@
 //! - It fires only when the environment declaration of the same name
 //!   carries `is_prim` (registered through a primitive bundle), the
 //!   constant has no universe levels, and the leading arguments are
-//!   syntactically primitive values. The name is only a lookup key;
+//!   syntactically literals. The name is only a lookup key;
 //!   the mark is the soundness basis.
 //! - An evaluator returning `None` (for example a result outside the
 //!   payload range) falls back to ordinary reduction, so definitional
@@ -45,7 +45,7 @@ pub(crate) fn is_prim_value(env: &Environment, value: &PrimitiveValue) -> bool {
 
 /// Try to accelerate `head` applied to `args` (in logical order).
 ///
-/// Returns the consumed arity and the resulting primitive value, or
+/// Returns the consumed arity and the resulting literal, or
 /// `None` when the operation is unknown, not primitive in this
 /// environment, under-applied, given non-primitive arguments, or the
 /// evaluator declines (overflow). Over-application is allowed: the
@@ -68,10 +68,10 @@ pub(crate) fn try_accelerate(
     }
     let mut values = Vec::with_capacity(op.arity);
     for arg in &args[..op.arity] {
-        let Expr::Prim(prim) = arg else {
+        let Expr::Lit(prim) = arg else {
             return None;
         };
-        values.push(prim.value.clone());
+        values.push(prim.lit.clone());
     }
     (op.eval)(&values).map(|value| (op.arity, value))
 }

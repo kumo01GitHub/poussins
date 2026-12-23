@@ -23,20 +23,12 @@ pub fn free_var(name: String) -> Expr {
     Expr::fvar(name)
 }
 
-/// Build a `Nat` primitive value. Internal entry point for the typed
-/// framework constructor; there is deliberately no generic primitive
-/// builder in the public API.
-#[pyfunction(name = "_nat_prim")]
-pub fn nat_prim(value: u64) -> Expr {
-    Expr::prim(PrimitiveValue::Nat(value))
-}
-
-/// Build a `String` primitive value. Internal entry point for the typed
-/// framework constructor.
-#[pyfunction(name = "_string_prim")]
-pub fn string_prim(value: &Bound<'_, PyAny>) -> PyResult<Expr> {
-    // Route through the payload conversion so lone surrogates round-trip.
-    Ok(Expr::prim(PrimitiveValue::string_from_py(value)?))
+/// Build a literal expression: an `int` is a `Nat` literal and a
+/// `str` is a `String` literal. The literal only types in an
+/// environment where the matching type declaration is primitive.
+#[pyfunction]
+pub fn lit(value: PrimitiveValue) -> Expr {
+    Expr::lit(value)
 }
 
 /// Shorthand alias for `free_var`.
@@ -147,8 +139,7 @@ pub fn const_(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sort, m)?)?;
-    m.add_function(wrap_pyfunction!(nat_prim, m)?)?;
-    m.add_function(wrap_pyfunction!(string_prim, m)?)?;
+    m.add_function(wrap_pyfunction!(lit, m)?)?;
     m.add_function(wrap_pyfunction!(var, m)?)?;
     m.add_function(wrap_pyfunction!(free_var, m)?)?;
     m.add_function(wrap_pyfunction!(app, m)?)?;
@@ -157,4 +148,129 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pi, m)?)?;
     m.add_function(wrap_pyfunction!(const_, m)?)?;
     Ok(())
+}
+
+/// Expression-construction helpers for the bundle specifications in
+/// `builders::preset`. The preset modules only hold the `Spec`
+/// definitions themselves; building the expressions inside them is
+/// builder work and lives here, with the other expression builders.
+pub(crate) mod spec_expr {
+    use std::sync::Arc;
+
+    use crate::ast::expr::Expr;
+    use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, build_app};
+    use crate::ast::univ_level::UnivLevel;
+    use crate::elaborator::declaration::{cases_on_name, rec_name};
+
+    pub(crate) fn sort_prop() -> Expr {
+        Expr::sort(UnivLevel::zero())
+    }
+
+    pub(crate) fn sort_type() -> Expr {
+        Expr::sort(UnivLevel::succ(Arc::new(UnivLevel::zero())))
+    }
+
+    pub(crate) fn type_level() -> UnivLevel {
+        UnivLevel::succ(Arc::new(UnivLevel::zero()))
+    }
+
+    pub(crate) fn const_(name: &str) -> Expr {
+        Expr::const_(name, vec![])
+    }
+
+    pub(crate) fn const_at(name: &str, levels: Vec<UnivLevel>) -> Expr {
+        Expr::const_(name, levels)
+    }
+
+    pub(crate) fn fvar(name: &str) -> Expr {
+        Expr::fvar(name)
+    }
+
+    pub(crate) fn app(head: Expr, args: Vec<Expr>) -> Expr {
+        build_app(head, args)
+    }
+
+    pub(crate) fn pi(binders: Vec<(&str, Expr)>, body: Expr) -> Expr {
+        let binders: Vec<(String, Expr)> = binders
+            .into_iter()
+            .map(|(name, ty)| (name.to_string(), ty))
+            .collect();
+        abstract_pi_telescope(&binders, body)
+    }
+
+    pub(crate) fn lam(binders: Vec<(&str, Expr)>, body: Expr) -> Expr {
+        let binders: Vec<(String, Expr)> = binders
+            .into_iter()
+            .map(|(name, ty)| (name.to_string(), ty))
+            .collect();
+        abstract_lam_telescope(&binders, body)
+    }
+
+    pub(crate) fn sort_u() -> Expr {
+        Expr::sort(UnivLevel::param("u"))
+    }
+
+    pub(crate) fn level_u() -> Vec<UnivLevel> {
+        vec![UnivLevel::param("u")]
+    }
+
+    pub(crate) fn nat_ty() -> Expr {
+        const_("Nat")
+    }
+
+    pub(crate) fn nat_binary_ty() -> Expr {
+        pi(vec![("n", nat_ty()), ("m", nat_ty())], nat_ty())
+    }
+
+    pub(crate) fn nat_motive() -> Expr {
+        lam(vec![("_", nat_ty())], nat_ty())
+    }
+
+    pub(crate) fn nat_rec(zero_case: Expr, succ_case: Expr, major: Expr) -> Expr {
+        app(
+            const_at(&rec_name("Nat"), vec![type_level()]),
+            vec![nat_motive(), zero_case, succ_case, major],
+        )
+    }
+
+    pub(crate) fn nat_succ(expr: Expr) -> Expr {
+        app(const_("Nat.succ"), vec![expr])
+    }
+
+    pub(crate) fn nat_cases_on(major: Expr, zero_case: Expr, succ_case: Expr) -> Expr {
+        app(
+            const_at(&cases_on_name("Nat"), vec![type_level()]),
+            vec![nat_motive(), major, zero_case, succ_case],
+        )
+    }
+
+    pub(crate) fn code_point_ty() -> Expr {
+        const_("UnicodeCodePoint")
+    }
+
+    pub(crate) fn string_ty() -> Expr {
+        const_("String")
+    }
+
+    pub(crate) fn list_code_point_ty() -> Expr {
+        app(const_at("List", vec![type_level()]), vec![code_point_ty()])
+    }
+
+    pub(crate) fn list_rec(
+        motive_result: Expr,
+        nil_case: Expr,
+        cons_case: Expr,
+        major: Expr,
+    ) -> Expr {
+        app(
+            const_at(&rec_name("List"), vec![type_level(), type_level()]),
+            vec![
+                code_point_ty(),
+                lam(vec![("_", list_code_point_ty())], motive_result),
+                nil_case,
+                cons_case,
+                major,
+            ],
+        )
+    }
 }

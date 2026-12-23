@@ -20,7 +20,7 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::instantiate_univ_level;
 use crate::kernel::primitive::prim::{is_prim_value, try_accelerate};
-use crate::kernel::primitive::string::string_prim_constructor;
+use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::goal::LocalDecl;
 
 const MAX_WHNF_DEPTH: usize = 512;
@@ -118,16 +118,16 @@ pub(crate) fn iota(
     // Access major premise at logical index `major_idx` without draining `spine` yet.
     let major_pos = spine.len() - 1 - major_idx;
     let major_whnf = whnf_arc(Arc::clone(&spine[major_pos]), env, outer, inner)?;
-    let major_whnf = if let Expr::Prim(prim) = &*major_whnf
-        && is_prim_value(env, &prim.value)
+    let major_whnf = if let Expr::Lit(prim) = &*major_whnf
+        && is_prim_value(env, &prim.lit)
     {
-        match &prim.value {
+        match &prim.lit {
             PrimitiveValue::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),
             PrimitiveValue::Nat(n) => Arc::new(Expr::app(
                 Arc::new(Expr::const_("Nat.succ", vec![])),
-                Arc::new(Expr::prim(PrimitiveValue::Nat(n - 1))),
+                Arc::new(Expr::lit(PrimitiveValue::Nat(n - 1))),
             )),
-            PrimitiveValue::String(code_points) => string_prim_constructor(code_points),
+            PrimitiveValue::String(code_points) => string_literal_constructor(code_points),
         }
     } else {
         major_whnf
@@ -280,7 +280,7 @@ fn whnf_core(
                     for _ in 0..arity {
                         spine.pop();
                     }
-                    curr = Arc::new(Expr::prim(value));
+                    curr = Arc::new(Expr::lit(value));
                     reduced_any = true;
                 } else if let Some(unfolded) = delta(env, c) {
                     curr = Arc::new(unfolded);

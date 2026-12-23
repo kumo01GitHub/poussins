@@ -14,7 +14,7 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_univ_level;
 use crate::kernel::primitive::prim::{is_prim_decl, is_prim_value};
-use crate::kernel::primitive::string::string_prim_constructor;
+use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::snapshot::Snapshot;
 
 /// Unify two expressions `lhs` and `rhs` under `env`, mutating `snapshot.goals`
@@ -65,16 +65,16 @@ pub(crate) fn unify_arc(
         return Ok(true);
     }
 
-    // A `String` primitive value unifies with its one-step constructor
+    // A `String` literal unifies with its one-step constructor
     // form, mirroring kernel definitional equality, when `String` is
     // primitive in this environment.
     for (prim_side, other) in [(&lhs_whnf, &rhs_whnf), (&rhs_whnf, &lhs_whnf)] {
-        if let Expr::Prim(prim) = &**prim_side
-            && let PrimitiveValue::String(code_points) = &prim.value
+        if let Expr::Lit(prim) = &**prim_side
+            && let PrimitiveValue::String(code_points) = &prim.lit
             && is_prim_decl(env, "String")
-            && !matches!(&**other, Expr::Prim(_))
+            && !matches!(&**other, Expr::Lit(_))
         {
-            let constructor = string_prim_constructor(code_points);
+            let constructor = string_literal_constructor(code_points);
             return unify_arc(&constructor, other, env, snapshot);
         }
     }
@@ -96,7 +96,7 @@ pub(crate) fn unify_arc(
                 .zip(c2.levels.iter())
                 .all(|(l1, l2)| is_def_eq_univ_level(l1, l2)))
         }
-        (Expr::Prim(l1), Expr::Prim(l2)) => unify_prim(env, &l1.value, &l2.value),
+        (Expr::Lit(l1), Expr::Lit(l2)) => unify_literal(env, &l1.lit, &l2.lit),
         (Expr::App(a1), Expr::App(a2)) => {
             if !unify_arc(&a1.f, &a2.f, env, snapshot)? {
                 return Ok(false);
@@ -136,7 +136,7 @@ pub(crate) fn unify_arc(
     }
 }
 
-fn unify_prim(
+fn unify_literal(
     env: &Environment,
     l1: &PrimitiveValue,
     l2: &PrimitiveValue,
@@ -235,7 +235,7 @@ fn occurs_inner(
                 || occurs_inner(target_goal_id, &let_expr.value, snapshot, visited)?
                 || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?,
         ),
-        Expr::Prim(prim) => match &prim.value {
+        Expr::Lit(prim) => match &prim.lit {
             PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => Ok(false),
         },
     }

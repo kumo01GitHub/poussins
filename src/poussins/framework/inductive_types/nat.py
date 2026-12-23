@@ -8,8 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ..._core import _nat_prim
-from ...core import Expr, app, const_
+from ...core import Expr, app, const_, lit
 from ...library import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
@@ -33,22 +32,13 @@ class Nat(Inductive):
     def __init__(self, value: int | Expr | str) -> None:
         """Initialize a natural number.
 
-        A Python ``int`` becomes a primitive ``Nat`` value, which the
-        kernel only types in an environment where ``Nat`` was
-        registered as primitive through the Nat bundle (as in the
-        standard environment). A string is a variable.
+        A Python ``int`` becomes a ``Nat`` literal, which the kernel
+        only types in an environment where ``Nat`` was registered as
+        primitive through the Nat bundle (as in the standard
+        environment). A string is a variable.
         """
-        if isinstance(value, bool):
-            raise TypeError("Nat does not accept bool.")
         if isinstance(value, int):
-            if value < 0:
-                raise ValueError("Natural numbers must be non-negative.")
-            if value > 2**64 - 1:
-                raise ValueError(
-                    "Nat primitive values are limited to 2**64 - 1; "
-                    "build larger values from Nat.succ instead."
-                )
-            value = _nat_prim(value)
+            value = lit(value)
         super().__init__(value)
 
     # ``declare`` is inherited from ``Inductive``: it registers the

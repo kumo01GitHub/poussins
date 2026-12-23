@@ -14,8 +14,7 @@ pub struct DefinitionDecl {
     pub mutual_decls: Vec<String>,
     pub is_opaque: bool,
     /// True only for a primitive declaration registered through a Rust
-    /// primitive bundle. The kernel accelerates / types primitive values
-    /// only against declarations carrying this mark.
+    /// primitive bundle. The kernel accelerates / types literals only against declarations carrying this mark.
     pub is_prim: bool,
 }
 
@@ -216,16 +215,6 @@ pub enum Declaration {
 }
 
 impl Declaration {
-    pub fn name(&self) -> &str {
-        match self {
-            Declaration::Definition(d) => &d.name,
-            Declaration::Axiom(a) => &a.name,
-            Declaration::Inductive(i) => &i.name,
-            Declaration::Constructor(c) => &c.name,
-            Declaration::Recursor(r) => &r.name,
-        }
-    }
-
     /// Whether this declaration is a primitive declaration registered
     /// through a primitive bundle. Only inductive root types and definition
     /// declarations (a primitive type such as `String`, or an accelerated

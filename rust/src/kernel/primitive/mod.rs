@@ -1,5 +1,5 @@
 //! Kernel primitive semantics: accelerated operations and the
-//! constructor-form synthesis primitive values peel to.
+//! constructor-form synthesis literals peel to.
 
 pub(crate) mod nat;
 pub(crate) mod prim;

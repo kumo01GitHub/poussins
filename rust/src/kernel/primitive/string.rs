@@ -45,15 +45,15 @@ pub(crate) const OPS: &[PrimOp] = &[
     },
 ];
 
-/// One-step constructor form of a `String` primitive value:
+/// One-step constructor form of a `String` literal:
 /// `List.nil` for the empty string, otherwise `List.cons` with a
-/// `UnicodeCodePoint.mk` head and the remaining primitive value as
+/// `UnicodeCodePoint.mk` head and the remaining literal as
 /// tail. The bound proof is `Exists.intro (max - code) (Eq.refl max)`,
 /// which type-checks against `Nat.le code max` by the `Nat.add`
 /// acceleration. Callers gate this on `String` (and `Nat`) being
 /// primitive in the environment, which the primitive bundle guarantees
 /// for the accompanying declarations used here.
-pub(crate) fn string_prim_constructor(code_points: &[u32]) -> Arc<Expr> {
+pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
     let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
     let code_point_ty = Arc::new(Expr::const_("UnicodeCodePoint", vec![]));
     let Some((&code, rest)) = code_points.split_first() else {
@@ -63,7 +63,7 @@ pub(crate) fn string_prim_constructor(code_points: &[u32]) -> Arc<Expr> {
         ));
     };
     let max = u64::from(UNICODE_CODE_POINT_MAX);
-    let code_nat = Arc::new(Expr::prim(PrimitiveValue::Nat(u64::from(code))));
+    let code_nat = Arc::new(Expr::lit(PrimitiveValue::Nat(u64::from(code))));
     let predicate = Arc::new(Expr::lam(
         "k",
         Arc::new(Expr::const_("Nat", vec![])),
@@ -81,7 +81,7 @@ pub(crate) fn string_prim_constructor(code_points: &[u32]) -> Arc<Expr> {
                     Arc::new(Expr::bvar(0)),
                 )),
             )),
-            Arc::new(Expr::prim(PrimitiveValue::Nat(max))),
+            Arc::new(Expr::lit(PrimitiveValue::Nat(max))),
         )),
     ));
     let proof = Arc::new(Expr::app(
@@ -93,14 +93,14 @@ pub(crate) fn string_prim_constructor(code_points: &[u32]) -> Arc<Expr> {
                 )),
                 predicate,
             )),
-            Arc::new(Expr::prim(PrimitiveValue::Nat(max - u64::from(code)))),
+            Arc::new(Expr::lit(PrimitiveValue::Nat(max - u64::from(code)))),
         )),
         Arc::new(Expr::app(
             Arc::new(Expr::app(
                 Arc::new(Expr::const_("Eq.refl", type_level())),
                 Arc::new(Expr::const_("Nat", vec![])),
             )),
-            Arc::new(Expr::prim(PrimitiveValue::Nat(max))),
+            Arc::new(Expr::lit(PrimitiveValue::Nat(max))),
         )),
     ));
     let head = Arc::new(Expr::app(
@@ -118,6 +118,6 @@ pub(crate) fn string_prim_constructor(code_points: &[u32]) -> Arc<Expr> {
             )),
             head,
         )),
-        Arc::new(Expr::prim(PrimitiveValue::String(rest.to_vec()))),
+        Arc::new(Expr::lit(PrimitiveValue::String(rest.to_vec()))),
     ))
 }

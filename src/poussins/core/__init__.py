@@ -21,10 +21,10 @@ from .._core import (
     EFVar,
     ELam,
     ELet,
+    ELit,
     EMVar,
     Environment,
     EPi,
-    EPrim,
     ESort,
     Goal,
     InductiveDecl,
@@ -73,6 +73,7 @@ from .._core import (
     is_def_eq,
     lam,
     let_,
+    lit,
     normalize,
     occurs_in_fvar,
     pi,
@@ -98,7 +99,7 @@ UnivLevel = (
     | UnivLevelParam
     | UnivLevelMax
 )
-PrimitiveValue = int | str
+Literal = int | str
 Expr = (
     ESort
     | EFVar
@@ -108,7 +109,7 @@ Expr = (
     | ELam
     | EPi
     | ELet
-    | EPrim
+    | ELit
     | EMVar
 )
 Declaration = (
@@ -132,7 +133,7 @@ def _reduce_environment(env: Environment):
     return _environment_from_data, (_environment_to_data(env),)
 
 
-for _expr_type in (ESort, EFVar, EBVar, EConst, EApp, ELam, EPi, ELet, EPrim, EMVar):
+for _expr_type in (ESort, EFVar, EBVar, EConst, EApp, ELam, EPi, ELet, ELit, EMVar):
     copyreg.pickle(_expr_type, _reduce_expr)
 for _level_type in (
     UnivLevelZero,
@@ -146,7 +147,7 @@ copyreg.pickle(Environment, _reduce_environment)
 __all__ = [
     # AST classes
     "Expr",
-    "PrimitiveValue",
+    "Literal",
     "UnivLevel",
     "UnivLevelZero",
     "UnivLevelSucc",
@@ -160,7 +161,7 @@ __all__ = [
     "ELam",
     "EPi",
     "ELet",
-    "EPrim",
+    "ELit",
     "EMVar",
     # Sort constants
     "SORT_PROP",
@@ -176,6 +177,7 @@ __all__ = [
     "var",
     "free_var",
     "app",
+    "lit",
     "lam",
     "let_",
     "pi",

@@ -58,13 +58,13 @@ pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny
             to_py_data(py, &let_expr.value)?,
             to_py_data(py, &let_expr.body)?,
         ],
-        Expr::Prim(prim) => match &prim.value {
+        Expr::Lit(lit) => match &lit.lit {
             PrimitiveValue::Nat(value) => vec![
-                "prim_nat".into_pyobject(py)?.unbind().into_any(),
+                "lit_nat".into_pyobject(py)?.unbind().into_any(),
                 (*value).into_pyobject(py)?.unbind().into_any(),
             ],
             PrimitiveValue::String(value) => vec![
-                "prim_string".into_pyobject(py)?.unbind().into_any(),
+                "lit_string".into_pyobject(py)?.unbind().into_any(),
                 PyTuple::new(py, value.iter().copied())?.unbind().into_any(),
             ],
         },
@@ -126,21 +126,16 @@ pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
             Arc::new(child(3)?),
             Arc::new(child(4)?),
         )),
-        "prim_nat" | "lit_nat" if fields.len() == 2 => Ok(Expr::prim(PrimitiveValue::Nat(
+        "lit_nat" if fields.len() == 2 => Ok(Expr::lit(PrimitiveValue::Nat(
             fields[1].bind(py).extract()?,
         ))),
-        "prim_string" | "lit_string" if fields.len() == 2 => {
-            // Current format: tuple of code points. Accept the legacy
-            // plain-string payload and legacy tag as well.
-            if let Ok(code_points) = fields[1].bind(py).extract::<Vec<u32>>() {
-                PrimitiveValue::string(code_points)
-                    .map(Expr::prim)
-                    .ok_or_else(|| {
-                        PyValueError::new_err("Invalid Unicode code point in string primitive data")
-                    })
-            } else {
-                Ok(Expr::prim(fields[1].bind(py).extract::<PrimitiveValue>()?))
-            }
+        "lit_string" if fields.len() == 2 => {
+            let code_points = fields[1].bind(py).extract::<Vec<u32>>()?;
+            PrimitiveValue::string(code_points)
+                .map(Expr::lit)
+                .ok_or_else(|| {
+                    PyValueError::new_err("Invalid Unicode code point in string literal data")
+                })
         }
         "mvar" if fields.len() == 2 => Ok(Expr::mvar(text(1)?)),
         _ => Err(PyTypeError::new_err("Invalid expression data")),
