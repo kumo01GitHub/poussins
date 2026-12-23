@@ -269,20 +269,47 @@ fn whnf_core(
             }
             // --- Delta / Iota reduction: Constant unfolding or Recursor computation ---
             Expr::Const(ref c) => {
+                // Primitive `Nat` constructors fold to literals when
+                // their argument does: `Nat.zero` is literal zero and
+                // `Nat.succ` of a literal is the next literal. Overflow
+                // leaves the constructor form untouched.
+                if c.levels.is_empty() && is_prim_decl(env, "Nat") {
+                    if c.name == "Nat.zero" {
+                        curr = Arc::new(Expr::lit(PrimitiveValue::Nat(0)));
+                        reduced_any = true;
+                        continue;
+                    }
+                    if c.name == "Nat.succ" && !spine.is_empty() {
+                        let arg_whnf =
+                            whnf_arc(Arc::clone(spine.last().unwrap()), env, outer, inner)?;
+                        if let Expr::Lit(prim) = &*arg_whnf
+                            && let PrimitiveValue::Nat(n) = prim.lit
+                            && let Some(next) = n.checked_add(1)
+                        {
+                            spine.pop();
+                            curr = Arc::new(Expr::lit(PrimitiveValue::Nat(next)));
+                            reduced_any = true;
+                            continue;
+                        }
+                    }
+                }
                 // Primitive acceleration: a closed primitive operation
                 // computes directly instead of peeling constructors
                 // through its definition. It fires only when the
                 // declaration carries `is_prim`; see
-                // `kernel::primitive::prim` for the full rule.
+                // `kernel::primitive::prim` for the full rule. Arguments
+                // are reduced to WHNF in logical order and the leading
+                // literal prefix is dispatched; extraction stops at the
+                // first argument that does not reduce to a literal.
                 let accelerated = if c.levels.is_empty() && is_prim_decl(env, &c.name) {
-                    let values: Vec<PrimitiveValue> = spine
-                        .iter()
-                        .rev()
-                        .map_while(|arg| match &**arg {
-                            Expr::Lit(prim) => Some(prim.lit.clone()),
-                            _ => None,
-                        })
-                        .collect();
+                    let mut values: Vec<PrimitiveValue> = Vec::new();
+                    for arg in spine.iter().rev() {
+                        let arg_whnf = whnf_arc(Arc::clone(arg), env, outer, inner)?;
+                        let Expr::Lit(prim) = &*arg_whnf else {
+                            break;
+                        };
+                        values.push(prim.lit.clone());
+                    }
                     dispatch(&c.name, &values).map(|value| (values.len(), value))
                 } else {
                     None

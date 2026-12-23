@@ -8,7 +8,7 @@
 //! - Reduction dispatches only when the environment declaration of
 //!   the same name carries `is_prim` (registered through a primitive
 //!   bundle), the constant has no universe levels, and the leading
-//!   arguments are syntactically literals. The name passed to the
+//!   arguments reduce to literals. The name passed to the
 //!   dispatcher is only a lookup key; the mark is the soundness basis.
 //! - An evaluator returning `None` (for example a result outside the
 //!   payload range) falls back to ordinary reduction, so definitional
@@ -46,7 +46,8 @@ pub(crate) fn is_prim_value(env: &Environment, value: &PrimitiveValue) -> bool {
 ///
 /// Reduction has already checked that the declaration carries
 /// `is_prim`, that the constant has no universe levels, and extracted
-/// the leading literal argument values. This dispatcher only selects
+/// the values of the leading arguments that reduce to literals.
+/// This dispatcher only selects
 /// the evaluator by name. It returns `None` when the operation is
 /// unknown or the evaluator declines, including an argument count or
 /// kind mismatch; reduction then falls back to ordinary reduction.
