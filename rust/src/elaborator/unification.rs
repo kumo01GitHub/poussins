@@ -13,7 +13,7 @@ use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_univ_level;
-use crate::kernel::primitive::prim::{is_prim_decl, is_prim_literal};
+use crate::kernel::primitive::prim::{is_prim, is_prim_decl};
 use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::snapshot::Snapshot;
 
@@ -137,7 +137,7 @@ pub(crate) fn unify_arc(
 }
 
 fn unify_literal(env: &Environment, l1: &Literal, l2: &Literal) -> Result<bool, KernelError> {
-    if !is_prim_literal(env, l1) {
+    if !is_prim(env, l1) {
         return Ok(false);
     }
     match (l1, l2) {

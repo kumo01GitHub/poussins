@@ -18,7 +18,7 @@ use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::inference::{InferScope, infer, is_prop};
-use crate::kernel::primitive::prim::{is_prim_decl, is_prim_literal};
+use crate::kernel::primitive::prim::{is_prim, is_prim_decl};
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
@@ -550,7 +550,7 @@ fn are_structurally_equal_atoms(t: &Expr, s: &Expr) -> bool {
 }
 
 fn is_def_eq_literal(env: &Environment, l1: &Literal, l2: &Literal) -> bool {
-    if !is_prim_literal(env, l1) {
+    if !is_prim(env, l1) {
         return false;
     }
     match (l1, l2) {

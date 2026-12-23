@@ -38,7 +38,7 @@ pub(crate) fn is_prim_decl(env: &Environment, name: &str) -> bool {
 /// Whether the root declaration for this literal is primitive
 /// in `env`. Literal typing, peeling, iota, and unification all gate
 /// on this; a same-name custom declaration does not qualify.
-pub(crate) fn is_prim_literal(env: &Environment, value: &Literal) -> bool {
+pub(crate) fn is_prim(env: &Environment, value: &Literal) -> bool {
     is_prim_decl(env, value.root_name())
 }
 

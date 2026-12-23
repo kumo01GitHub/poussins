@@ -19,7 +19,7 @@ use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::instantiate_univ_level;
-use crate::kernel::primitive::prim::{dispatch, is_prim_decl, is_prim_literal};
+use crate::kernel::primitive::prim::{dispatch, is_prim, is_prim_decl};
 use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::goal::LocalDecl;
 
@@ -119,7 +119,7 @@ pub(crate) fn iota(
     let major_pos = spine.len() - 1 - major_idx;
     let major_whnf = whnf_arc(Arc::clone(&spine[major_pos]), env, outer, inner)?;
     let major_whnf = if let Expr::Lit(lit) = &*major_whnf
-        && is_prim_literal(env, &lit.lit)
+        && is_prim(env, &lit.lit)
     {
         match &lit.lit {
             Literal::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),

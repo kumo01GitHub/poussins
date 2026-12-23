@@ -26,7 +26,7 @@ use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::{instantiate_univ_level, is_def_eq_arc, is_zero_univ_level};
-use crate::kernel::primitive::prim::is_prim_literal;
+use crate::kernel::primitive::prim::is_prim;
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
@@ -473,7 +473,7 @@ fn infer_literal(value: &Literal, env: &Environment) -> Result<Arc<Expr>, Kernel
             name: name.to_string(),
         });
     }
-    if !is_prim_literal(env, value) {
+    if !is_prim(env, value) {
         return Err(KernelError::InvalidValue {
             message: format!(
                 "literal of type {name} requires {name} to be registered as a primitive declaration through a primitive bundle; this environment's {name} is not primitive"
