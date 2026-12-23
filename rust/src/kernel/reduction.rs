@@ -301,10 +301,18 @@ fn whnf_core(
                 // are reduced to WHNF in logical order and the leading
                 // literal prefix is dispatched; extraction stops at the
                 // first argument that does not reduce to a literal.
+                // Each examined argument's WHNF form is written back
+                // into its spine slot, so when acceleration does not
+                // fire the fallback reduction reuses it instead of
+                // recomputing the original argument.
                 let accelerated = if c.levels.is_empty() && is_prim_decl(env, &c.name) {
                     let mut values: Vec<PrimitiveValue> = Vec::new();
-                    for arg in spine.iter().rev() {
-                        let arg_whnf = whnf_arc(Arc::clone(arg), env, outer, inner)?;
+                    for slot in (0..spine.len()).rev() {
+                        let arg_whnf = whnf_arc(Arc::clone(&spine[slot]), env, outer, inner)?;
+                        if !Arc::ptr_eq(&spine[slot], &arg_whnf) {
+                            spine[slot] = Arc::clone(&arg_whnf);
+                            reduced_any = true;
+                        }
                         let Expr::Lit(prim) = &*arg_whnf else {
                             break;
                         };
