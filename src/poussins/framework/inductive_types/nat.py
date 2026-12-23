@@ -30,16 +30,27 @@ class Nat(Inductive):
     SUCC_IDX: ClassVar[int] = 1
 
     def __init__(self, value: int | Expr | str) -> None:
-        """Initialize a natural number.
-
-        A Python ``int`` becomes a ``Nat`` literal, which the kernel
-        only types in an environment where ``Nat`` was registered as
-        primitive through the Nat bundle (as in the standard
-        environment). A string is a variable.
-        """
+        """Initialize a natural number."""
         if isinstance(value, int):
-            value = lit(value)
+            if value < 0:
+                raise ValueError("Natural numbers must be non-negative.")
+            expr: Expr = Nat.zero().value
+            for _ in range(value):
+                expr = Nat.succ(expr).value
+            value = expr
         super().__init__(value)
+
+    @classmethod
+    def lit(cls, value: int) -> Nat:
+        """Write a Nat literal from a Python int.
+
+        The literal only types in an environment where ``Nat`` was
+        registered as primitive through the Nat bundle (as in the
+        standard environment). In a non-primitive environment it is
+        an error; there is no fallback to constructor form. Use
+        ``Nat(value)`` for ordinary constructor-form construction.
+        """
+        return cls(lit(value))
 
     # ``declare`` is inherited from ``Inductive``: it registers the
     # ordinary, non-primitive ``Nat`` from ``NAT_SPEC``. Primitive
