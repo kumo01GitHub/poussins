@@ -3,7 +3,7 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
-use crate::ast::expr::{Expr, ExprInput, PrimitiveValue};
+use crate::ast::expr::{Expr, ExprInput, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
 use crate::ast::univ_level::UnivLevel;
 use crate::ast::univ_level::{UnivLevelInput, try_build_univ_level};
@@ -27,7 +27,7 @@ pub fn free_var(name: String) -> Expr {
 /// `str` is a `String` literal. The literal only types in an
 /// environment where the matching type declaration is primitive.
 #[pyfunction]
-pub fn lit(value: PrimitiveValue) -> Expr {
+pub fn lit(value: Literal) -> Expr {
     Expr::lit(value)
 }
 

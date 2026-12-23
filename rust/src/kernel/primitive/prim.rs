@@ -15,7 +15,7 @@
 //!   equality is never changed by acceleration.
 //! - Evaluators are deterministic, side-effect free, and terminating.
 
-use crate::ast::expr::PrimitiveValue;
+use crate::ast::expr::Literal;
 use crate::environment::environment::Environment;
 
 use super::{nat, string};
@@ -24,10 +24,10 @@ use super::{nat, string};
 pub(crate) struct PrimOp {
     /// Declaration name, used only as the dispatcher lookup key.
     pub name: &'static str,
-    /// Evaluate closed primitive arguments. The evaluator matches
+    /// Evaluate closed literal arguments. The evaluator matches
     /// the argument count and kinds itself; `None` falls back to
     /// ordinary reduction.
-    pub eval: fn(&[PrimitiveValue]) -> Option<PrimitiveValue>,
+    pub eval: fn(&[Literal]) -> Option<Literal>,
 }
 
 /// Whether `name` is present in `env` as a primitive declaration.
@@ -35,10 +35,10 @@ pub(crate) fn is_prim_decl(env: &Environment, name: &str) -> bool {
     env.get(name).is_some_and(|decl| decl.is_prim())
 }
 
-/// Whether the root declaration for this primitive payload is primitive
-/// in `env`. Primitive typing, peeling, iota, and unification all gate
+/// Whether the root declaration for this literal is primitive
+/// in `env`. Literal typing, peeling, iota, and unification all gate
 /// on this; a same-name custom declaration does not qualify.
-pub(crate) fn is_prim_value(env: &Environment, value: &PrimitiveValue) -> bool {
+pub(crate) fn is_prim_literal(env: &Environment, value: &Literal) -> bool {
     is_prim_decl(env, value.root_name())
 }
 
@@ -51,7 +51,7 @@ pub(crate) fn is_prim_value(env: &Environment, value: &PrimitiveValue) -> bool {
 /// the evaluator by name. It returns `None` when the operation is
 /// unknown or the evaluator declines, including an argument count or
 /// kind mismatch; reduction then falls back to ordinary reduction.
-pub(crate) fn dispatch(name: &str, values: &[PrimitiveValue]) -> Option<PrimitiveValue> {
+pub(crate) fn dispatch(name: &str, values: &[Literal]) -> Option<Literal> {
     let op = nat::OPS
         .iter()
         .chain(string::OPS.iter())

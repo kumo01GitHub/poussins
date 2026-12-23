@@ -13,13 +13,13 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use crate::ast::expr::{EConst, ELam, ELet, Expr, PrimitiveValue};
+use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal};
 use crate::ast::ops::instantiate_bvar;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::instantiate_univ_level;
-use crate::kernel::primitive::prim::{dispatch, is_prim_decl, is_prim_value};
+use crate::kernel::primitive::prim::{dispatch, is_prim_decl, is_prim_literal};
 use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::goal::LocalDecl;
 
@@ -118,16 +118,16 @@ pub(crate) fn iota(
     // Access major premise at logical index `major_idx` without draining `spine` yet.
     let major_pos = spine.len() - 1 - major_idx;
     let major_whnf = whnf_arc(Arc::clone(&spine[major_pos]), env, outer, inner)?;
-    let major_whnf = if let Expr::Lit(prim) = &*major_whnf
-        && is_prim_value(env, &prim.lit)
+    let major_whnf = if let Expr::Lit(lit) = &*major_whnf
+        && is_prim_literal(env, &lit.lit)
     {
-        match &prim.lit {
-            PrimitiveValue::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),
-            PrimitiveValue::Nat(n) => Arc::new(Expr::app(
+        match &lit.lit {
+            Literal::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),
+            Literal::Nat(n) => Arc::new(Expr::app(
                 Arc::new(Expr::const_("Nat.succ", vec![])),
-                Arc::new(Expr::lit(PrimitiveValue::Nat(n - 1))),
+                Arc::new(Expr::lit(Literal::Nat(n - 1))),
             )),
-            PrimitiveValue::String(code_points) => string_literal_constructor(code_points),
+            Literal::String(code_points) => string_literal_constructor(code_points),
         }
     } else {
         major_whnf
@@ -275,19 +275,19 @@ fn whnf_core(
                 // leaves the constructor form untouched.
                 if c.levels.is_empty() && is_prim_decl(env, "Nat") {
                     if c.name == "Nat.zero" {
-                        curr = Arc::new(Expr::lit(PrimitiveValue::Nat(0)));
+                        curr = Arc::new(Expr::lit(Literal::Nat(0)));
                         reduced_any = true;
                         continue;
                     }
                     if c.name == "Nat.succ" && !spine.is_empty() {
                         let arg_whnf =
                             whnf_arc(Arc::clone(spine.last().unwrap()), env, outer, inner)?;
-                        if let Expr::Lit(prim) = &*arg_whnf
-                            && let PrimitiveValue::Nat(n) = prim.lit
+                        if let Expr::Lit(lit) = &*arg_whnf
+                            && let Literal::Nat(n) = lit.lit
                             && let Some(next) = n.checked_add(1)
                         {
                             spine.pop();
-                            curr = Arc::new(Expr::lit(PrimitiveValue::Nat(next)));
+                            curr = Arc::new(Expr::lit(Literal::Nat(next)));
                             reduced_any = true;
                             continue;
                         }
@@ -306,17 +306,17 @@ fn whnf_core(
                 // fire the fallback reduction reuses it instead of
                 // recomputing the original argument.
                 let accelerated = if c.levels.is_empty() && is_prim_decl(env, &c.name) {
-                    let mut values: Vec<PrimitiveValue> = Vec::new();
+                    let mut values: Vec<Literal> = Vec::new();
                     for slot in (0..spine.len()).rev() {
                         let arg_whnf = whnf_arc(Arc::clone(&spine[slot]), env, outer, inner)?;
                         if !Arc::ptr_eq(&spine[slot], &arg_whnf) {
                             spine[slot] = Arc::clone(&arg_whnf);
                             reduced_any = true;
                         }
-                        let Expr::Lit(prim) = &*arg_whnf else {
+                        let Expr::Lit(lit) = &*arg_whnf else {
                             break;
                         };
-                        values.push(prim.lit.clone());
+                        values.push(lit.lit.clone());
                     }
                     dispatch(&c.name, &values).map(|value| (values.len(), value))
                 } else {

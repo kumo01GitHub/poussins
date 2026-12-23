@@ -8,6 +8,8 @@
 //! the bundle definition, and Python only chooses whether to enable
 //! a bundle when building an environment.
 
-pub(crate) mod common;
+pub(crate) mod eq;
+pub(crate) mod exists;
+pub(crate) mod list;
 pub(crate) mod nat;
 pub(crate) mod string;

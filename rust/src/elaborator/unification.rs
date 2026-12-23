@@ -7,13 +7,13 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::ast::expr::{Expr, PrimitiveValue};
+use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{collect_fvar_names, instantiate_bvar};
 use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_univ_level;
-use crate::kernel::primitive::prim::{is_prim_decl, is_prim_value};
+use crate::kernel::primitive::prim::{is_prim_decl, is_prim_literal};
 use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::snapshot::Snapshot;
 
@@ -68,9 +68,9 @@ pub(crate) fn unify_arc(
     // A `String` literal unifies with its one-step constructor
     // form, mirroring kernel definitional equality, when `String` is
     // primitive in this environment.
-    for (prim_side, other) in [(&lhs_whnf, &rhs_whnf), (&rhs_whnf, &lhs_whnf)] {
-        if let Expr::Lit(prim) = &**prim_side
-            && let PrimitiveValue::String(code_points) = &prim.lit
+    for (literal_side, other) in [(&lhs_whnf, &rhs_whnf), (&rhs_whnf, &lhs_whnf)] {
+        if let Expr::Lit(lit) = &**literal_side
+            && let Literal::String(code_points) = &lit.lit
             && is_prim_decl(env, "String")
             && !matches!(&**other, Expr::Lit(_))
         {
@@ -136,17 +136,13 @@ pub(crate) fn unify_arc(
     }
 }
 
-fn unify_literal(
-    env: &Environment,
-    l1: &PrimitiveValue,
-    l2: &PrimitiveValue,
-) -> Result<bool, KernelError> {
-    if !is_prim_value(env, l1) {
+fn unify_literal(env: &Environment, l1: &Literal, l2: &Literal) -> Result<bool, KernelError> {
+    if !is_prim_literal(env, l1) {
         return Ok(false);
     }
     match (l1, l2) {
-        (PrimitiveValue::Nat(a), PrimitiveValue::Nat(b)) => Ok(a == b),
-        (PrimitiveValue::String(a), PrimitiveValue::String(b)) => Ok(a == b),
+        (Literal::Nat(a), Literal::Nat(b)) => Ok(a == b),
+        (Literal::String(a), Literal::String(b)) => Ok(a == b),
         _ => Ok(false),
     }
 }
@@ -235,8 +231,8 @@ fn occurs_inner(
                 || occurs_inner(target_goal_id, &let_expr.value, snapshot, visited)?
                 || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?,
         ),
-        Expr::Lit(prim) => match &prim.lit {
-            PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => Ok(false),
+        Expr::Lit(lit) => match &lit.lit {
+            Literal::Nat(_) | Literal::String(_) => Ok(false),
         },
     }
 }

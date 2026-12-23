@@ -6,28 +6,26 @@
 
 use std::sync::Arc;
 
-use crate::ast::expr::{Expr, PrimitiveValue, UNICODE_CODE_POINT_MAX};
+use crate::ast::expr::{Expr, Literal, UNICODE_CODE_POINT_MAX};
 use crate::ast::univ_level::UnivLevel;
 
 use super::prim::PrimOp;
 
-fn append(values: &[PrimitiveValue]) -> Option<PrimitiveValue> {
+fn append(values: &[Literal]) -> Option<Literal> {
     match values {
-        [PrimitiveValue::String(a), PrimitiveValue::String(b)] => {
+        [Literal::String(a), Literal::String(b)] => {
             let mut code_points = Vec::with_capacity(a.len() + b.len());
             code_points.extend_from_slice(a);
             code_points.extend_from_slice(b);
-            Some(PrimitiveValue::String(code_points))
+            Some(Literal::String(code_points))
         }
         _ => None,
     }
 }
 
-fn length(values: &[PrimitiveValue]) -> Option<PrimitiveValue> {
+fn length(values: &[Literal]) -> Option<Literal> {
     match values {
-        [PrimitiveValue::String(code_points)] => u64::try_from(code_points.len())
-            .ok()
-            .map(PrimitiveValue::Nat),
+        [Literal::String(code_points)] => u64::try_from(code_points.len()).ok().map(Literal::Nat),
         _ => None,
     }
 }
@@ -61,7 +59,7 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
         ));
     };
     let max = u64::from(UNICODE_CODE_POINT_MAX);
-    let code_nat = Arc::new(Expr::lit(PrimitiveValue::Nat(u64::from(code))));
+    let code_nat = Arc::new(Expr::lit(Literal::Nat(u64::from(code))));
     let predicate = Arc::new(Expr::lam(
         "k",
         Arc::new(Expr::const_("Nat", vec![])),
@@ -79,7 +77,7 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
                     Arc::new(Expr::bvar(0)),
                 )),
             )),
-            Arc::new(Expr::lit(PrimitiveValue::Nat(max))),
+            Arc::new(Expr::lit(Literal::Nat(max))),
         )),
     ));
     let proof = Arc::new(Expr::app(
@@ -91,14 +89,14 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
                 )),
                 predicate,
             )),
-            Arc::new(Expr::lit(PrimitiveValue::Nat(max - u64::from(code)))),
+            Arc::new(Expr::lit(Literal::Nat(max - u64::from(code)))),
         )),
         Arc::new(Expr::app(
             Arc::new(Expr::app(
                 Arc::new(Expr::const_("Eq.refl", type_level())),
                 Arc::new(Expr::const_("Nat", vec![])),
             )),
-            Arc::new(Expr::lit(PrimitiveValue::Nat(max))),
+            Arc::new(Expr::lit(Literal::Nat(max))),
         )),
     ));
     let head = Arc::new(Expr::app(
@@ -116,6 +114,6 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
             )),
             head,
         )),
-        Arc::new(Expr::lit(PrimitiveValue::String(rest.to_vec()))),
+        Arc::new(Expr::lit(Literal::String(rest.to_vec()))),
     ))
 }

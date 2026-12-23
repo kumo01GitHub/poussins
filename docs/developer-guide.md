@@ -286,7 +286,7 @@ is the primitive subject.
 | Bundle definitions and registration | `rust/src/builders/environment.rs` |
 | Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/nat.py`, `src/poussins/library/string.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
-| Literal payload (`PrimitiveValue`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
+| Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
 | Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` |
 | Data serialization (`lit_nat` / `lit_string`, `is_prim`) | `rust/src/builders/data/` |

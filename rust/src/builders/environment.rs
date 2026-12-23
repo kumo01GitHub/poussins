@@ -23,7 +23,7 @@ use crate::environment::environment::{Environment, PyEnvironment};
 use crate::error::KernelError;
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
-use super::preset::{common, nat, string};
+use super::preset::{eq, exists, list, nat, string};
 
 /// Bundle name for the primitive `Nat` declarations.
 const NAT_PRIMITIVE: &str = "nat";
@@ -48,8 +48,8 @@ fn definition(spec: DefinitionSpec, is_prim: bool) -> BundleEntry {
 /// primitive; `Eq`, `Exists`, and `Nat.le` accompany them.
 fn nat_bundle() -> Vec<BundleEntry> {
     vec![
-        inductive(common::EQ_SPEC.clone(), false),
-        inductive(common::EXISTS_SPEC.clone(), false),
+        inductive(eq::EQ_SPEC.clone(), false),
+        inductive(exists::EXISTS_SPEC.clone(), false),
         inductive(nat::NAT_SPEC.clone(), true),
         definition(nat::NAT_ADD_SPEC.clone(), true),
         definition(nat::NAT_SUB_SPEC.clone(), true),
@@ -67,12 +67,12 @@ fn nat_bundle() -> Vec<BundleEntry> {
 /// as ordinary declarations.
 fn string_bundle() -> Vec<BundleEntry> {
     vec![
-        inductive(common::EQ_SPEC.clone(), false),
-        inductive(common::EXISTS_SPEC.clone(), false),
+        inductive(eq::EQ_SPEC.clone(), false),
+        inductive(exists::EXISTS_SPEC.clone(), false),
         inductive(nat::NAT_SPEC.clone(), true),
         definition(nat::NAT_ADD_SPEC.clone(), true),
         definition(nat::NAT_LE_SPEC.clone(), false),
-        inductive(common::LIST_SPEC.clone(), false),
+        inductive(list::LIST_SPEC.clone(), false),
         inductive(string::UNICODE_CODE_POINT_SPEC.clone(), false),
         definition(string::STRING_SPEC.clone(), true),
         definition(string::STRING_APPEND_SPEC.clone(), true),

@@ -19,14 +19,14 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use crate::ast::expr::{Expr, PrimitiveValue};
+use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{bind, collect_mvar_ids, instantiate_bvar};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::{instantiate_univ_level, is_def_eq_arc, is_zero_univ_level};
-use crate::kernel::primitive::prim::is_prim_value;
+use crate::kernel::primitive::prim::is_prim_literal;
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
@@ -401,7 +401,7 @@ where
                 Ok(body_ty)
             }
         }
-        Expr::Lit(prim) => infer_literal(&prim.lit, env),
+        Expr::Lit(lit) => infer_literal(&lit.lit, env),
     }
 }
 
@@ -420,7 +420,7 @@ fn fresh_infer_fvar_name() -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers: Constant Lookup & PrimitiveValues
+// Helpers: Constant Lookup & Literals
 // ---------------------------------------------------------------------------
 
 /// Look up a constant in `env` and instantiate its universe level parameters.
@@ -466,14 +466,14 @@ fn infer_const(
 /// `String`) must exist in the environment as a primitive declaration
 /// registered through a primitive bundle; a same-name custom declaration
 /// does not give the literal a type.
-fn infer_literal(value: &PrimitiveValue, env: &Environment) -> Result<Arc<Expr>, KernelError> {
+fn infer_literal(value: &Literal, env: &Environment) -> Result<Arc<Expr>, KernelError> {
     let name = value.root_name();
     if env.get(name).is_none() {
         return Err(KernelError::UnknownConstant {
             name: name.to_string(),
         });
     }
-    if !is_prim_value(env, value) {
+    if !is_prim_literal(env, value) {
         return Err(KernelError::InvalidValue {
             message: format!(
                 "literal of type {name} requires {name} to be registered as a primitive declaration through a primitive bundle; this environment's {name} is not primitive"

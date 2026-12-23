@@ -12,13 +12,13 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::ast::expr::{Expr, PrimitiveValue};
+use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::{instantiate_bvar, subst_univ_params};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::inference::{InferScope, infer, is_prop};
-use crate::kernel::primitive::prim::{is_prim_decl, is_prim_value};
+use crate::kernel::primitive::prim::{is_prim_decl, is_prim_literal};
 use crate::kernel::reduction::whnf_arc;
 use crate::state::goal::LocalDecl;
 
@@ -363,9 +363,9 @@ fn is_nat_literal_equivalent(
         return false;
     }
     let (n, expr) = match (&**t, &**s) {
-        (Expr::Lit(prim), expr) | (expr, Expr::Lit(prim)) => match &prim.lit {
-            PrimitiveValue::Nat(n) => (*n, expr),
-            PrimitiveValue::String(_) => return false,
+        (Expr::Lit(lit), expr) | (expr, Expr::Lit(lit)) => match &lit.lit {
+            Literal::Nat(n) => (*n, expr),
+            Literal::String(_) => return false,
         },
         _ => return false,
     };
@@ -376,7 +376,7 @@ fn is_nat_literal_equivalent(
     match expr {
         Expr::App(app) if is_nat_ctor(&app.f, "Nat.succ") => is_def_eq_arc_ref(
             &app.arg,
-            &Arc::new(Expr::lit(PrimitiveValue::Nat(n - 1))),
+            &Arc::new(Expr::lit(Literal::Nat(n - 1))),
             env,
             local_context,
         ),
@@ -418,9 +418,9 @@ fn is_string_literal_equivalent(
         return false;
     }
     let (code_points, expr) = match (&**t, &**s) {
-        (Expr::Lit(prim), expr) | (expr, Expr::Lit(prim)) => match &prim.lit {
-            PrimitiveValue::String(code_points) => (code_points, expr),
-            PrimitiveValue::Nat(_) => return false,
+        (Expr::Lit(lit), expr) | (expr, Expr::Lit(lit)) => match &lit.lit {
+            Literal::String(code_points) => (code_points, expr),
+            Literal::Nat(_) => return false,
         },
         _ => return false,
     };
@@ -451,8 +451,8 @@ fn is_string_literal_equivalent(
         if !is_const(&mk_head, "UnicodeCodePoint.mk") || mk_args.len() != 2 {
             return false;
         }
-        let code_prim = Arc::new(Expr::lit(PrimitiveValue::Nat(u64::from(remaining[0]))));
-        if !is_def_eq_arc_ref(&mk_args[0], &code_prim, env, local_context) {
+        let code_lit = Arc::new(Expr::lit(Literal::Nat(u64::from(remaining[0]))));
+        if !is_def_eq_arc_ref(&mk_args[0], &code_lit, env, local_context) {
             return false;
         }
         remaining = &remaining[1..];
@@ -549,13 +549,13 @@ fn are_structurally_equal_atoms(t: &Expr, s: &Expr) -> bool {
     }
 }
 
-fn is_def_eq_literal(env: &Environment, l1: &PrimitiveValue, l2: &PrimitiveValue) -> bool {
-    if !is_prim_value(env, l1) {
+fn is_def_eq_literal(env: &Environment, l1: &Literal, l2: &Literal) -> bool {
+    if !is_prim_literal(env, l1) {
         return false;
     }
     match (l1, l2) {
-        (PrimitiveValue::Nat(a), PrimitiveValue::Nat(b)) => a == b,
-        (PrimitiveValue::String(a), PrimitiveValue::String(b)) => a == b,
+        (Literal::Nat(a), Literal::Nat(b)) => a == b,
+        (Literal::String(a), Literal::String(b)) => a == b,
         _ => false,
     }
 }

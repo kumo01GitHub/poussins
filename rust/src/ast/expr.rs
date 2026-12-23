@@ -22,7 +22,7 @@ pub const UNICODE_CODE_POINT_MAX: u32 = 0x10_FFFF;
 /// with `is_prim` set; the kernel checks that before typing, peeling, or
 /// accelerating it.
 #[derive(Clone, Debug)]
-pub enum PrimitiveValue {
+pub enum Literal {
     Nat(u64),
     /// A `String` literal payload: a sequence of Unicode code points, each
     /// `<= UNICODE_CODE_POINT_MAX`. This is the compact representation of
@@ -30,7 +30,7 @@ pub enum PrimitiveValue {
     String(Vec<u32>),
 }
 
-impl PrimitiveValue {
+impl Literal {
     /// Name of the root declaration this payload belongs to.
     pub fn root_name(&self) -> &'static str {
         match self {
@@ -82,7 +82,7 @@ fn code_points_from_py(ob: &Bound<'_, PyAny>) -> PyResult<Vec<u32>> {
         .collect())
 }
 
-impl PartialEq for PrimitiveValue {
+impl PartialEq for Literal {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Nat(a), Self::Nat(b)) => a == b,
@@ -92,31 +92,31 @@ impl PartialEq for PrimitiveValue {
     }
 }
 
-impl Eq for PrimitiveValue {}
+impl Eq for Literal {}
 
-impl Display for PrimitiveValue {
+impl Display for Literal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PrimitiveValue::Nat(n) => write!(f, "Nat({n})"),
-            PrimitiveValue::String(s) => write!(f, "String({})", format_code_points(s)),
+            Literal::Nat(n) => write!(f, "Nat({n})"),
+            Literal::String(s) => write!(f, "String({})", format_code_points(s)),
         }
     }
 }
 
-impl<'py> IntoPyObject<'py> for PrimitiveValue {
+impl<'py> IntoPyObject<'py> for Literal {
     type Target = PyAny;
     type Output = Bound<'py, Self::Target>;
     type Error = PyErr;
 
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         match self {
-            PrimitiveValue::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
-            PrimitiveValue::String(val) => code_points_to_py(py, &val),
+            Literal::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
+            Literal::String(val) => code_points_to_py(py, &val),
         }
     }
 }
 
-impl<'a, 'py> FromPyObject<'a, 'py> for PrimitiveValue {
+impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
     type Error = PyErr;
 
     fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
@@ -130,9 +130,9 @@ impl<'a, 'py> FromPyObject<'a, 'py> for PrimitiveValue {
                     "Natural number literal must be a non-negative integer within u64 range.",
                 )
             })?;
-            Ok(PrimitiveValue::Nat(val))
+            Ok(Literal::Nat(val))
         } else if ob.is_instance_of::<PyString>() {
-            Ok(PrimitiveValue::String(code_points_from_py(&ob)?))
+            Ok(Literal::String(code_points_from_py(&ob)?))
         } else {
             let type_name = ob.get_type().name()?;
             Err(PyTypeError::new_err(format!(
@@ -343,13 +343,13 @@ impl ELet {
 #[pyclass(module = "poussins._core", frozen)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ELit {
-    pub lit: PrimitiveValue,
+    pub lit: Literal,
 }
 
 #[pymethods]
 impl ELit {
     #[getter]
-    fn lit(&self) -> PrimitiveValue {
+    fn lit(&self) -> Literal {
         self.lit.clone()
     }
 
@@ -420,7 +420,7 @@ impl Expr {
             Self::Pi(p) => p.loose_bvars,
             Self::Let(l) => l.loose_bvars,
             Self::Lit(ep) => match &ep.lit {
-                PrimitiveValue::Nat(_) | PrimitiveValue::String(_) => 0,
+                Literal::Nat(_) | Literal::String(_) => 0,
             },
             Self::Sort(_) | Self::FVar(_) | Self::Const(_) | Self::MVar(_) => 0,
         }
@@ -492,7 +492,7 @@ impl Expr {
         }))
     }
 
-    pub fn lit(value: PrimitiveValue) -> Self {
+    pub fn lit(value: Literal) -> Self {
         Self::Lit(ELit { lit: value })
     }
 
@@ -644,7 +644,7 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                         tasks.push(ExprFmtTask::Text(" := "));
                         tasks.push(ExprFmtTask::Expr(&let_.t, 0));
                     }
-                    Expr::Lit(prim) => write!(f, "{}", prim.lit)?,
+                    Expr::Lit(lit) => write!(f, "{}", lit.lit)?,
                     Expr::MVar(v) => write!(f, "?{}", v.id)?,
                 }
             }
@@ -730,8 +730,8 @@ fn nat_value(expr: &Expr) -> Option<u64> {
             Expr::Const(c) if c.name == "Nat.zero" => {
                 return Some(successors);
             }
-            Expr::Lit(prim) => {
-                if let PrimitiveValue::Nat(value) = prim.lit {
+            Expr::Lit(lit) => {
+                if let Literal::Nat(value) = lit.lit {
                     return successors.checked_add(value);
                 }
                 return None;
@@ -766,8 +766,8 @@ fn string_value(expr: &Expr) -> Option<Vec<u32>> {
         // same way `Nat.succ` folds into a Nat literal in `nat_value`.
         // This is the shape iota peeling produces: one cons cell whose
         // tail is the remaining literal.
-        if let Expr::Lit(prim) = current {
-            if let PrimitiveValue::String(rest) = &prim.lit {
+        if let Expr::Lit(lit) = current {
+            if let Literal::String(rest) = &lit.lit {
                 code_points.extend_from_slice(rest);
                 return Some(code_points);
             }

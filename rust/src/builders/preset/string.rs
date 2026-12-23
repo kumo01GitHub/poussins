@@ -9,7 +9,7 @@
 
 use std::sync::LazyLock;
 
-use crate::ast::expr::{Expr, PrimitiveValue, UNICODE_CODE_POINT_MAX};
+use crate::ast::expr::{Expr, Literal, UNICODE_CODE_POINT_MAX};
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
 use crate::builders::expr::spec_expr::{
@@ -32,7 +32,7 @@ pub(crate) static UNICODE_CODE_POINT_SPEC: LazyLock<InductiveSpec> =
                             const_("Nat.le"),
                             vec![
                                 fvar("value"),
-                                Expr::lit(PrimitiveValue::Nat(u64::from(UNICODE_CODE_POINT_MAX))),
+                                Expr::lit(Literal::Nat(u64::from(UNICODE_CODE_POINT_MAX))),
                             ],
                         ),
                     ),

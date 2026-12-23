@@ -6,7 +6,7 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
-use crate::ast::expr::{Expr, PrimitiveValue};
+use crate::ast::expr::{Expr, Literal};
 
 pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny>> {
     let fields: Vec<Py<PyAny>> = match expr {
@@ -59,11 +59,11 @@ pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny
             to_py_data(py, &let_expr.body)?,
         ],
         Expr::Lit(lit) => match &lit.lit {
-            PrimitiveValue::Nat(value) => vec![
+            Literal::Nat(value) => vec![
                 "lit_nat".into_pyobject(py)?.unbind().into_any(),
                 (*value).into_pyobject(py)?.unbind().into_any(),
             ],
-            PrimitiveValue::String(value) => vec![
+            Literal::String(value) => vec![
                 "lit_string".into_pyobject(py)?.unbind().into_any(),
                 PyTuple::new(py, value.iter().copied())?.unbind().into_any(),
             ],
@@ -126,16 +126,14 @@ pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
             Arc::new(child(3)?),
             Arc::new(child(4)?),
         )),
-        "lit_nat" if fields.len() == 2 => Ok(Expr::lit(PrimitiveValue::Nat(
-            fields[1].bind(py).extract()?,
-        ))),
+        "lit_nat" if fields.len() == 2 => {
+            Ok(Expr::lit(Literal::Nat(fields[1].bind(py).extract()?)))
+        }
         "lit_string" if fields.len() == 2 => {
             let code_points = fields[1].bind(py).extract::<Vec<u32>>()?;
-            PrimitiveValue::string(code_points)
-                .map(Expr::lit)
-                .ok_or_else(|| {
-                    PyValueError::new_err("Invalid Unicode code point in string literal data")
-                })
+            Literal::string(code_points).map(Expr::lit).ok_or_else(|| {
+                PyValueError::new_err("Invalid Unicode code point in string literal data")
+            })
         }
         "mvar" if fields.len() == 2 => Ok(Expr::mvar(text(1)?)),
         _ => Err(PyTypeError::new_err("Invalid expression data")),
