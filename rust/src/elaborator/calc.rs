@@ -180,7 +180,7 @@ fn instantiate_mvars_inner(
             }
         }
         Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::String(_) => Ok(Arc::clone(expr)),
+            Literal::Nat(_) | Literal::Int(_) | Literal::String(_) => Ok(Arc::clone(expr)),
         },
     }
 }
@@ -606,7 +606,7 @@ fn rewrite_def_eq_arc(
             Ok((cur, false))
         }
         Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::String(_) => Ok((cur, false)),
+            Literal::Nat(_) | Literal::Int(_) | Literal::String(_) => Ok((cur, false)),
         },
         Expr::App(app) => {
             let (new_f, f_changed) = rewrite_def_eq_arc(Arc::clone(&app.f), ctx)?;

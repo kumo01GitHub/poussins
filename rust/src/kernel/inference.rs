@@ -462,8 +462,8 @@ fn infer_const(
     Ok(Arc::new(inst_ty))
 }
 
-/// Infer the type of a literal. The root declaration (`Nat` /
-/// `String`) must exist in the environment as a primitive declaration
+/// Infer the type of a literal. The root declaration (`Nat`,
+/// `Int`, or `String`) must exist in the environment as a primitive declaration
 /// registered through a primitive bundle; a same-name custom declaration
 /// does not give the literal a type.
 fn infer_literal(value: &Literal, env: &Environment) -> Result<Arc<Expr>, KernelError> {

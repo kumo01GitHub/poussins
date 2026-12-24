@@ -15,10 +15,12 @@
 //!   equality is never changed by acceleration.
 //! - Evaluators are deterministic, side-effect free, and terminating.
 
-use crate::ast::expr::Literal;
+use std::sync::Arc;
+
+use crate::ast::expr::{Expr, Literal};
 use crate::environment::environment::Environment;
 
-use super::{nat, string};
+use super::{int, nat, string};
 
 /// One accelerated operation in the closed primitive set.
 pub(crate) struct PrimOp {
@@ -26,8 +28,10 @@ pub(crate) struct PrimOp {
     pub name: &'static str,
     /// Evaluate closed literal arguments. The evaluator matches
     /// the argument count and kinds itself; `None` falls back to
-    /// ordinary reduction.
-    pub eval: fn(&[Literal]) -> Option<Literal>,
+    /// ordinary reduction. The result is an expression rather than
+    /// a literal so operations returning a constructor form (for
+    /// example a `Result`) can accelerate too.
+    pub eval: fn(&[Literal]) -> Option<Arc<Expr>>,
 }
 
 /// Whether `name` is present in `env` as a primitive declaration.
@@ -51,9 +55,10 @@ pub(crate) fn is_prim(env: &Environment, value: &Literal) -> bool {
 /// the evaluator by name. It returns `None` when the operation is
 /// unknown or the evaluator declines, including an argument count or
 /// kind mismatch; reduction then falls back to ordinary reduction.
-pub(crate) fn dispatch(name: &str, values: &[Literal]) -> Option<Literal> {
+pub(crate) fn dispatch(name: &str, values: &[Literal]) -> Option<Arc<Expr>> {
     let op = nat::OPS
         .iter()
+        .chain(int::OPS.iter())
         .chain(string::OPS.iter())
         .find(|op| op.name == name)?;
     (op.eval)(values)

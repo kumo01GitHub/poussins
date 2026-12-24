@@ -11,21 +11,23 @@ use crate::ast::univ_level::UnivLevel;
 
 use super::prim::PrimOp;
 
-fn append(values: &[Literal]) -> Option<Literal> {
+fn append(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
         [Literal::String(a), Literal::String(b)] => {
             let mut code_points = Vec::with_capacity(a.len() + b.len());
             code_points.extend_from_slice(a);
             code_points.extend_from_slice(b);
-            Some(Literal::String(code_points))
+            Some(Arc::new(Expr::lit(Literal::String(code_points))))
         }
         _ => None,
     }
 }
 
-fn length(values: &[Literal]) -> Option<Literal> {
+fn length(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
-        [Literal::String(code_points)] => u64::try_from(code_points.len()).ok().map(Literal::Nat),
+        [Literal::String(code_points)] => u64::try_from(code_points.len())
+            .ok()
+            .map(|value| Arc::new(Expr::lit(Literal::Nat(value)))),
         _ => None,
     }
 }

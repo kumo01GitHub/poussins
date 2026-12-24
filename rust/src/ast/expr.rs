@@ -18,12 +18,13 @@ pub const UNICODE_CODE_POINT_MAX: u32 = 0x10_FFFF;
 /// The type is primitive; the value written with it is a literal.
 ///
 /// The payload is only meaningful in an environment where the matching
-/// root declaration (`Nat` or `String`) was registered through a primitive bundle
+/// root declaration (`Nat`, `Int`, or `String`) was registered through a primitive bundle
 /// with `is_prim` set; the kernel checks that before typing, peeling, or
 /// accelerating it.
 #[derive(Clone, Debug)]
 pub enum Literal {
     Nat(u64),
+    Int(i64),
     /// A `String` literal payload: a sequence of Unicode code points, each
     /// `<= UNICODE_CODE_POINT_MAX`. This is the compact representation of
     /// `List UnicodeCodePoint` constructor form.
@@ -35,6 +36,7 @@ impl Literal {
     pub fn root_name(&self) -> &'static str {
         match self {
             Self::Nat(_) => "Nat",
+            Self::Int(_) => "Int",
             Self::String(_) => "String",
         }
     }
@@ -86,6 +88,7 @@ impl PartialEq for Literal {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Nat(a), Self::Nat(b)) => a == b,
+            (Self::Int(a), Self::Int(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
             _ => false,
         }
@@ -98,6 +101,7 @@ impl Display for Literal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Literal::Nat(n) => write!(f, "Nat({n})"),
+            Literal::Int(n) => write!(f, "Int({n})"),
             Literal::String(s) => write!(f, "String({})", format_code_points(s)),
         }
     }
@@ -111,6 +115,7 @@ impl<'py> IntoPyObject<'py> for Literal {
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         match self {
             Literal::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
+            Literal::Int(val) => Ok(val.into_pyobject(py)?.into_any()),
             Literal::String(val) => code_points_to_py(py, &val),
         }
     }
@@ -420,7 +425,7 @@ impl Expr {
             Self::Pi(p) => p.loose_bvars,
             Self::Let(l) => l.loose_bvars,
             Self::Lit(ep) => match &ep.lit {
-                Literal::Nat(_) | Literal::String(_) => 0,
+                Literal::Nat(_) | Literal::Int(_) | Literal::String(_) => 0,
             },
             Self::Sort(_) | Self::FVar(_) | Self::Const(_) | Self::MVar(_) => 0,
         }
@@ -567,10 +572,12 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
         match task {
             ExprFmtTask::Expr(expr, min_precedence) => {
                 let nat = nat_value(expr);
+                let int = int_value(expr);
                 let string = string_value(expr);
                 let precedence = match expr {
                     Expr::Lam(_) | Expr::Pi(_) | Expr::Let(_) => PREC_BINDER,
                     _ if nat.is_some() => PREC_ATOM,
+                    _ if int.is_some() => PREC_ATOM,
                     _ if string.is_some() => PREC_ATOM,
                     Expr::App(_) => PREC_APP,
                     _ => PREC_ATOM,
@@ -593,6 +600,9 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                     }
                     _ if nat.is_some() => {
                         write!(f, "Nat({})", nat.unwrap())?;
+                    }
+                    _ if int.is_some() => {
+                        write!(f, "Int({})", int.unwrap())?;
                     }
                     _ if string.is_some() => {
                         write!(f, "String({})", format_code_points(&string.unwrap()))?;
@@ -748,6 +758,36 @@ fn nat_value(expr: &Expr) -> Option<u64> {
             }
             _ => return None,
         }
+    }
+}
+
+/// Recognize `Int.ofNat n` / `Int.negSucc n` constructor form with a
+/// concrete natural magnitude, returning the signed value when it fits
+/// the `i64` literal payload.
+fn int_value(expr: &Expr) -> Option<i64> {
+    if let Expr::Lit(lit) = expr {
+        return match lit.lit {
+            Literal::Int(value) => Some(value),
+            _ => None,
+        };
+    }
+    let Expr::App(app) = expr else {
+        return None;
+    };
+    let Expr::Const(ctor) = &*app.f else {
+        return None;
+    };
+    if !ctor.levels.is_empty() {
+        return None;
+    }
+    let magnitude = nat_value(&app.arg)?;
+    match ctor.name.as_str() {
+        "Int.ofNat" => i64::try_from(magnitude).ok(),
+        "Int.negSucc" => i64::try_from(magnitude)
+            .ok()
+            .and_then(|n| n.checked_add(1))
+            .map(|n| -n),
+        _ => None,
     }
 }
 

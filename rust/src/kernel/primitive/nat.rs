@@ -6,36 +6,40 @@
 //! Addition and multiplication decline on `u64` overflow so reduction
 //! falls back to the definition.
 
-use crate::ast::expr::Literal;
+use std::sync::Arc;
+
+use crate::ast::expr::{Expr, Literal};
 
 use super::prim::PrimOp;
 
-fn binary(values: &[Literal], f: impl Fn(u64, u64) -> Option<u64>) -> Option<Literal> {
+fn binary(values: &[Literal], f: impl Fn(u64, u64) -> Option<u64>) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Nat(a), Literal::Nat(b)] => f(*a, *b).map(Literal::Nat),
+        [Literal::Nat(a), Literal::Nat(b)] => {
+            f(*a, *b).map(|value| Arc::new(Expr::lit(Literal::Nat(value))))
+        }
         _ => None,
     }
 }
 
-fn add(values: &[Literal]) -> Option<Literal> {
+fn add(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, u64::checked_add)
 }
 
-fn sub(values: &[Literal]) -> Option<Literal> {
+fn sub(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, |a, b| Some(a.saturating_sub(b)))
 }
 
-fn mul(values: &[Literal]) -> Option<Literal> {
+fn mul(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, u64::checked_mul)
 }
 
-fn div(values: &[Literal]) -> Option<Literal> {
+fn div(values: &[Literal]) -> Option<Arc<Expr>> {
     // The definition counts how many times the divisor fits; with a
     // zero divisor every step counts, giving `Nat.div n 0 = n`.
     binary(values, |a, b| Some(a.checked_div(b).unwrap_or(a)))
 }
 
-fn modulo(values: &[Literal]) -> Option<Literal> {
+fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, |a, b| Some(a.checked_rem(b).unwrap_or(0)))
 }
 

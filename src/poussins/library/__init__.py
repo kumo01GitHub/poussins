@@ -3,6 +3,16 @@ from .bool import BOOL_SPEC
 from .empty import EMPTY_SPEC
 from .equality import EQ_SPEC, EQ_SYMM_SPEC, EQ_TRANS_SPEC
 from .fin import FIN_SPEC
+from .int import (
+    INT_ADD_SPEC,
+    INT_DIV_SPEC,
+    INT_MOD_SPEC,
+    INT_MUL_SPEC,
+    INT_PY_DIV_SPEC,
+    INT_PY_MOD_SPEC,
+    INT_SPEC,
+    INT_SUB_SPEC,
+)
 from .list import LIST_SPEC
 from .logic import (
     AND_SPEC,
@@ -23,11 +33,13 @@ from .nat import (
 )
 from .option import OPTION_SPEC
 from .prod import PROD_SPEC
+from .py_exception import PY_EXCEPTION_SPEC
 from .quot import (
     QUOT_LIFT_SPEC,
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
 )
+from .result import RESULT_SPEC
 from .sigma import SIGMA_SPEC
 from .string import (
     STRING_APPEND_SPEC,
@@ -71,6 +83,16 @@ __all__ = [
     "STRING_SPEC",
     "STRING_APPEND_SPEC",
     "STRING_LENGTH_SPEC",
+    "RESULT_SPEC",
+    "PY_EXCEPTION_SPEC",
+    "INT_SPEC",
+    "INT_ADD_SPEC",
+    "INT_SUB_SPEC",
+    "INT_MUL_SPEC",
+    "INT_MOD_SPEC",
+    "INT_DIV_SPEC",
+    "INT_PY_DIV_SPEC",
+    "INT_PY_MOD_SPEC",
     # Quotient declarations
     "QUOT_SPEC",
     "QUOT_LIFT_SPEC",

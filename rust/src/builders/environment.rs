@@ -23,13 +23,16 @@ use crate::environment::environment::{Environment, PyEnvironment};
 use crate::error::KernelError;
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
-use super::preset::{eq, exists, list, nat, string};
+use super::preset::{eq, exists, int, list, nat, py_exception, result, string};
 
 /// Bundle name for the primitive `Nat` declarations.
 const NAT_PRIMITIVE: &str = "nat";
 
 /// Bundle name for the primitive `String` declarations.
 const STRING_PRIMITIVE: &str = "string";
+
+/// Bundle name for the primitive `Int` declarations.
+const INT_PRIMITIVE: &str = "int";
 
 enum BundleEntry {
     Inductive { spec: InductiveSpec, is_prim: bool },
@@ -80,10 +83,48 @@ fn string_bundle() -> Vec<BundleEntry> {
     ]
 }
 
+/// The Int bundle: `Int` and its accelerated operations (including
+/// the Python-semantics `Int.pyDiv` / `Int.pyMod`) are primitive.
+/// The Nat and String declarations they depend on enter with the
+/// same primitive marks as in their own bundles: `Int` constructors
+/// carry `Nat` magnitudes, and the zero-division error carries a
+/// `String` literal message. `Result` and `PyException` accompany
+/// as ordinary declarations. This bundle is not part of the
+/// standard environment; it is enabled only by naming it.
+fn int_bundle() -> Vec<BundleEntry> {
+    vec![
+        inductive(eq::EQ_SPEC.clone(), false),
+        inductive(exists::EXISTS_SPEC.clone(), false),
+        inductive(nat::NAT_SPEC.clone(), true),
+        definition(nat::NAT_ADD_SPEC.clone(), true),
+        definition(nat::NAT_SUB_SPEC.clone(), true),
+        definition(nat::NAT_MUL_SPEC.clone(), true),
+        definition(nat::NAT_MOD_SPEC.clone(), true),
+        definition(nat::NAT_DIV_SPEC.clone(), true),
+        definition(nat::NAT_LE_SPEC.clone(), false),
+        inductive(list::LIST_SPEC.clone(), false),
+        inductive(string::UNICODE_CODE_POINT_SPEC.clone(), false),
+        definition(string::STRING_SPEC.clone(), true),
+        definition(string::STRING_APPEND_SPEC.clone(), true),
+        definition(string::STRING_LENGTH_SPEC.clone(), true),
+        inductive(result::RESULT_SPEC.clone(), false),
+        inductive(py_exception::PY_EXCEPTION_SPEC.clone(), false),
+        inductive(int::INT_SPEC.clone(), true),
+        definition(int::INT_ADD_SPEC.clone(), true),
+        definition(int::INT_SUB_SPEC.clone(), true),
+        definition(int::INT_MUL_SPEC.clone(), true),
+        definition(int::INT_MOD_SPEC.clone(), true),
+        definition(int::INT_DIV_SPEC.clone(), true),
+        definition(int::INT_PY_DIV_SPEC.clone(), true),
+        definition(int::INT_PY_MOD_SPEC.clone(), true),
+    ]
+}
+
 fn bundle(name: &str) -> Option<Vec<BundleEntry>> {
     match name {
         NAT_PRIMITIVE => Some(nat_bundle()),
         STRING_PRIMITIVE => Some(string_bundle()),
+        INT_PRIMITIVE => Some(int_bundle()),
         _ => None,
     }
 }
@@ -151,8 +192,8 @@ fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), Ke
     let Some(entries) = bundle(name) else {
         return Err(KernelError::BuilderFailure {
             message: format!(
-                "unknown primitive bundle '{name}'; expected '{NAT_PRIMITIVE}' or \
-                 '{STRING_PRIMITIVE}'"
+                "unknown primitive bundle '{name}'; expected '{NAT_PRIMITIVE}', \
+                 '{STRING_PRIMITIVE}', or '{INT_PRIMITIVE}'"
             ),
             target: Some(name.to_string()),
         });
@@ -167,7 +208,7 @@ fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), Ke
 /// and, separately, named primitive bundles.
 ///
 /// `primitives` contains bundle-name constants (`NAT_PRIMITIVE`,
-/// `STRING_PRIMITIVE`), never specifications. Keeping the two
+/// `STRING_PRIMITIVE`, `INT_PRIMITIVE`), never specifications. Keeping the two
 /// arguments structurally separate is what lets Rust distinguish a
 /// primitive bundle from an ordinary spec: a spec carries no
 /// primitive information, and only the builder registering a named
@@ -197,7 +238,7 @@ pub fn environment(
             let name = item.extract::<String>().map_err(|_| {
                 PyTypeError::new_err(
                     "primitives must contain bundle-name strings such as \
-                     NAT_PRIMITIVE or STRING_PRIMITIVE",
+                     NAT_PRIMITIVE, STRING_PRIMITIVE, or INT_PRIMITIVE",
                 )
             })?;
             register_primitive_bundle(&mut env, &name)?;
@@ -242,6 +283,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(environment, m)?)?;
     m.add("NAT_PRIMITIVE", NAT_PRIMITIVE)?;
     m.add("STRING_PRIMITIVE", STRING_PRIMITIVE)?;
+    m.add("INT_PRIMITIVE", INT_PRIMITIVE)?;
     // Bundle specifications are public and re-exported from the
     // Python library modules. A specification carries no primitive
     // information: registering one through the ordinary declare path
@@ -260,5 +302,15 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("STRING_SPEC", string::STRING_SPEC.clone())?;
     m.add("STRING_APPEND_SPEC", string::STRING_APPEND_SPEC.clone())?;
     m.add("STRING_LENGTH_SPEC", string::STRING_LENGTH_SPEC.clone())?;
+    m.add("RESULT_SPEC", result::RESULT_SPEC.clone())?;
+    m.add("PY_EXCEPTION_SPEC", py_exception::PY_EXCEPTION_SPEC.clone())?;
+    m.add("INT_SPEC", int::INT_SPEC.clone())?;
+    m.add("INT_ADD_SPEC", int::INT_ADD_SPEC.clone())?;
+    m.add("INT_SUB_SPEC", int::INT_SUB_SPEC.clone())?;
+    m.add("INT_MUL_SPEC", int::INT_MUL_SPEC.clone())?;
+    m.add("INT_MOD_SPEC", int::INT_MOD_SPEC.clone())?;
+    m.add("INT_DIV_SPEC", int::INT_DIV_SPEC.clone())?;
+    m.add("INT_PY_DIV_SPEC", int::INT_PY_DIV_SPEC.clone())?;
+    m.add("INT_PY_MOD_SPEC", int::INT_PY_MOD_SPEC.clone())?;
     Ok(())
 }

@@ -4,7 +4,7 @@
 //! normal forms. Expression equality (`is_def_eq`) combines a fast
 //! pointer/structural check, WHNF reduction (beta, zeta, delta, iota),
 //! structural head and binder comparison, proof irrelevance,
-//! eta-equivalence for `Lam` vs non-`Lam`, and Nat/String primitive
+//! eta-equivalence for `Lam` vs non-`Lam`, and Nat/Int/String primitive
 //! values compared against their constructor representations when the
 //! root declaration is primitive.
 
@@ -246,6 +246,7 @@ fn is_def_eq_arc_ref(
 
     if is_eta_equivalent(&t_whnf, &s_whnf, env, local_context)
         || is_nat_literal_equivalent(&t_whnf, &s_whnf, env, local_context)
+        || is_int_literal_equivalent(&t_whnf, &s_whnf, env, local_context)
         || is_string_literal_equivalent(&t_whnf, &s_whnf, env, local_context)
     {
         return true;
@@ -365,7 +366,7 @@ fn is_nat_literal_equivalent(
     let (n, expr) = match (&**t, &**s) {
         (Expr::Lit(lit), expr) | (expr, Expr::Lit(lit)) => match &lit.lit {
             Literal::Nat(n) => (*n, expr),
-            Literal::String(_) => return false,
+            Literal::Int(_) | Literal::String(_) => return false,
         },
         _ => return false,
     };
@@ -380,6 +381,46 @@ fn is_nat_literal_equivalent(
             env,
             local_context,
         ),
+        _ => false,
+    }
+}
+
+/// Check an `Int` literal against its constructor form:
+/// `Int.ofNat n` for a non-negative value and `Int.negSucc n`
+/// (meaning `-(n + 1)`) for a negative value, with the magnitude
+/// definitionally equal to the corresponding `Nat` literal. Fires
+/// only when `Int` is primitive in this environment, which is what
+/// binds the constructors to the bundle declarations.
+fn is_int_literal_equivalent(
+    t: &Arc<Expr>,
+    s: &Arc<Expr>,
+    env: &Environment,
+    local_context: &[LocalDecl],
+) -> bool {
+    if !is_prim_decl(env, "Int") {
+        return false;
+    }
+    let (value, expr) = match (&**t, &**s) {
+        (Expr::Lit(lit), expr) | (expr, Expr::Lit(lit)) => match &lit.lit {
+            Literal::Int(value) => (*value, expr),
+            Literal::Nat(_) | Literal::String(_) => return false,
+        },
+        _ => return false,
+    };
+    let (ctor_name, magnitude) = if value >= 0 {
+        ("Int.ofNat", value as u64)
+    } else {
+        ("Int.negSucc", (-(value + 1)) as u64)
+    };
+    match expr {
+        Expr::App(app) if matches!(&*app.f, Expr::Const(c) if c.name == ctor_name && c.levels.is_empty()) => {
+            is_def_eq_arc_ref(
+                &app.arg,
+                &Arc::new(Expr::lit(Literal::Nat(magnitude))),
+                env,
+                local_context,
+            )
+        }
         _ => false,
     }
 }
@@ -420,7 +461,7 @@ fn is_string_literal_equivalent(
     let (code_points, expr) = match (&**t, &**s) {
         (Expr::Lit(lit), expr) | (expr, Expr::Lit(lit)) => match &lit.lit {
             Literal::String(code_points) => (code_points, expr),
-            Literal::Nat(_) => return false,
+            Literal::Nat(_) | Literal::Int(_) => return false,
         },
         _ => return false,
     };
@@ -555,6 +596,7 @@ fn is_def_eq_literal(env: &Environment, l1: &Literal, l2: &Literal) -> bool {
     }
     match (l1, l2) {
         (Literal::Nat(a), Literal::Nat(b)) => a == b,
+        (Literal::Int(a), Literal::Int(b)) => a == b,
         (Literal::String(a), Literal::String(b)) => a == b,
         _ => false,
     }

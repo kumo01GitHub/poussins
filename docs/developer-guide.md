@@ -237,15 +237,24 @@ Definitional equality also includes:
 - proof irrelevance (for `Prop`);
 - eta-equivalence check (`Lam` vs non-`Lam`);
 - `Nat` literal equivalence with `Nat.zero` / `Nat.succ` encodings;
+- `Int` literal equivalence with `Int.ofNat` / `Int.negSucc`
+  constructor form (`Int.negSucc n` means `-(n + 1)`);
 - `String` literal equivalence with `List UnicodeCodePoint` constructor
   form, where `UnicodeCodePoint` is `mk (value : Nat) (le_max : Nat.le value 0x10FFFF)`
   and lone surrogates are ordinary code points, so Python `str` values
   round-trip losslessly. Encodability is a predicate on `String`, not a
   separate type. Recursor computation on a string literal peels one
   code point at a time. The accelerated operations (`Nat.add/sub/mul/
-  div/mod`, `String.append/length`) compute directly on literals, agreeing with their bundle definitions on every input
-  (including `Nat.div n 0 = n` and `Nat.mod n 0 = 0`); overflow of the
-  `u64` payload declines acceleration and falls back to the definition.
+  div/mod`, `Int.add/sub/mul/div/mod`, `Int.pyDiv/pyMod`,
+  `String.append/length`) compute directly on literals, agreeing with their bundle definitions on every input
+  (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`, floor division for
+  `Int.div` / `Int.mod` with a zero denominator giving `0`, and
+  `Int.pyDiv` / `Int.pyMod` returning
+  `Result.error (PyException.zeroDivisionError message)` for a zero
+  denominator); overflow of the `u64` / `i64` payload declines
+  acceleration and falls back to the definition. Evaluators return an
+  expression, not only a literal, so `Result`-returning operations
+  accelerate too.
   Literal typing, peeling, iota, unification, and acceleration all
   require the root/operation declaration to carry `is_prim` in the
   environment; a same-name custom declaration does not qualify, and a
@@ -263,7 +272,9 @@ Definitional equality also includes:
 ### Primitive bundles and literals: where they live
 
 The type/declaration side is primitive; the value written with it is a
-literal (`Nat(10)`, `String.lit("hello")`, `lit(...)`). Primitive
+literal (`Nat(10)`, `String.lit("hello")`, `lit(...)`; an `Int`
+literal is built with the typed core entry `int_lit(...)` because
+`lit(int)` already means a `Nat` literal). Primitive
 declarations enter an environment only as named bundles, passed
 separately from ordinary specifications when the environment is built:
 
@@ -279,17 +290,20 @@ accelerated operations `is_prim`. Bundles register before `specs`,
 overlapping entries deduplicate, and a conflicting same-name
 declaration is an error. `List` and `UnicodeCodePoint` accompany the
 String bundle without being primitive; `String` itself, a definition,
-is the primitive subject.
+is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) is not
+part of the standard environment; it also brings the `Nat` / `String`
+declarations it depends on, with `Result` and `PyException`
+accompanying as ordinary declarations.
 
 | Concern | Location |
 |---|---|
 | Bundle definitions and registration | `rust/src/builders/environment.rs` |
-| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/nat.py`, `src/poussins/library/string.py` |
+| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
-| Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
+| Literal payload (`Literal`, `ELit`), `lit()` / `int_lit()` builders | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
 | Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` |
-| Data serialization (`lit_nat` / `lit_string`, `is_prim`) | `rust/src/builders/data/` |
+| Data serialization (`lit_nat` / `lit_int` / `lit_string`, `is_prim`) | `rust/src/builders/data/` |
 
 Environment data records `is_prim`, so a restored environment keeps
 its primitive declarations. Directly editing environment data to
@@ -298,8 +312,8 @@ forge `is_prim` is outside the supported use.
 ### Python Library Specs
 
 `src/poussins/library/` contains Python definitions that construct Rust-backed
-declaration specifications, and re-exports the `Nat` / `String` bundle
-specifications held in Rust. These definitions initialize standard
+declaration specifications, and re-exports the `Nat` / `String` / `Int`
+bundle specifications held in Rust. These definitions initialize standard
 environments with logic, equality, inductive types, arithmetic, and
 quotient declarations.
 

@@ -3,6 +3,7 @@
 import copyreg
 
 from .._core import (
+    INT_PRIMITIVE,
     NAT_PRIMITIVE,
     SORT_PROP,
     SORT_TYPE,
@@ -70,6 +71,7 @@ from .._core import (
     instantiate_bvar,
     instantiate_mvars,
     instantiate_univ_level,
+    int_lit,
     is_def_eq,
     lam,
     let_,
@@ -178,6 +180,7 @@ __all__ = [
     "free_var",
     "app",
     "lit",
+    "int_lit",
     "lam",
     "let_",
     "pi",
@@ -212,9 +215,11 @@ __all__ = [
     "Environment",
     "environment",
     # Primitive bundle names, passed separately from specs as
-    # environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE])
+    # environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE]).
+    # INT_PRIMITIVE is not part of the standard environment.
     "NAT_PRIMITIVE",
     "STRING_PRIMITIVE",
+    "INT_PRIMITIVE",
     # Declaration Specs and Entry Points
     "AxiomSpec",
     "AdmittedSpec",

@@ -110,6 +110,7 @@ def var(name: str) -> EFVar: ...
 def free_var(name: str) -> EFVar: ...
 def app(fn: Expr | str, *args: Expr | str) -> Expr: ...
 def lit(value: Literal) -> ELit: ...
+def int_lit(value: int) -> ELit: ...
 def lam(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> ELam: ...
 def let_(
     var_name: str, var_type: Expr | str, value: Expr | str, body: Expr | str
@@ -163,6 +164,7 @@ def _set_log_emitter(
 # A specification carries no primitive information.
 NAT_PRIMITIVE: Final[str]
 STRING_PRIMITIVE: Final[str]
+INT_PRIMITIVE: Final[str]
 
 def environment(
     specs: Iterable[
@@ -356,6 +358,16 @@ UNICODE_CODE_POINT_SPEC: Final[InductiveSpec]
 STRING_SPEC: Final[DefinitionSpec]
 STRING_APPEND_SPEC: Final[DefinitionSpec]
 STRING_LENGTH_SPEC: Final[DefinitionSpec]
+RESULT_SPEC: Final[InductiveSpec]
+PY_EXCEPTION_SPEC: Final[InductiveSpec]
+INT_SPEC: Final[InductiveSpec]
+INT_ADD_SPEC: Final[DefinitionSpec]
+INT_SUB_SPEC: Final[DefinitionSpec]
+INT_MUL_SPEC: Final[DefinitionSpec]
+INT_MOD_SPEC: Final[DefinitionSpec]
+INT_DIV_SPEC: Final[DefinitionSpec]
+INT_PY_DIV_SPEC: Final[DefinitionSpec]
+INT_PY_MOD_SPEC: Final[DefinitionSpec]
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -502,6 +514,7 @@ __all__ = [
     "free_var",
     "app",
     "lit",
+    "int_lit",
     "lam",
     "let_",
     "pi",
@@ -548,6 +561,7 @@ __all__ = [
     # Primitive bundle names and specifications
     "NAT_PRIMITIVE",
     "STRING_PRIMITIVE",
+    "INT_PRIMITIVE",
     "NAT_SPEC",
     "NAT_ADD_SPEC",
     "NAT_SUB_SPEC",
@@ -559,6 +573,16 @@ __all__ = [
     "STRING_SPEC",
     "STRING_APPEND_SPEC",
     "STRING_LENGTH_SPEC",
+    "RESULT_SPEC",
+    "PY_EXCEPTION_SPEC",
+    "INT_SPEC",
+    "INT_ADD_SPEC",
+    "INT_SUB_SPEC",
+    "INT_MUL_SPEC",
+    "INT_MOD_SPEC",
+    "INT_DIV_SPEC",
+    "INT_PY_DIV_SPEC",
+    "INT_PY_MOD_SPEC",
     # ProofManager class
     "ProofManager",
     # Error classes

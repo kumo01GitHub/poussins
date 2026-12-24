@@ -19,6 +19,7 @@ use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::instantiate_univ_level;
+use crate::kernel::primitive::int::int_literal_constructor;
 use crate::kernel::primitive::prim::{dispatch, is_prim, is_prim_decl};
 use crate::kernel::primitive::string::string_literal_constructor;
 use crate::state::goal::LocalDecl;
@@ -127,6 +128,7 @@ pub(crate) fn iota(
                 Arc::new(Expr::const_("Nat.succ", vec![])),
                 Arc::new(Expr::lit(Literal::Nat(n - 1))),
             )),
+            Literal::Int(value) => int_literal_constructor(*value),
             Literal::String(code_points) => string_literal_constructor(code_points),
         }
     } else {
@@ -293,6 +295,37 @@ fn whnf_core(
                         }
                     }
                 }
+                // Primitive `Int` constructors fold to literals when
+                // their magnitude does: `Int.ofNat n` is literal `n`
+                // and `Int.negSucc n` is literal `-(n + 1)`. A
+                // magnitude outside the `i64` payload leaves the
+                // constructor form untouched.
+                if c.levels.is_empty()
+                    && is_prim_decl(env, "Int")
+                    && is_prim_decl(env, "Nat")
+                    && (c.name == "Int.ofNat" || c.name == "Int.negSucc")
+                    && !spine.is_empty()
+                {
+                    let arg_whnf = whnf_arc(Arc::clone(spine.last().unwrap()), env, outer, inner)?;
+                    if let Expr::Lit(lit) = &*arg_whnf
+                        && let Literal::Nat(n) = lit.lit
+                    {
+                        let folded = if c.name == "Int.ofNat" {
+                            i64::try_from(n).ok()
+                        } else {
+                            i64::try_from(n)
+                                .ok()
+                                .and_then(|n| n.checked_add(1))
+                                .map(|n| -n)
+                        };
+                        if let Some(value) = folded {
+                            spine.pop();
+                            curr = Arc::new(Expr::lit(Literal::Int(value)));
+                            reduced_any = true;
+                            continue;
+                        }
+                    }
+                }
                 // Primitive acceleration: a closed primitive operation
                 // computes directly instead of peeling constructors
                 // through its definition. It fires only when the
@@ -326,7 +359,7 @@ fn whnf_core(
                     for _ in 0..consumed {
                         spine.pop();
                     }
-                    curr = Arc::new(Expr::lit(value));
+                    curr = value;
                     reduced_any = true;
                 } else if let Some(unfolded) = delta(env, c) {
                     curr = Arc::new(unfolded);
