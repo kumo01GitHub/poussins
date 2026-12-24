@@ -50,7 +50,7 @@ class Nat(Inductive):
         an error; there is no fallback to constructor form. Use
         ``Nat(value)`` for ordinary constructor-form construction.
         """
-        return cls(lit(value))
+        return cls(lit(value, as_="Nat"))
 
     # ``declare`` is inherited from ``Inductive``: it registers the
     # ordinary, non-primitive ``Nat`` from ``NAT_SPEC``. Primitive

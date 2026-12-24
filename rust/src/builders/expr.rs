@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBool, PyInt};
+use pyo3::types::{PyAny, PyBool, PyInt, PyString};
 
 use crate::ast::expr::{Expr, ExprInput, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
@@ -24,29 +24,57 @@ pub fn free_var(name: String) -> Expr {
     Expr::fvar(name)
 }
 
-/// Build a literal expression: an `int` is a `Nat` literal and a
-/// `str` is a `String` literal. The literal only types in an
-/// environment where the matching type declaration is primitive.
+/// Build a literal expression. `as_` designates the literal
+/// type explicitly (`"Nat"`, `"Int"`, or `"String"`); there is no
+/// inference from the Python value, so `lit(3, as_="Nat")`,
+/// `lit(-3, as_="Int")`, and `lit("s", as_="String")` are
+/// the spellings. The value is validated against the designated
+/// type; `bool` is rejected even though it is an `int` subclass in
+/// Python. The literal only types in an environment where the
+/// matching type declaration is primitive.
 #[pyfunction]
-pub fn lit(value: Literal) -> Expr {
-    Expr::lit(value)
-}
-
-/// Build an `Int` literal expression. This is a separate entry point
-/// because `lit(int)` already means a `Nat` literal. The value must
-/// fit the current `i64` payload; `bool` is rejected even though it
-/// is an `int` subclass in Python.
-#[pyfunction]
-pub fn int_lit(value: &Bound<'_, PyAny>) -> PyResult<Expr> {
-    if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyInt>() {
-        return Err(PyTypeError::new_err(
-            "Expected int for an Int literal, got a non-int value",
-        ));
-    }
-    let value = value
-        .extract::<i64>()
-        .map_err(|_| PyValueError::new_err("Int literal must be an integer within i64 range."))?;
-    Ok(Expr::lit(Literal::Int(value)))
+#[pyo3(signature = (value, *, as_))]
+pub fn lit(value: &Bound<'_, PyAny>, as_: String) -> PyResult<Expr> {
+    let literal = match as_.as_str() {
+        "Nat" => {
+            if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyInt>() {
+                return Err(PyTypeError::new_err(
+                    "Expected int for a Nat literal, got a non-int value",
+                ));
+            }
+            let value = value.extract::<u64>().map_err(|_| {
+                PyValueError::new_err(
+                    "Natural number literal must be a non-negative integer within u64 range.",
+                )
+            })?;
+            Literal::Nat(value)
+        }
+        "Int" => {
+            if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyInt>() {
+                return Err(PyTypeError::new_err(
+                    "Expected int for an Int literal, got a non-int value",
+                ));
+            }
+            let value = value.extract::<i64>().map_err(|_| {
+                PyValueError::new_err("Int literal must be an integer within i64 range.")
+            })?;
+            Literal::Int(value)
+        }
+        "String" => {
+            if !value.is_instance_of::<PyString>() {
+                return Err(PyTypeError::new_err(
+                    "Expected str for a String literal, got a non-str value",
+                ));
+            }
+            value.extract::<Literal>()?
+        }
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "Unknown literal type '{other}'; expected \"Nat\", \"Int\", or \"String\""
+            )));
+        }
+    };
+    Ok(Expr::lit(literal))
 }
 
 /// Shorthand alias for `free_var`.
@@ -158,7 +186,6 @@ pub fn const_(
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sort, m)?)?;
     m.add_function(wrap_pyfunction!(lit, m)?)?;
-    m.add_function(wrap_pyfunction!(int_lit, m)?)?;
     m.add_function(wrap_pyfunction!(var, m)?)?;
     m.add_function(wrap_pyfunction!(free_var, m)?)?;
     m.add_function(wrap_pyfunction!(app, m)?)?;

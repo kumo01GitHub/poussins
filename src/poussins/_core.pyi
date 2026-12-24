@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Final
+from typing import Literal as LiteralType
 
 class UnivLevelZero:
     pass
@@ -109,8 +110,9 @@ def sort(level: int | str | UnivLevel) -> ESort: ...
 def var(name: str) -> EFVar: ...
 def free_var(name: str) -> EFVar: ...
 def app(fn: Expr | str, *args: Expr | str) -> Expr: ...
-def lit(value: Literal) -> ELit: ...
-def int_lit(value: int) -> ELit: ...
+def lit(
+    value: Literal, *, as_: LiteralType["Nat", "Int", "String"]
+) -> ELit: ...
 def lam(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> ELam: ...
 def let_(
     var_name: str, var_type: Expr | str, value: Expr | str, body: Expr | str
@@ -514,7 +516,6 @@ __all__ = [
     "free_var",
     "app",
     "lit",
-    "int_lit",
     "lam",
     "let_",
     "pi",

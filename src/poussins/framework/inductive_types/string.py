@@ -40,19 +40,19 @@ def _le_max_proof(code: int) -> Expr:
         app(
             const_("Eq", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
-            app(const_("Nat.add"), lit(code), "k"),
-            lit(UNICODE_CODE_POINT_MAX),
+            app(const_("Nat.add"), lit(code, as_="Nat"), "k"),
+            lit(UNICODE_CODE_POINT_MAX, as_="Nat"),
         ),
     )
     return app(
         const_("Exists.intro", univ_levels=(SORT_TYPE.level,)),
         const_("Nat"),
         predicate,
-        lit(UNICODE_CODE_POINT_MAX - code),
+        lit(UNICODE_CODE_POINT_MAX - code, as_="Nat"),
         app(
             const_("Eq.refl", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
-            lit(UNICODE_CODE_POINT_MAX),
+            lit(UNICODE_CODE_POINT_MAX, as_="Nat"),
         ),
     )
 
@@ -132,7 +132,7 @@ class UnicodeCodePoint(Inductive):
                     f"Unicode code point must be in "
                     f"0..0x{UNICODE_CODE_POINT_MAX:X}, got {code}."
                 )
-            value_expr: Expr = lit(code)
+            value_expr: Expr = lit(code, as_="Nat")
             proof_expr = (
                 self.to_expr(le_max) if le_max is not None else _le_max_proof(code)
             )
@@ -208,7 +208,7 @@ class String(Inductive):
     @classmethod
     def lit(cls, value: str) -> String:
         """Write a string literal from a Python string."""
-        return cls(lit(value))
+        return cls(lit(value, as_="String"))
 
     @classmethod
     def literal(cls, value: str) -> String:

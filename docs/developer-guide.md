@@ -166,7 +166,7 @@ The kernel expression type is `Expr` with these constructors:
 - `Lam`: lambda abstraction terms.
 - `Pi`: dependent function types.
 - `Let`: local definitions (`let x := v in body`) with explicit typing.
-- `Lit`: compact literal payloads of primitive types (`Nat`, `String` as a sequence of Unicode code points).
+- `Lit`: compact literal payloads of primitive types (`Nat`, `Int`, `String` as a sequence of Unicode code points).
 - `MVar`: metavariables (holes) used by elaboration/proof state.
 
 `Lit` and `Let` are both intentionally retained:
@@ -272,9 +272,10 @@ Definitional equality also includes:
 ### Primitive bundles and literals: where they live
 
 The type/declaration side is primitive; the value written with it is a
-literal (`Nat(10)`, `String.lit("hello")`, `lit(...)`; an `Int`
-literal is built with the typed core entry `int_lit(...)` because
-`lit(int)` already means a `Nat` literal). Primitive
+literal (`Nat.lit(10)`, `String.lit("hello")`; the core builder
+designates the type explicitly with no inference from the Python
+value: `lit(10, as_="Nat")`, `lit(-3, as_="Int")`,
+`lit("hello", as_="String")`). Primitive
 declarations enter an environment only as named bundles, passed
 separately from ordinary specifications when the environment is built:
 
@@ -300,7 +301,7 @@ accompanying as ordinary declarations.
 | Bundle definitions and registration | `rust/src/builders/environment.rs` |
 | Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
-| Literal payload (`Literal`, `ELit`), `lit()` / `int_lit()` builders | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
+| Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
 | Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` |
 | Data serialization (`lit_nat` / `lit_int` / `lit_string`, `is_prim`) | `rust/src/builders/data/` |
