@@ -1,4 +1,5 @@
 """Tactic for performing structural induction over an inductive hypothesis."""
+
 from __future__ import annotations
 
 from ..core import (
@@ -21,10 +22,10 @@ from ..core import (
     whnf,
 )
 from ..errors import TacticError
+from .elimination import build_motive, cleanup_branch, constructor_branch, present_deps
 from .helpers import (
     catch_core_error,
     generate_local_name,
-    generate_unique_name,
     head_name,
     infer_sort_level,
     require_current_goal,
@@ -79,7 +80,6 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
     num_params = recursor_decl.num_params
     num_indices = recursor_decl.num_indices
 
-
     # Minor premise structure comes from the recursor type: binders are
     # params, motive, then one minor premise per constructor. Each minor
     # premise binds the constructor fields first, then one induction
@@ -104,9 +104,20 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
         ty for _, ty in recursor_binders[num_params + 1 : num_params + 1 + len(ctors)]
     ]
 
-    motive_var = generate_unique_name("induction.motive")
-    motive_body = subst_fvars(current_goal.statement, {hyp_name: var(motive_var)})
-    motive = lam([(motive_var, hypothesis_type)], motive_body)
+    params = hypothesis_args[:num_params]
+    indices = hypothesis_args[num_params : num_params + num_indices]
+    motive_plan = build_motive(
+        manager=manager,
+        statement=current_goal.statement,
+        local_context=current_goal.local_context,
+        hyp_name=hyp_name,
+        head_name=ind_head_name,
+        head_levels=ind_levels,
+        params=params,
+        indices=indices,
+        elim_level=elim_level,
+    )
+    motive = motive_plan.motive
 
     subgoals = []
     branch_terms: list[Expr] = []
@@ -116,48 +127,19 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
             raise TacticError(f"'{ctor_decl.name}' is not a constructor declaration.")
 
         used_names: set[str] = set()
-        ctor_const = const_(ctor_decl.name, env=env, univ_levels=ind_levels)
-        current_type = instantiate_univ_level(
-            ctor_decl.ty, ctor_decl.level_params, ind_levels
+        branch_expr, ctor_arg_binders, ctor_indices = constructor_branch(
+            ctor_decl,
+            ind_levels,
+            params,
+            num_params,
+            num_indices,
+            used_names,
+            goal=current_goal,
         )
-        branch_binders: list[tuple[str, Expr]] = []
-        branch_expr: Expr = ctor_const
-
-        while isinstance(current_type, EPi):
-            arg_name = generate_local_name(
-                current_type.var, current_goal, used_names=used_names
-            )
-            used_names.add(arg_name)
-            arg_fvar = var(arg_name)
-            branch_binders.append((arg_name, current_type.t))
-            branch_expr = app(branch_expr, arg_fvar)
-            current_type = instantiate_bvar(current_type.body, arg_fvar)
-
-        param_subst: dict[str, Expr] = {}
-        for idx in range(min(num_params, len(hypothesis_args), len(branch_binders))):
-            param_subst[branch_binders[idx][0]] = hypothesis_args[idx]
-
-        ctor_arg_binders = branch_binders[num_params:]
-        if param_subst:
-            branch_expr = subst_fvars(branch_expr, param_subst)
-
-        branch_statement = subst_fvars(
-            current_goal.statement, {hyp_name: branch_expr}
-        )
-        branch_hyp_ty = subst_fvars(hypothesis_type, param_subst)
-
-        branch_ctx: list[LocalDecl] = []
-        for decl in current_goal.local_context:
-            if decl.name == hyp_name:
-                branch_ctx.append(LocalDecl(hyp_name, branch_hyp_ty))
-            else:
-                new_ty = subst_fvars(decl.ty, {hyp_name: branch_expr})
-                new_val = (
-                    subst_fvars(decl.value, {hyp_name: branch_expr})
-                    if decl.value is not None
-                    else None
-                )
-                branch_ctx.append(LocalDecl(decl.name, new_ty, new_val))
+        used_names.update(name for name, _ in ctor_arg_binders)
+        dep_binders = motive_plan.dep_branch_binders(ctor_indices, branch_expr)
+        branch_statement = motive_plan.branch_statement(ctor_indices, branch_expr)
+        branch_ctx = present_deps(current_goal.local_context, dep_binders)
 
         minor_raw_binders: list[tuple[str, Expr]] = []
         current_minor_ty = minor_tys[ctor_index]
@@ -180,22 +162,36 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
         ):
             minor_subst[raw_name] = var(arg_name)
 
-        minor_binders: list[tuple[str, Expr]] = []
-        for arg_name, arg_ty in ctor_arg_binders:
-            spec_ty = subst_fvars(arg_ty, param_subst) if param_subst else arg_ty
-            minor_binders.append((arg_name, spec_ty))
-            branch_ctx.append(LocalDecl(arg_name, spec_ty))
+        field_binders = ctor_arg_binders
+        branch_ctx.extend(LocalDecl(name, ty) for name, ty in field_binders)
 
+        ih_binders: list[tuple[str, Expr]] = []
         for _, ih_raw_ty in ih_raw_binders:
             ih_name = generate_local_name("ih", current_goal, used_names=used_names)
             used_names.add(ih_name)
             ih_ty = whnf(subst_fvars(ih_raw_ty, minor_subst), manager)
-            minor_binders.append((ih_name, ih_ty))
+            ih_binders.append((ih_name, ih_ty))
             branch_ctx.append(LocalDecl(ih_name, ih_ty))
 
-        sg, mvar = subgoal(branch_statement, local_context=branch_ctx)
+        used_eq_names = {decl.name for decl in branch_ctx} | used_names
+        eqs = motive_plan.branch_eqs(ctor_indices, used_eq_names)
+        eq_binders = [(eq.name, eq.ty(manager)) for eq in eqs]
+        cleanup = cleanup_branch(
+            manager=manager,
+            statement=branch_statement,
+            local_context=branch_ctx,
+            binders=[*field_binders, *ih_binders, *dep_binders],
+            eqs=eqs,
+            hyp_name=hyp_name,
+            elim_level=elim_level,
+        )
+        minor_binders = [*field_binders, *ih_binders, *dep_binders, *eq_binders]
+        if cleanup.impossible:
+            branch_terms.append(lam(minor_binders, cleanup.wrap(var(hyp_name))))
+            continue
+        sg, mvar = subgoal(cleanup.statement, local_context=cleanup.local_context)
         subgoals.append(sg)
-        branch_terms.append(lam(minor_binders, mvar))
+        branch_terms.append(lam(minor_binders, cleanup.wrap(mvar)))
 
     rec_const = const_(recursor_decl.name, env=env, univ_levels=rec_levels)
     param_args = hypothesis_args[:num_params]
@@ -209,4 +205,7 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
         *index_args,
         var(hyp_name),
     )
+    final_args = motive_plan.final_args(manager, indices)
+    if final_args:
+        assignment = app(assignment, *final_args)
     manager.refine_goal(assignment, subgoals)
