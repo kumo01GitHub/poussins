@@ -1,40 +1,20 @@
-"""Equality declarations."""
+"""Equality declarations.
+
+``EQ_SPEC`` is held in Rust (preset) and re-exported here; the
+derived ``Eq.symm`` / ``Eq.trans`` specifications are defined in
+Python.
+"""
 from __future__ import annotations
 
+from .._core import EQ_SPEC
 from ..core import (
-    SORT_PROP,
     DefinitionSpec,
-    InductiveSpec,
     app,
     const_,
     ind_rec_name,
     lam,
     pi,
     sort,
-)
-
-EQ_SPEC = InductiveSpec(
-    name="Eq",
-    ty=pi(
-        (
-            ("A", sort("u")),
-            ("x", "A"),
-            ("y", "A"),
-        ),
-        SORT_PROP
-    ),
-    constructors=(
-        (
-            "Eq.refl",
-            pi(
-                (
-                    ("A", sort("u")),
-                    ("x", "A"),
-                ),
-                app(const_("Eq", univ_levels=("u",)), "A", "x", "x"),
-            )
-        ),
-    ),
 )
 
 EQ_SYMM_SPEC = DefinitionSpec(
@@ -112,3 +92,9 @@ EQ_TRANS_SPEC = DefinitionSpec(
         ),
     ),
 )
+
+__all__ = [
+    "EQ_SPEC",
+    "EQ_SYMM_SPEC",
+    "EQ_TRANS_SPEC",
+]

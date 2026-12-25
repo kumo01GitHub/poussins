@@ -5,7 +5,7 @@ use crate::ast::expr::Expr;
 
 /// A definition declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DefinitionDecl {
     pub name: String,
     pub ty: Expr,
@@ -13,6 +13,9 @@ pub struct DefinitionDecl {
     pub level_params: Vec<String>,
     pub mutual_decls: Vec<String>,
     pub is_opaque: bool,
+    /// True only for a primitive declaration registered through a Rust
+    /// primitive bundle. The kernel accelerates / types literals only against declarations carrying this mark.
+    pub is_prim: bool,
 }
 
 impl std::fmt::Display for DefinitionDecl {
@@ -48,7 +51,7 @@ impl std::fmt::Display for AxiomDecl {
 
 /// An inductive type declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct InductiveDecl {
     pub name: String,
     pub ty: Expr,
@@ -68,6 +71,9 @@ pub struct InductiveDecl {
     /// Name of the generated `indRecOn` auxiliary definition (derived
     /// from `.ind`), if any.
     pub ind_rec_on_name: Option<String>,
+    /// True only for a primitive root type registered through a Rust
+    /// primitive bundle (see `DefinitionDecl::is_prim`).
+    pub is_prim: bool,
 }
 
 impl std::fmt::Display for InductiveDecl {
@@ -78,7 +84,7 @@ impl std::fmt::Display for InductiveDecl {
 
 /// A constructor declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ConstructorDecl {
     pub name: String,
     pub ty: Expr,
@@ -206,6 +212,20 @@ pub enum Declaration {
     Inductive(InductiveDecl),
     Constructor(ConstructorDecl),
     Recursor(RecursorDecl),
+}
+
+impl Declaration {
+    /// Whether this declaration is a primitive declaration registered
+    /// through a primitive bundle. Only inductive root types and definition
+    /// declarations (a primitive type such as `String`, or an accelerated
+    /// operation) can carry the mark.
+    pub fn is_prim(&self) -> bool {
+        match self {
+            Declaration::Definition(d) => d.is_prim,
+            Declaration::Inductive(i) => i.is_prim,
+            Declaration::Axiom(_) | Declaration::Constructor(_) | Declaration::Recursor(_) => false,
+        }
+    }
 }
 
 impl<'py> IntoPyObject<'py> for Declaration {

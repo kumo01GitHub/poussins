@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Final
+from typing import Literal as LiteralType
 
 class UnivLevelZero:
     pass
@@ -109,7 +110,9 @@ def sort(level: int | str | UnivLevel) -> ESort: ...
 def var(name: str) -> EFVar: ...
 def free_var(name: str) -> EFVar: ...
 def app(fn: Expr | str, *args: Expr | str) -> Expr: ...
-def lit(value: Literal) -> Expr: ...
+def lit(
+    value: Literal, *, as_: LiteralType["Nat", "Int", "String"]
+) -> ELit: ...
 def lam(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> ELam: ...
 def let_(
     var_name: str, var_type: Expr | str, value: Expr | str, body: Expr | str
@@ -158,14 +161,19 @@ def _set_log_emitter(
     emitter: Callable[[str, Mapping[str, object]], object] | None = None,
 ) -> None: ...
 
+# Primitive bundle names. These are plain string constants passed
+# separately from specifications: environment(primitives=[NAT_PRIMITIVE]).
+# A specification carries no primitive information.
+NAT_PRIMITIVE: Final[str]
+STRING_PRIMITIVE: Final[str]
+INT_PRIMITIVE: Final[str]
+
 def environment(
     specs: Iterable[
-        AxiomSpec
-        | AdmittedSpec
-        | DefinitionSpec
-        | TheoremSpec
-        | InductiveSpec
-    ] | None = None,
+        AxiomSpec | AdmittedSpec | DefinitionSpec | TheoremSpec | InductiveSpec
+    ]
+    | None = None,
+    primitives: Iterable[str] | None = None,
     *,
     base: Environment | None = None,
 ) -> Environment: ...
@@ -183,6 +191,8 @@ class DefinitionDecl:
     def mutual_decls(self) -> list[str]: ...
     @property
     def is_opaque(self) -> bool: ...
+    @property
+    def is_prim(self) -> bool: ...
 
 class AxiomDecl:
     @property
@@ -217,6 +227,8 @@ class InductiveDecl:
     def ind_cases_on_name(self) -> str | None: ...
     @property
     def ind_rec_on_name(self) -> str | None: ...
+    @property
+    def is_prim(self) -> bool: ...
 
 class ConstructorDecl:
     @property
@@ -336,6 +348,31 @@ def declare_admitted(env: Environment, spec: AdmittedSpec) -> None: ...
 def declare_definition(env: Environment, spec: DefinitionSpec) -> None: ...
 def declare_theorem(env: Environment, spec: TheoremSpec) -> None: ...
 def declare_inductive(env: Environment, spec: InductiveSpec) -> None: ...
+
+EQ_SPEC: Final[InductiveSpec]
+EXISTS_SPEC: Final[InductiveSpec]
+LIST_SPEC: Final[InductiveSpec]
+NAT_SPEC: Final[InductiveSpec]
+NAT_ADD_SPEC: Final[DefinitionSpec]
+NAT_SUB_SPEC: Final[DefinitionSpec]
+NAT_MUL_SPEC: Final[DefinitionSpec]
+NAT_MOD_SPEC: Final[DefinitionSpec]
+NAT_DIV_SPEC: Final[DefinitionSpec]
+NAT_LE_SPEC: Final[DefinitionSpec]
+UNICODE_CODE_POINT_SPEC: Final[InductiveSpec]
+STRING_SPEC: Final[DefinitionSpec]
+STRING_APPEND_SPEC: Final[DefinitionSpec]
+STRING_LENGTH_SPEC: Final[DefinitionSpec]
+RESULT_SPEC: Final[InductiveSpec]
+PY_EXCEPTION_SPEC: Final[InductiveSpec]
+INT_SPEC: Final[InductiveSpec]
+INT_ADD_SPEC: Final[DefinitionSpec]
+INT_SUB_SPEC: Final[DefinitionSpec]
+INT_MUL_SPEC: Final[DefinitionSpec]
+INT_MOD_SPEC: Final[DefinitionSpec]
+INT_DIV_SPEC: Final[DefinitionSpec]
+INT_PY_DIV_SPEC: Final[DefinitionSpec]
+INT_PY_MOD_SPEC: Final[DefinitionSpec]
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -525,6 +562,34 @@ __all__ = [
     "declare_definition",
     "declare_theorem",
     "declare_inductive",
+    # Primitive bundle names and specifications
+    "NAT_PRIMITIVE",
+    "STRING_PRIMITIVE",
+    "INT_PRIMITIVE",
+    "EQ_SPEC",
+    "EXISTS_SPEC",
+    "LIST_SPEC",
+    "NAT_SPEC",
+    "NAT_ADD_SPEC",
+    "NAT_SUB_SPEC",
+    "NAT_MUL_SPEC",
+    "NAT_MOD_SPEC",
+    "NAT_DIV_SPEC",
+    "NAT_LE_SPEC",
+    "UNICODE_CODE_POINT_SPEC",
+    "STRING_SPEC",
+    "STRING_APPEND_SPEC",
+    "STRING_LENGTH_SPEC",
+    "RESULT_SPEC",
+    "PY_EXCEPTION_SPEC",
+    "INT_SPEC",
+    "INT_ADD_SPEC",
+    "INT_SUB_SPEC",
+    "INT_MUL_SPEC",
+    "INT_MOD_SPEC",
+    "INT_DIV_SPEC",
+    "INT_PY_DIV_SPEC",
+    "INT_PY_MOD_SPEC",
     # ProofManager class
     "ProofManager",
     # Error classes

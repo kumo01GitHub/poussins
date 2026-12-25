@@ -1,23 +1,13 @@
 """Environment factories."""
-from ..core import Environment, environment
+from ..core import NAT_PRIMITIVE, STRING_PRIMITIVE, Environment, environment
 from ..library import (
     AND_SPEC,
     BOOL_SPEC,
     EMPTY_SPEC,
-    EQ_SPEC,
     EQ_SYMM_SPEC,
     EQ_TRANS_SPEC,
-    EXISTS_SPEC,
     FALSE_SPEC,
     FIN_SPEC,
-    LIST_SPEC,
-    NAT_ADD_SPEC,
-    NAT_DIV_SPEC,
-    NAT_LE_SPEC,
-    NAT_MOD_SPEC,
-    NAT_MUL_SPEC,
-    NAT_SPEC,
-    NAT_SUB_SPEC,
     NOT_SPEC,
     OPTION_SPEC,
     OR_SPEC,
@@ -26,10 +16,8 @@ from ..library import (
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
     SIGMA_SPEC,
-    STRING_SPEC,
     SUM_SPEC,
     TRUE_SPEC,
-    UNICODE_CODE_POINT_SPEC,
     UNIT_SPEC,
     VECTOR_SPEC,
 )
@@ -41,11 +29,16 @@ def create_environment() -> Environment:
 
 
 def create_standard_environment() -> Environment:
-    """Create a standard environment with common declarations."""
+    """Create a standard environment with common declarations.
+
+    ``Nat`` and ``String`` enter as primitive bundles, named
+    separately from the ordinary specifications. The bundles also
+    provide ``Eq``, ``Exists``, and ``List``.
+    """
     return environment(
-        [
-            # Equality
-            EQ_SPEC,
+        primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE],
+        specs=[
+            # Equality (Eq itself comes from the primitive bundles)
             EQ_SYMM_SPEC,
             EQ_TRANS_SPEC,
             # Logic
@@ -54,30 +47,16 @@ def create_standard_environment() -> Environment:
             AND_SPEC,
             OR_SPEC,
             NOT_SPEC,
-            EXISTS_SPEC,
             # Empty
             EMPTY_SPEC,
             # Unit
             UNIT_SPEC,
             # Boolean
             BOOL_SPEC,
-            # Natural numbers
-            NAT_SPEC,
-            NAT_ADD_SPEC,
-            NAT_SUB_SPEC,
-            NAT_MUL_SPEC,
-            NAT_MOD_SPEC,
-            NAT_DIV_SPEC,
-            NAT_LE_SPEC,
-            # List
-            LIST_SPEC,
             # Vector
             VECTOR_SPEC,
             # Finite
             FIN_SPEC,
-            # String
-            UNICODE_CODE_POINT_SPEC,
-            STRING_SPEC,
             # Product
             PROD_SPEC,
             # Sigma
@@ -90,7 +69,7 @@ def create_standard_environment() -> Environment:
             QUOT_SPEC,
             QUOT_LIFT_SPEC,
             QUOT_SOUND_SPEC,
-        ]
+        ],
     )
 
 

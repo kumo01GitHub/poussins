@@ -223,8 +223,13 @@ pub(crate) fn elaborate_admitted(spec: &AdmittedSpec) -> AxiomDecl {
     }
 }
 
-/// Elaborate a [`DefinitionSpec`] into a kernel [`DefinitionDecl`].
-pub(crate) fn elaborate_definition(spec: &DefinitionSpec) -> DefinitionDecl {
+/// Elaborate a [`DefinitionSpec`] into a kernel [`DefinitionDecl`],
+/// optionally marking the declaration primitive. The `is_prim` flag is
+/// not exposed to Python: `declare_definition` fixes it to `false`,
+/// and only builders registering a primitive bundle (or restoring
+/// environment data) pass `true`. The elaborator does not decide
+/// which declarations are primitive.
+pub(crate) fn elaborate_definition(spec: &DefinitionSpec, is_prim: bool) -> DefinitionDecl {
     let params = collect_univ_level_params(&spec.ty);
     let level_params = collect_univ_level_params_into(&spec.value, &params);
     DefinitionDecl {
@@ -234,6 +239,7 @@ pub(crate) fn elaborate_definition(spec: &DefinitionSpec) -> DefinitionDecl {
         level_params,
         mutual_decls: Vec::new(),
         is_opaque: spec.is_opaque,
+        is_prim,
     }
 }
 
@@ -248,6 +254,7 @@ pub(crate) fn elaborate_theorem(spec: &TheoremSpec) -> DefinitionDecl {
         level_params,
         mutual_decls: Vec::new(),
         is_opaque: true,
+        is_prim: false,
     }
 }
 
@@ -258,9 +265,16 @@ pub(crate) fn elaborate_theorem(spec: &TheoremSpec) -> DefinitionDecl {
 /// instantiated with `Prop`), and the auxiliaries derived from each
 /// recursor (`<name>.casesOn` / `<name>.recOn`, and `<name>.indCasesOn` /
 /// `<name>.indRecOn` when large elimination applies).
+///
+/// `is_prim` optionally marks the inductive declaration primitive;
+/// generated constructors, recursors, and auxiliaries never carry the
+/// mark. The flag is not exposed to Python: `declare_inductive` fixes
+/// it to `false`, and only builders registering a primitive bundle
+/// (or restoring environment data) pass `true`.
 pub(crate) fn elaborate_inductive(
     env: &Environment,
     spec: &InductiveSpec,
+    is_prim: bool,
 ) -> Result<
     (
         InductiveDecl,
@@ -331,6 +345,7 @@ pub(crate) fn elaborate_inductive(
         rec_on_name: None,
         ind_cases_on_name: None,
         ind_rec_on_name: None,
+        is_prim,
     };
 
     let ctor_decls: Vec<ConstructorDecl> = spec
@@ -789,6 +804,7 @@ fn build_rec_on(aux_name: &str, info: &RecursorInfo) -> DefinitionDecl {
         level_params: info.decl.level_params.clone(),
         mutual_decls: Vec::new(),
         is_opaque: false,
+        is_prim: false,
     }
 }
 
@@ -863,6 +879,7 @@ fn build_cases_on(aux_name: &str, info: &RecursorInfo) -> DefinitionDecl {
         level_params: info.decl.level_params.clone(),
         mutual_decls: Vec::new(),
         is_opaque: false,
+        is_prim: false,
     }
 }
 
@@ -913,7 +930,7 @@ pub fn declare_admitted(env: &PyEnvironment, spec: &AdmittedSpec) -> PyResult<()
 pub fn declare_definition(env: &PyEnvironment, spec: &DefinitionSpec) -> PyResult<()> {
     let shared = env.shared();
     let mut guard = write_env(&shared)?;
-    let decl = elaborate_definition(spec);
+    let decl = elaborate_definition(spec, false);
     if decl.is_opaque {
         register_theorem(&mut guard, decl)?;
     } else {
@@ -940,7 +957,7 @@ pub fn declare_theorem(env: &PyEnvironment, spec: &TheoremSpec) -> PyResult<()> 
 pub fn declare_inductive(env: &PyEnvironment, spec: &InductiveSpec) -> PyResult<()> {
     let shared = env.shared();
     let mut guard = write_env(&shared)?;
-    let (ind_decl, ctor_decls, rec_decls, aux_defs) = elaborate_inductive(&guard, spec)?;
+    let (ind_decl, ctor_decls, rec_decls, aux_defs) = elaborate_inductive(&guard, spec, false)?;
     register_inductive_with_aux(&mut guard, ind_decl, ctor_decls, rec_decls, aux_defs)?;
     Ok(())
 }

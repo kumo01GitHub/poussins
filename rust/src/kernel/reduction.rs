@@ -13,13 +13,13 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal, UNICODE_CODE_POINT_MAX};
+use crate::ast::expr::{EConst, ELam, ELet, Expr, Literal};
 use crate::ast::ops::instantiate_bvar;
-use crate::ast::univ_level::UnivLevel;
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::instantiate_univ_level;
+use crate::kernel::primitive::prim::{self, dispatch, is_prim_decl};
 use crate::state::goal::LocalDecl;
 
 const MAX_WHNF_DEPTH: usize = 512;
@@ -84,80 +84,6 @@ pub(crate) fn delta(env: &Environment, c: &EConst) -> Option<Expr> {
     instantiate_univ_level(&def.value, &def.level_params, &c.levels).ok()
 }
 
-/// One-step constructor form of a `String` literal: `List.nil` for the
-/// empty string, otherwise `List.cons` with a `UnicodeCodePoint.mk` head
-/// and the remaining literal as tail. The bound proof is
-/// `Exists.intro (max - code) (Eq.refl max)`, which type-checks against
-/// `Nat.le code max` by the `Nat.add` literal acceleration in WHNF.
-pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
-    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
-    let code_point_ty = Arc::new(Expr::const_("UnicodeCodePoint", vec![]));
-    let Some((&code, rest)) = code_points.split_first() else {
-        return Arc::new(Expr::app(
-            Arc::new(Expr::const_("List.nil", type_level())),
-            code_point_ty,
-        ));
-    };
-    let max = u64::from(UNICODE_CODE_POINT_MAX);
-    let code_nat = Arc::new(Expr::lit(Literal::Nat(u64::from(code))));
-    let predicate = Arc::new(Expr::lam(
-        "k",
-        Arc::new(Expr::const_("Nat", vec![])),
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::app(
-                    Arc::new(Expr::const_("Eq", type_level())),
-                    Arc::new(Expr::const_("Nat", vec![])),
-                )),
-                Arc::new(Expr::app(
-                    Arc::new(Expr::app(
-                        Arc::new(Expr::const_("Nat.add", vec![])),
-                        Arc::clone(&code_nat),
-                    )),
-                    Arc::new(Expr::bvar(0)),
-                )),
-            )),
-            Arc::new(Expr::lit(Literal::Nat(max))),
-        )),
-    ));
-    let proof = Arc::new(Expr::app(
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::app(
-                    Arc::new(Expr::const_("Exists.intro", type_level())),
-                    Arc::new(Expr::const_("Nat", vec![])),
-                )),
-                predicate,
-            )),
-            Arc::new(Expr::lit(Literal::Nat(max - u64::from(code)))),
-        )),
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::const_("Eq.refl", type_level())),
-                Arc::new(Expr::const_("Nat", vec![])),
-            )),
-            Arc::new(Expr::lit(Literal::Nat(max))),
-        )),
-    ));
-    let head = Arc::new(Expr::app(
-        Arc::new(Expr::app(
-            Arc::new(Expr::const_("UnicodeCodePoint.mk", vec![])),
-            code_nat,
-        )),
-        proof,
-    ));
-    Arc::new(Expr::app(
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::const_("List.cons", type_level())),
-                code_point_ty,
-            )),
-            head,
-        )),
-        Arc::new(Expr::lit(Literal::String(rest.to_vec()))),
-    ))
-}
-
 /// 1-step iota reduction: recursor computation rule on a constructor major premise.
 ///
 /// Expected argument layout in `spine` (where `spine.last()` is argument 0):
@@ -191,15 +117,13 @@ pub(crate) fn iota(
     // Access major premise at logical index `major_idx` without draining `spine` yet.
     let major_pos = spine.len() - 1 - major_idx;
     let major_whnf = whnf_arc(Arc::clone(&spine[major_pos]), env, outer, inner)?;
-    let major_whnf = if let Expr::Lit(lit) = &*major_whnf {
-        match &lit.lit {
-            Literal::Nat(0) => Arc::new(Expr::const_("Nat.zero", vec![])),
-            Literal::Nat(n) => Arc::new(Expr::app(
-                Arc::new(Expr::const_("Nat.succ", vec![])),
-                Arc::new(Expr::lit(Literal::Nat(n - 1))),
-            )),
-            Literal::String(code_points) => string_literal_constructor(code_points),
-        }
+    // A primitive literal major premise peels to its one-step
+    // constructor form so the recursor rule can fire; which form
+    // that is belongs to `kernel::primitive::prim`.
+    let major_whnf = if let Expr::Lit(lit) = &*major_whnf
+        && let Some(constructor) = prim::literal_constructor(env, &lit.lit)
+    {
+        constructor
     } else {
         major_whnf
     };
@@ -340,26 +264,60 @@ fn whnf_core(
             }
             // --- Delta / Iota reduction: Constant unfolding or Recursor computation ---
             Expr::Const(ref c) => {
-                // Literal acceleration: `Nat.add` on two `Nat` literals
-                // computes directly instead of peeling `Nat.succ` through
-                // the recursor. Assumes `Nat.add` is the canonical
-                // declaration, as elsewhere in the kernel.
-                let nat_add_literals =
-                    if c.name == "Nat.add" && c.levels.is_empty() && spine.len() >= 2 {
-                        match (&*spine[spine.len() - 1], &*spine[spine.len() - 2]) {
-                            (Expr::Lit(a), Expr::Lit(b)) => match (&a.lit, &b.lit) {
-                                (Literal::Nat(a), Literal::Nat(b)) => a.checked_add(*b),
-                                _ => None,
-                            },
-                            _ => None,
+                // Primitive constructors fold to literals when their
+                // argument does. Which heads fold, and to what, is
+                // decided by `kernel::primitive::prim`; the argument
+                // is reduced only when the head is a fold target that
+                // needs it, so other heads never touch their
+                // arguments here.
+                if c.levels.is_empty() {
+                    let folded = prim::fold_constructor(env, &c.name, || match spine.last() {
+                        Some(arg) => whnf_arc(Arc::clone(arg), env, outer, inner).map(Some),
+                        None => Ok(None),
+                    })?;
+                    if let Some((folded, consumed)) = folded {
+                        for _ in 0..consumed {
+                            spine.pop();
                         }
-                    } else {
-                        None
-                    };
-                if let Some(sum) = nat_add_literals {
-                    spine.pop();
-                    spine.pop();
-                    curr = Arc::new(Expr::lit(Literal::Nat(sum)));
+                        curr = folded;
+                        reduced_any = true;
+                        continue;
+                    }
+                }
+                // Primitive acceleration: a closed primitive operation
+                // computes directly instead of peeling constructors
+                // through its definition. It fires only when the
+                // declaration carries `is_prim`; see
+                // `kernel::primitive::prim` for the full rule. Arguments
+                // are reduced to WHNF in logical order and the leading
+                // literal prefix is dispatched; extraction stops at the
+                // first argument that does not reduce to a literal.
+                // Each examined argument's WHNF form is written back
+                // into its spine slot, so when acceleration does not
+                // fire the fallback reduction reuses it instead of
+                // recomputing the original argument.
+                let accelerated = if c.levels.is_empty() && is_prim_decl(env, &c.name) {
+                    let mut values: Vec<Literal> = Vec::new();
+                    for slot in (0..spine.len()).rev() {
+                        let arg_whnf = whnf_arc(Arc::clone(&spine[slot]), env, outer, inner)?;
+                        if !Arc::ptr_eq(&spine[slot], &arg_whnf) {
+                            spine[slot] = Arc::clone(&arg_whnf);
+                            reduced_any = true;
+                        }
+                        let Expr::Lit(lit) = &*arg_whnf else {
+                            break;
+                        };
+                        values.push(lit.lit.clone());
+                    }
+                    dispatch(&c.name, &values).map(|value| (values.len(), value))
+                } else {
+                    None
+                };
+                if let Some((consumed, value)) = accelerated {
+                    for _ in 0..consumed {
+                        spine.pop();
+                    }
+                    curr = value;
                     reduced_any = true;
                 } else if let Some(unfolded) = delta(env, c) {
                     curr = Arc::new(unfolded);

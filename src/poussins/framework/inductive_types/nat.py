@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from ...core import Expr, app, const_
+from ...core import Expr, app, const_, lit
 from ...library import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
@@ -39,6 +39,24 @@ class Nat(Inductive):
                 expr = Nat.succ(expr).value
             value = expr
         super().__init__(value)
+
+    @classmethod
+    def lit(cls, value: int) -> Nat:
+        """Write a Nat literal from a Python int.
+
+        The literal only types in an environment where ``Nat`` was
+        registered as primitive through the Nat bundle (as in the
+        standard environment). In a non-primitive environment it is
+        an error; there is no fallback to constructor form. Use
+        ``Nat(value)`` for ordinary constructor-form construction.
+        """
+        return cls(lit(value, as_="Nat"))
+
+    # ``declare`` is inherited from ``Inductive``: it registers the
+    # ordinary, non-primitive ``Nat`` from ``NAT_SPEC``. Primitive
+    # ``Nat`` is only available by naming the bundle separately,
+    # ``environment(primitives=[NAT_PRIMITIVE])``; a specification
+    # carries no primitive information.
 
     @classmethod
     def zero(cls) -> Nat:

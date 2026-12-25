@@ -1,8 +1,8 @@
 """String: public-facing string DSL.
 
 ``String`` is a list of ``UnicodeCodePoint`` values, matching Python
-``str`` values (including lone surrogates). A Python string literal is
-the compact representation of the constructor form.
+``str`` values (including lone surrogates). A Python string is the
+compact literal representation of the constructor form.
 """
 
 from __future__ import annotations
@@ -40,19 +40,19 @@ def _le_max_proof(code: int) -> Expr:
         app(
             const_("Eq", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
-            app(const_("Nat.add"), lit(code), "k"),
-            lit(UNICODE_CODE_POINT_MAX),
+            app(const_("Nat.add"), lit(code, as_="Nat"), "k"),
+            lit(UNICODE_CODE_POINT_MAX, as_="Nat"),
         ),
     )
     return app(
         const_("Exists.intro", univ_levels=(SORT_TYPE.level,)),
         const_("Nat"),
         predicate,
-        lit(UNICODE_CODE_POINT_MAX - code),
+        lit(UNICODE_CODE_POINT_MAX - code, as_="Nat"),
         app(
             const_("Eq.refl", univ_levels=(SORT_TYPE.level,)),
             const_("Nat"),
-            lit(UNICODE_CODE_POINT_MAX),
+            lit(UNICODE_CODE_POINT_MAX, as_="Nat"),
         ),
     )
 
@@ -88,7 +88,7 @@ class UnicodeCodePoint(Inductive):
     - ``UnicodeCodePoint("c")``: a variable.
     - ``UnicodeCodePoint(expr, le_max=proof)``: built from a Nat
       expression (``Inductive`` or ``Expr``) whose value is not a
-      concrete literal; the constraint proof must be supplied, since
+      concrete value; the constraint proof must be supplied, since
       it cannot be computed from a variable.
     """
 
@@ -120,7 +120,7 @@ class UnicodeCodePoint(Inductive):
                 if not isinstance(expr.lit, int):
                     raise TypeError(
                         "UnicodeCodePoint expression must be a Nat literal, "
-                        "got a string literal."
+                        "got a String literal."
                     )
                 code = expr.lit
             else:
@@ -132,7 +132,7 @@ class UnicodeCodePoint(Inductive):
                     f"Unicode code point must be in "
                     f"0..0x{UNICODE_CODE_POINT_MAX:X}, got {code}."
                 )
-            value_expr: Expr = lit(code)
+            value_expr: Expr = lit(code, as_="Nat")
             proof_expr = (
                 self.to_expr(le_max) if le_max is not None else _le_max_proof(code)
             )
@@ -160,6 +160,9 @@ class UnicodeCodePoint(Inductive):
             ),
         )
 
+    # ``declare`` is inherited from ``Inductive``: it registers the
+    # ordinary, non-primitive ``UnicodeCodePoint`` from its spec.
+
     @classmethod
     def mk(
         cls,
@@ -185,8 +188,7 @@ class String(Inductive):
     """Immutable wrapper for string expressions.
 
     ``String("s")`` is a variable, like the other inductive wrappers;
-    use ``String.literal("hello")`` (alias ``String.lit``) for a
-    string literal.
+    use ``String.lit("hello")`` to write a string literal.
     """
 
     @classmethod
@@ -204,11 +206,12 @@ class String(Inductive):
         return SORT_TYPE.level
 
     @classmethod
-    def literal(cls, value: str) -> String:
-        """Construct a string literal from a Python string."""
-        return cls(lit(value))
+    def lit(cls, value: str) -> String:
+        """Write a string literal from a Python string."""
+        return cls(lit(value, as_="String"))
 
     @classmethod
-    def lit(cls, value: str) -> String:
-        """Construct a string literal; alias of ``literal``."""
-        return cls.literal(value)
+    def literal(cls, value: str) -> String:
+        """Write a string literal; alias of ``lit``."""
+        return cls.lit(value)
+

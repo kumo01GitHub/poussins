@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::{PyAny, PyBool, PyInt, PyString};
 
 use crate::ast::expr::{Expr, ExprInput, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
@@ -23,10 +24,56 @@ pub fn free_var(name: String) -> Expr {
     Expr::fvar(name)
 }
 
-/// Build a literal expression.
+/// Build a literal expression. `as_` designates the literal
+/// type explicitly by name; there is no inference from the Python
+/// value (for example `lit(3, as_="Nat")` or `lit("s", as_="String")`).
+/// The value is validated against the designated
+/// type; `bool` is rejected even though it is an `int` subclass in
+/// Python. The literal only types in an environment where the
+/// matching type declaration is primitive.
 #[pyfunction]
-pub fn lit(value: Literal) -> Expr {
-    Expr::lit(value)
+#[pyo3(signature = (value, *, as_))]
+pub fn lit(value: &Bound<'_, PyAny>, as_: String) -> PyResult<Expr> {
+    let literal = match as_.as_str() {
+        "Nat" => {
+            if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyInt>() {
+                return Err(PyTypeError::new_err(
+                    "Expected int for a Nat literal, got a non-int value",
+                ));
+            }
+            let value = value.extract::<u64>().map_err(|_| {
+                PyValueError::new_err(
+                    "Natural number literal must be a non-negative integer within u64 range.",
+                )
+            })?;
+            Literal::Nat(value)
+        }
+        "Int" => {
+            if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyInt>() {
+                return Err(PyTypeError::new_err(
+                    "Expected int for an Int literal, got a non-int value",
+                ));
+            }
+            let value = value.extract::<i64>().map_err(|_| {
+                PyValueError::new_err("Int literal must be an integer within i64 range.")
+            })?;
+            Literal::Int(value)
+        }
+        "String" => {
+            if !value.is_instance_of::<PyString>() {
+                return Err(PyTypeError::new_err(
+                    "Expected str for a String literal, got a non-str value",
+                ));
+            }
+            value.extract::<Literal>()?
+        }
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "Unknown literal type '{other}'; expected \"Nat\", \"Int\", or \"String\""
+            )));
+        }
+    };
+    Ok(Expr::lit(literal))
 }
 
 /// Shorthand alias for `free_var`.
@@ -146,4 +193,187 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pi, m)?)?;
     m.add_function(wrap_pyfunction!(const_, m)?)?;
     Ok(())
+}
+
+/// Expression-construction helpers for the bundle specifications in
+/// `builders::preset`. The preset modules only hold the `Spec`
+/// definitions themselves; building the expressions inside them is
+/// builder work and lives here, with the other expression builders.
+pub(crate) mod spec_expr {
+    use std::sync::Arc;
+
+    use crate::ast::expr::Expr;
+    use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, build_app};
+    use crate::ast::univ_level::UnivLevel;
+    use crate::elaborator::declaration::{cases_on_name, rec_name};
+
+    pub(crate) fn sort_prop() -> Expr {
+        Expr::sort(UnivLevel::zero())
+    }
+
+    pub(crate) fn sort_type() -> Expr {
+        Expr::sort(UnivLevel::succ(Arc::new(UnivLevel::zero())))
+    }
+
+    pub(crate) fn type_level() -> UnivLevel {
+        UnivLevel::succ(Arc::new(UnivLevel::zero()))
+    }
+
+    pub(crate) fn const_(name: &str) -> Expr {
+        Expr::const_(name, vec![])
+    }
+
+    pub(crate) fn const_at(name: &str, levels: Vec<UnivLevel>) -> Expr {
+        Expr::const_(name, levels)
+    }
+
+    pub(crate) fn fvar(name: &str) -> Expr {
+        Expr::fvar(name)
+    }
+
+    pub(crate) fn app(head: Expr, args: Vec<Expr>) -> Expr {
+        build_app(head, args)
+    }
+
+    pub(crate) fn pi(binders: Vec<(&str, Expr)>, body: Expr) -> Expr {
+        let binders: Vec<(String, Expr)> = binders
+            .into_iter()
+            .map(|(name, ty)| (name.to_string(), ty))
+            .collect();
+        abstract_pi_telescope(&binders, body)
+    }
+
+    pub(crate) fn lam(binders: Vec<(&str, Expr)>, body: Expr) -> Expr {
+        let binders: Vec<(String, Expr)> = binders
+            .into_iter()
+            .map(|(name, ty)| (name.to_string(), ty))
+            .collect();
+        abstract_lam_telescope(&binders, body)
+    }
+
+    pub(crate) fn sort_u() -> Expr {
+        Expr::sort(UnivLevel::param("u"))
+    }
+
+    pub(crate) fn level_u() -> Vec<UnivLevel> {
+        vec![UnivLevel::param("u")]
+    }
+
+    pub(crate) fn sort_v() -> Expr {
+        Expr::sort(UnivLevel::param("v"))
+    }
+
+    pub(crate) fn level_uv() -> Vec<UnivLevel> {
+        vec![UnivLevel::param("u"), UnivLevel::param("v")]
+    }
+
+    pub(crate) fn univ_max_u_v() -> UnivLevel {
+        UnivLevel::max(
+            Arc::new(UnivLevel::param("u")),
+            Arc::new(UnivLevel::param("v")),
+        )
+    }
+
+    pub(crate) fn nat_ty() -> Expr {
+        const_("Nat")
+    }
+
+    pub(crate) fn nat_binary_ty() -> Expr {
+        pi(vec![("n", nat_ty()), ("m", nat_ty())], nat_ty())
+    }
+
+    pub(crate) fn nat_motive() -> Expr {
+        lam(vec![("_", nat_ty())], nat_ty())
+    }
+
+    pub(crate) fn nat_rec(zero_case: Expr, succ_case: Expr, major: Expr) -> Expr {
+        app(
+            const_at(&rec_name("Nat"), vec![type_level()]),
+            vec![nat_motive(), zero_case, succ_case, major],
+        )
+    }
+
+    pub(crate) fn nat_succ(expr: Expr) -> Expr {
+        app(const_("Nat.succ"), vec![expr])
+    }
+
+    pub(crate) fn nat_cases_on(major: Expr, zero_case: Expr, succ_case: Expr) -> Expr {
+        nat_cases_on_to(nat_ty(), major, zero_case, succ_case)
+    }
+
+    pub(crate) fn nat_cases_on_to(
+        result: Expr,
+        major: Expr,
+        zero_case: Expr,
+        succ_case: Expr,
+    ) -> Expr {
+        app(
+            const_at(&cases_on_name("Nat"), vec![type_level()]),
+            vec![
+                lam(vec![("_", nat_ty())], result),
+                major,
+                zero_case,
+                succ_case,
+            ],
+        )
+    }
+
+    pub(crate) fn int_ty() -> Expr {
+        const_("Int")
+    }
+
+    pub(crate) fn int_binary_ty() -> Expr {
+        pi(vec![("a", int_ty()), ("b", int_ty())], int_ty())
+    }
+
+    pub(crate) fn int_cases_on(major: Expr, of_nat_case: Expr, neg_succ_case: Expr) -> Expr {
+        int_cases_on_to(int_ty(), major, of_nat_case, neg_succ_case)
+    }
+
+    pub(crate) fn int_cases_on_to(
+        result: Expr,
+        major: Expr,
+        of_nat_case: Expr,
+        neg_succ_case: Expr,
+    ) -> Expr {
+        app(
+            const_at(&cases_on_name("Int"), vec![type_level()]),
+            vec![
+                lam(vec![("_", int_ty())], result),
+                major,
+                of_nat_case,
+                neg_succ_case,
+            ],
+        )
+    }
+
+    pub(crate) fn code_point_ty() -> Expr {
+        const_("UnicodeCodePoint")
+    }
+
+    pub(crate) fn string_ty() -> Expr {
+        const_("String")
+    }
+
+    pub(crate) fn list_code_point_ty() -> Expr {
+        app(const_at("List", vec![type_level()]), vec![code_point_ty()])
+    }
+
+    pub(crate) fn list_rec(
+        motive_result: Expr,
+        nil_case: Expr,
+        cons_case: Expr,
+        major: Expr,
+    ) -> Expr {
+        app(
+            const_at(&rec_name("List"), vec![type_level(), type_level()]),
+            vec![
+                code_point_ty(),
+                lam(vec![("_", list_code_point_ty())], motive_result),
+                nil_case,
+                cons_case,
+                major,
+            ],
+        )
+    }
 }

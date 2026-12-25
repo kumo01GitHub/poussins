@@ -1,5 +1,6 @@
 //! Bidirectional conversion between `Environment` and its tuple data form.
 
+use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
 
 use crate::environment::declaration::Declaration;
@@ -18,7 +19,8 @@ use crate::environment::environment::{Environment, PyEnvironment};
 // (constructors, recursors, `casesOn` / `recOn` / `indCasesOn` /
 // `indRecOn`) are excluded via the
 // metadata on `InductiveDecl`, never by name guessing, and regenerated on
-// restore.
+// restore. Inductive and definition entries carry a trailing `is_prim`
+// field so primitive declarations survive a round trip.
 
 use std::collections::HashSet;
 
@@ -93,6 +95,7 @@ pub(crate) fn py_environment_to_data(py: Python<'_>, env: &PyEnvironment) -> PyR
                     text_field(py, &ind.name)?,
                     expr::to_py_data(py, &ind.ty)?,
                     PyTuple::new(py, constructors)?.unbind().into_any(),
+                    ind.is_prim.into_py_any(py)?,
                 ]
             }
             Declaration::Axiom(axiom) => vec![
@@ -100,19 +103,25 @@ pub(crate) fn py_environment_to_data(py: Python<'_>, env: &PyEnvironment) -> PyR
                 text_field(py, &axiom.name)?,
                 expr::to_py_data(py, &axiom.ty)?,
             ],
-            Declaration::Definition(definition) => vec![
-                text_field(
-                    py,
-                    if definition.is_opaque {
-                        "theorem"
-                    } else {
-                        "definition"
-                    },
-                )?,
-                text_field(py, &definition.name)?,
-                expr::to_py_data(py, &definition.ty)?,
-                expr::to_py_data(py, &definition.value)?,
-            ],
+            Declaration::Definition(definition) => {
+                let mut fields = vec![
+                    text_field(
+                        py,
+                        if definition.is_opaque {
+                            "theorem"
+                        } else {
+                            "definition"
+                        },
+                    )?,
+                    text_field(py, &definition.name)?,
+                    expr::to_py_data(py, &definition.ty)?,
+                    expr::to_py_data(py, &definition.value)?,
+                ];
+                if !definition.is_opaque {
+                    fields.push(definition.is_prim.into_py_any(py)?);
+                }
+                fields
+            }
             // Constructors and recursors only exist as generated
             // declarations of an inductive, handled above.
             Declaration::Constructor(_) | Declaration::Recursor(_) => continue,
@@ -139,7 +148,7 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
         };
         let kind = field(0)?.extract::<String>()?;
         match kind.as_str() {
-            "inductive" if fields.len() == 4 => {
+            "inductive" if fields.len() == 5 => {
                 let constructors = field(3)?
                     .extract::<Vec<Py<PyAny>>>()?
                     .iter()
@@ -159,7 +168,9 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                     ty: expr::from_py_data(field(2)?)?,
                     constructors,
                 };
-                let (ind_decl, ctor_decls, rec_decls, aux_defs) = elaborate_inductive(&env, &spec)?;
+                let is_prim = field(4)?.extract::<bool>()?;
+                let (ind_decl, ctor_decls, rec_decls, aux_defs) =
+                    elaborate_inductive(&env, &spec, is_prim)?;
                 register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decls, aux_defs)?;
             }
             "axiom" if fields.len() == 3 => {
@@ -176,14 +187,15 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                 };
                 register_axiom(&mut env, elaborate_admitted(&spec))?;
             }
-            "definition" if fields.len() == 4 => {
+            "definition" if fields.len() == 5 => {
                 let spec = DefinitionSpec {
                     name: field(1)?.extract()?,
                     ty: expr::from_py_data(field(2)?)?,
                     value: expr::from_py_data(field(3)?)?,
                     is_opaque: false,
                 };
-                register_definition(&mut env, elaborate_definition(&spec))?;
+                let is_prim = field(4)?.extract::<bool>()?;
+                register_definition(&mut env, elaborate_definition(&spec, is_prim))?;
             }
             "theorem" if fields.len() == 4 => {
                 let spec = TheoremSpec {
