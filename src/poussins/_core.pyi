@@ -86,7 +86,7 @@ class EMVar:
     @property
     def id(self) -> str: ...
 
-Literal = int | str
+Literal = int | float | str
 Expr = (
     ESort
     | EFVar
@@ -111,7 +111,7 @@ def var(name: str) -> EFVar: ...
 def free_var(name: str) -> EFVar: ...
 def app(fn: Expr | str, *args: Expr | str) -> Expr: ...
 def lit(
-    value: Literal, *, as_: LiteralType["Nat", "Int", "String"]
+    value: Literal, *, as_: LiteralType["Nat", "Int", "Float", "String"]
 ) -> ELit: ...
 def lam(binders: Sequence[tuple[str, Expr | str]], body: Expr | str) -> ELam: ...
 def let_(
@@ -167,6 +167,7 @@ def _set_log_emitter(
 NAT_PRIMITIVE: Final[str]
 STRING_PRIMITIVE: Final[str]
 INT_PRIMITIVE: Final[str]
+FLOAT_PRIMITIVE: Final[str]
 
 def environment(
     specs: Iterable[
@@ -373,6 +374,12 @@ INT_MOD_SPEC: Final[DefinitionSpec]
 INT_DIV_SPEC: Final[DefinitionSpec]
 INT_PY_DIV_SPEC: Final[DefinitionSpec]
 INT_PY_MOD_SPEC: Final[DefinitionSpec]
+BOOL_SPEC: Final[InductiveSpec]
+FLOAT_SPEC: Final[InductiveSpec]
+FLOAT_ADD_SPEC: Final[DefinitionSpec]
+FLOAT_SUB_SPEC: Final[DefinitionSpec]
+FLOAT_MUL_SPEC: Final[DefinitionSpec]
+FLOAT_DIV_SPEC: Final[DefinitionSpec]
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -566,6 +573,7 @@ __all__ = [
     "NAT_PRIMITIVE",
     "STRING_PRIMITIVE",
     "INT_PRIMITIVE",
+    "FLOAT_PRIMITIVE",
     "EQ_SPEC",
     "EXISTS_SPEC",
     "LIST_SPEC",
@@ -590,6 +598,12 @@ __all__ = [
     "INT_DIV_SPEC",
     "INT_PY_DIV_SPEC",
     "INT_PY_MOD_SPEC",
+    "BOOL_SPEC",
+    "FLOAT_SPEC",
+    "FLOAT_ADD_SPEC",
+    "FLOAT_SUB_SPEC",
+    "FLOAT_MUL_SPEC",
+    "FLOAT_DIV_SPEC",
     # ProofManager class
     "ProofManager",
     # Error classes

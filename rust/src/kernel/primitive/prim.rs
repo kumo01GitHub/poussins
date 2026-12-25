@@ -23,7 +23,7 @@ use crate::ast::expr::{Expr, Literal};
 use crate::environment::environment::Environment;
 use crate::state::goal::LocalDecl;
 
-use super::{int, nat, string};
+use super::{float, int, nat, string};
 
 /// One accelerated operation in the closed primitive set.
 pub(crate) struct PrimOp {
@@ -62,6 +62,7 @@ pub(crate) fn dispatch(name: &str, values: &[Literal]) -> Option<Arc<Expr>> {
     let op = nat::OPS
         .iter()
         .chain(int::OPS.iter())
+        .chain(float::OPS.iter())
         .chain(string::OPS.iter())
         .find(|op| op.name == name)?;
     (op.eval)(values)
@@ -69,9 +70,9 @@ pub(crate) fn dispatch(name: &str, values: &[Literal]) -> Option<Arc<Expr>> {
 
 /// Whether two literals are definitionally equal: the root
 /// declaration must be primitive in `env`, and the payloads equal.
-/// Payload equality is kind-agnostic today; a future kind whose
-/// payload equality is not definitional equality (for example a
-/// float NaN) would dispatch per kind here instead.
+/// Payload equality is bit equality for a float payload: NaN
+/// payloads and the sign of zero are distinguished here, while the
+/// comparison operations give them Python semantics.
 pub(crate) fn is_def_eq_literal(env: &Environment, l1: &Literal, l2: &Literal) -> bool {
     is_prim(env, l1) && l1 == l2
 }
@@ -93,6 +94,7 @@ pub(crate) fn is_literal_equivalent(
     match lit {
         Literal::Nat(n) => nat::is_literal_equivalent(*n, expr, env, local_context),
         Literal::Int(value) => int::is_literal_equivalent(*value, expr, env, local_context),
+        Literal::Float(bits) => float::is_literal_equivalent(*bits, expr, env, local_context),
         Literal::String(code_points) => {
             string::is_literal_equivalent(code_points, expr, env, local_context)
         }
@@ -109,6 +111,7 @@ pub(crate) fn literal_constructor(env: &Environment, lit: &Literal) -> Option<Ar
     Some(match lit {
         Literal::Nat(n) => nat::nat_literal_constructor(*n),
         Literal::Int(value) => int::int_literal_constructor(*value),
+        Literal::Float(bits) => float::float_literal_constructor(*bits),
         Literal::String(code_points) => string::string_literal_constructor(code_points),
     })
 }
@@ -116,21 +119,23 @@ pub(crate) fn literal_constructor(env: &Environment, lit: &Literal) -> Option<Ar
 /// Fold a primitive constructor application to a literal:
 /// `Nat.succ` of a literal is the next literal, `Int.ofNat n` is
 /// literal `n`, and so on. Returns the folded literal and how many
-/// spine arguments it consumes. `arg_whnf` reduces the first
-/// argument and is called only when `name` is a fold target that
-/// needs its argument, so non-target heads never touch their
-/// arguments. `None` leaves the constructor form untouched (not a
-/// target, no argument, argument not a literal, or result outside
-/// the payload range).
+/// spine arguments it consumes. `args_whnf` reduces the first
+/// `count` arguments in logical order and is called only when
+/// `name` is a fold target that needs its arguments, so non-target
+/// heads never touch their arguments. `None` leaves the
+/// constructor form untouched (not a target, missing argument,
+/// argument not a literal, or result outside the payload range).
 pub(crate) fn fold_constructor<E>(
     env: &Environment,
     name: &str,
-    arg_whnf: impl FnOnce() -> Result<Option<Arc<Expr>>, E>,
+    args_whnf: impl FnOnce(usize) -> Result<Vec<Option<Arc<Expr>>>, E>,
 ) -> Result<Option<(Arc<Expr>, usize)>, E> {
     if nat::is_fold_target(env, name) {
-        nat::fold_constructor(name, arg_whnf)
+        nat::fold_constructor(name, args_whnf)
     } else if int::is_fold_target(env, name) {
-        int::fold_constructor(name, arg_whnf)
+        int::fold_constructor(name, args_whnf)
+    } else if float::is_fold_target(env, name) {
+        float::fold_constructor(name, args_whnf)
     } else {
         Ok(None)
     }

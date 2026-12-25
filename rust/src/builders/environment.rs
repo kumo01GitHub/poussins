@@ -20,7 +20,7 @@ use crate::environment::environment::{Environment, PyEnvironment};
 use crate::error::KernelError;
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
-use super::primitive::{int, nat, string};
+use super::primitive::{float, int, nat, string};
 
 /// Bundle name for the primitive `Nat` declarations. The bundle-name
 /// constants are part of the `environment` argument vocabulary:
@@ -34,6 +34,9 @@ pub(crate) const STRING_PRIMITIVE: &str = "string";
 
 /// Bundle name for the primitive `Int` declarations.
 pub(crate) const INT_PRIMITIVE: &str = "int";
+
+/// Bundle name for the primitive `Float` declarations.
+pub(crate) const FLOAT_PRIMITIVE: &str = "float";
 
 /// One entry of a primitive bundle: a preset specification and
 /// whether registering it marks the declaration primitive. The
@@ -57,6 +60,7 @@ fn bundle(name: &str) -> Option<Vec<BundleEntry>> {
         NAT_PRIMITIVE => Some(nat::bundle()),
         STRING_PRIMITIVE => Some(string::bundle()),
         INT_PRIMITIVE => Some(int::bundle()),
+        FLOAT_PRIMITIVE => Some(float::bundle()),
         _ => None,
     }
 }
@@ -142,8 +146,7 @@ fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), Ke
 /// Build an environment from ordinary declaration specifications
 /// and, separately, named primitive bundles.
 ///
-/// `primitives` contains bundle-name constants (`NAT_PRIMITIVE`,
-/// `STRING_PRIMITIVE`, `INT_PRIMITIVE`), never specifications. Keeping the two
+/// `primitives` contains bundle-name constants, never specifications. Keeping the two
 /// arguments structurally separate is what lets Rust distinguish a
 /// primitive bundle from an ordinary spec: a spec carries no
 /// primitive information, and only the builder registering a named
@@ -219,5 +222,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NAT_PRIMITIVE", NAT_PRIMITIVE)?;
     m.add("STRING_PRIMITIVE", STRING_PRIMITIVE)?;
     m.add("INT_PRIMITIVE", INT_PRIMITIVE)?;
+    m.add("FLOAT_PRIMITIVE", FLOAT_PRIMITIVE)?;
     Ok(())
 }

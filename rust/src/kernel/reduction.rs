@@ -271,9 +271,22 @@ fn whnf_core(
                 // needs it, so other heads never touch their
                 // arguments here.
                 if c.levels.is_empty() {
-                    let folded = prim::fold_constructor(env, &c.name, || match spine.last() {
-                        Some(arg) => whnf_arc(Arc::clone(arg), env, outer, inner).map(Some),
-                        None => Ok(None),
+                    let folded = prim::fold_constructor(env, &c.name, |count| {
+                        // Spine slots are in reverse logical order:
+                        // the last slot is the first argument.
+                        let mut args = Vec::with_capacity(count);
+                        for i in 0..count {
+                            match spine.len().checked_sub(1 + i) {
+                                Some(slot) => args.push(Some(whnf_arc(
+                                    Arc::clone(&spine[slot]),
+                                    env,
+                                    outer,
+                                    inner,
+                                )?)),
+                                None => args.push(None),
+                            }
+                        }
+                        Ok(args)
                     })?;
                     if let Some((folded, consumed)) = folded {
                         for _ in 0..consumed {

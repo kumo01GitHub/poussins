@@ -13,6 +13,7 @@ use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::equality::is_def_eq_univ_level;
+use crate::kernel::primitive::float::float_literal_constructor;
 use crate::kernel::primitive::int::int_literal_constructor;
 use crate::kernel::primitive::prim::{is_prim, is_prim_decl};
 use crate::kernel::primitive::string::string_literal_constructor;
@@ -64,6 +65,20 @@ pub(crate) fn unify_arc(
     let rhs_whnf = whnf_arc(&rhs_inst, env, snapshot)?;
     if Arc::ptr_eq(&lhs_whnf, &rhs_whnf) || *lhs_whnf == *rhs_whnf {
         return Ok(true);
+    }
+
+    // A `Float` literal unifies with its constructor form,
+    // mirroring kernel definitional equality, when `Float` is
+    // primitive in this environment.
+    for (literal_side, other) in [(&lhs_whnf, &rhs_whnf), (&rhs_whnf, &lhs_whnf)] {
+        if let Expr::Lit(lit) = &**literal_side
+            && let Literal::Float(bits) = &lit.lit
+            && is_prim_decl(env, "Float")
+            && !matches!(&**other, Expr::Lit(_))
+        {
+            let constructor = float_literal_constructor(*bits);
+            return unify_arc(&constructor, other, env, snapshot);
+        }
     }
 
     // An `Int` literal unifies with its constructor form, mirroring
@@ -158,6 +173,7 @@ fn unify_literal(env: &Environment, l1: &Literal, l2: &Literal) -> Result<bool, 
     match (l1, l2) {
         (Literal::Nat(a), Literal::Nat(b)) => Ok(a == b),
         (Literal::Int(a), Literal::Int(b)) => Ok(a == b),
+        (Literal::Float(a), Literal::Float(b)) => Ok(a == b),
         (Literal::String(a), Literal::String(b)) => Ok(a == b),
         _ => Ok(false),
     }
@@ -248,7 +264,7 @@ fn occurs_inner(
                 || occurs_inner(target_goal_id, &let_expr.body, snapshot, visited)?,
         ),
         Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::Int(_) | Literal::String(_) => Ok(false),
+            Literal::Nat(_) | Literal::Int(_) | Literal::Float(_) | Literal::String(_) => Ok(false),
         },
     }
 }

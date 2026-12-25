@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBool, PyInt, PyString};
+use pyo3::types::{PyAny, PyBool, PyFloat, PyInt, PyString};
 
 use crate::ast::expr::{Expr, ExprInput, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
@@ -59,6 +59,16 @@ pub fn lit(value: &Bound<'_, PyAny>, as_: String) -> PyResult<Expr> {
             })?;
             Literal::Int(value)
         }
+        "Float" => {
+            // Strictly a Python `float`: an `int` is a different
+            // type here and is not converted.
+            if !value.is_instance_of::<PyFloat>() {
+                return Err(PyTypeError::new_err(
+                    "Expected float for a Float literal, got a non-float value",
+                ));
+            }
+            Literal::Float(value.extract::<f64>()?.to_bits())
+        }
         "String" => {
             if !value.is_instance_of::<PyString>() {
                 return Err(PyTypeError::new_err(
@@ -69,7 +79,7 @@ pub fn lit(value: &Bound<'_, PyAny>, as_: String) -> PyResult<Expr> {
         }
         other => {
             return Err(PyValueError::new_err(format!(
-                "Unknown literal type '{other}'; expected \"Nat\", \"Int\", or \"String\""
+                "Unknown literal type '{other}'; expected a supported literal type name"
             )));
         }
     };
@@ -344,6 +354,45 @@ pub(crate) mod spec_expr {
                 of_nat_case,
                 neg_succ_case,
             ],
+        )
+    }
+
+    pub(crate) fn bool_ty() -> Expr {
+        const_("Bool")
+    }
+
+    pub(crate) fn bool_cases_on_to(
+        result: Expr,
+        major: Expr,
+        true_case: Expr,
+        false_case: Expr,
+    ) -> Expr {
+        app(
+            const_at(&cases_on_name("Bool"), vec![type_level()]),
+            vec![
+                lam(vec![("_", bool_ty())], result),
+                major,
+                true_case,
+                false_case,
+            ],
+        )
+    }
+
+    pub(crate) fn float_ty() -> Expr {
+        const_("Float")
+    }
+
+    pub(crate) fn float_cases_on_to(result: Expr, major: Expr, mk_case: Expr) -> Expr {
+        app(
+            const_at(&cases_on_name("Float"), vec![type_level()]),
+            vec![lam(vec![("_", float_ty())], result), major, mk_case],
+        )
+    }
+
+    pub(crate) fn nat_rec_to(motive: Expr, zero_case: Expr, succ_case: Expr, major: Expr) -> Expr {
+        app(
+            const_at(&rec_name("Nat"), vec![type_level()]),
+            vec![motive, zero_case, succ_case, major],
         )
     }
 

@@ -67,6 +67,10 @@ pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny
                 "lit_int".into_pyobject(py)?.unbind().into_any(),
                 (*value).into_pyobject(py)?.unbind().into_any(),
             ],
+            Literal::Float(bits) => vec![
+                "lit_float".into_pyobject(py)?.unbind().into_any(),
+                (*bits).into_pyobject(py)?.unbind().into_any(),
+            ],
             Literal::String(value) => vec![
                 "lit_string".into_pyobject(py)?.unbind().into_any(),
                 PyTuple::new(py, value.iter().copied())?.unbind().into_any(),
@@ -135,6 +139,9 @@ pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
         }
         "lit_int" if fields.len() == 2 => {
             Ok(Expr::lit(Literal::Int(fields[1].bind(py).extract()?)))
+        }
+        "lit_float" if fields.len() == 2 => {
+            Ok(Expr::lit(Literal::Float(fields[1].bind(py).extract()?)))
         }
         "lit_string" if fields.len() == 2 => {
             let code_points = fields[1].bind(py).extract::<Vec<u32>>()?;

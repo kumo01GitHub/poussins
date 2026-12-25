@@ -3,7 +3,7 @@ use std::{fmt, fmt::Display};
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBool, PyBytes, PyInt, PyString};
+use pyo3::types::{PyAny, PyBool, PyBytes, PyFloat, PyInt, PyString};
 
 use super::univ_level;
 
@@ -25,6 +25,11 @@ pub const UNICODE_CODE_POINT_MAX: u32 = 0x10_FFFF;
 pub enum Literal {
     Nat(u64),
     Int(i64),
+    /// A `Float` literal payload: the binary64 bit pattern, held as
+    /// bits so payload equality is bit equality (NaN payloads and
+    /// the sign of zero are distinguished definitionally; the
+    /// comparison operations give them Python semantics).
+    Float(u64),
     /// A `String` literal payload: a sequence of Unicode code points, each
     /// `<= UNICODE_CODE_POINT_MAX`. This is the compact representation of
     /// `List UnicodeCodePoint` constructor form.
@@ -37,6 +42,7 @@ impl Literal {
         match self {
             Self::Nat(_) => "Nat",
             Self::Int(_) => "Int",
+            Self::Float(_) => "Float",
             Self::String(_) => "String",
         }
     }
@@ -89,6 +95,7 @@ impl PartialEq for Literal {
         match (self, other) {
             (Self::Nat(a), Self::Nat(b)) => a == b,
             (Self::Int(a), Self::Int(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a == b,
             (Self::String(a), Self::String(b)) => a == b,
             _ => false,
         }
@@ -102,6 +109,7 @@ impl Display for Literal {
         match self {
             Literal::Nat(n) => write!(f, "Nat({n})"),
             Literal::Int(n) => write!(f, "Int({n})"),
+            Literal::Float(bits) => write!(f, "Float({:?})", f64::from_bits(*bits)),
             Literal::String(s) => write!(f, "String({})", format_code_points(s)),
         }
     }
@@ -116,6 +124,7 @@ impl<'py> IntoPyObject<'py> for Literal {
         match self {
             Literal::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
             Literal::Int(val) => Ok(val.into_pyobject(py)?.into_any()),
+            Literal::Float(bits) => Ok(f64::from_bits(bits).into_pyobject(py)?.into_any()),
             Literal::String(val) => code_points_to_py(py, &val),
         }
     }
@@ -127,7 +136,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
     fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
         if ob.is_instance_of::<PyBool>() {
             Err(PyTypeError::new_err(
-                "Expected int (non-negative) or str for a literal, got bool",
+                "Expected int (non-negative), float, or str for a literal, got bool",
             ))
         } else if ob.is_instance_of::<PyInt>() {
             let val = ob.extract::<u64>().map_err(|_| {
@@ -136,12 +145,14 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
                 )
             })?;
             Ok(Literal::Nat(val))
+        } else if ob.is_instance_of::<PyFloat>() {
+            Ok(Literal::Float(ob.extract::<f64>()?.to_bits()))
         } else if ob.is_instance_of::<PyString>() {
             Ok(Literal::String(code_points_from_py(&ob)?))
         } else {
             let type_name = ob.get_type().name()?;
             Err(PyTypeError::new_err(format!(
-                "Expected int (non-negative) or str for a literal, got {type_name}"
+                "Expected int (non-negative), float, or str for a literal, got {type_name}"
             )))
         }
     }
@@ -425,7 +436,7 @@ impl Expr {
             Self::Pi(p) => p.loose_bvars,
             Self::Let(l) => l.loose_bvars,
             Self::Lit(ep) => match &ep.lit {
-                Literal::Nat(_) | Literal::Int(_) | Literal::String(_) => 0,
+                Literal::Nat(_) | Literal::Int(_) | Literal::Float(_) | Literal::String(_) => 0,
             },
             Self::Sort(_) | Self::FVar(_) | Self::Const(_) | Self::MVar(_) => 0,
         }
@@ -574,11 +585,13 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                 let nat = nat_value(expr);
                 let int = int_value(expr);
                 let string = string_value(expr);
+                let float = float_value(expr);
                 let precedence = match expr {
                     Expr::Lam(_) | Expr::Pi(_) | Expr::Let(_) => PREC_BINDER,
                     _ if nat.is_some() => PREC_ATOM,
                     _ if int.is_some() => PREC_ATOM,
                     _ if string.is_some() => PREC_ATOM,
+                    _ if float.is_some() => PREC_ATOM,
                     Expr::App(_) => PREC_APP,
                     _ => PREC_ATOM,
                 };
@@ -606,6 +619,9 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
                     }
                     _ if string.is_some() => {
                         write!(f, "String({})", format_code_points(&string.unwrap()))?;
+                    }
+                    _ if float.is_some() => {
+                        write!(f, "Float({:?})", f64::from_bits(float.unwrap()))?;
                     }
                     Expr::Const(c) => {
                         write!(f, "{}", c.name)?;
@@ -789,6 +805,34 @@ fn int_value(expr: &Expr) -> Option<i64> {
             .map(|n| -n),
         _ => None,
     }
+}
+
+/// Recognize `Float.mk sign exponent fraction` constructor form
+/// with concrete fields in binary64 range, returning the bit
+/// pattern. `sign` is `Bool.true` for a negative value.
+fn float_value(expr: &Expr) -> Option<u64> {
+    if let Expr::Lit(lit) = expr {
+        return match lit.lit {
+            Literal::Float(bits) => Some(bits),
+            _ => None,
+        };
+    }
+    let (head, args) = expr.decompose_app();
+    let Expr::Const(mk) = head else { return None };
+    if mk.name != "Float.mk" || !mk.levels.is_empty() || args.len() != 3 {
+        return None;
+    }
+    let sign = match args[0] {
+        Expr::Const(c) if c.name == "Bool.true" && c.levels.is_empty() => 1u64,
+        Expr::Const(c) if c.name == "Bool.false" && c.levels.is_empty() => 0u64,
+        _ => return None,
+    };
+    let exponent = nat_value(args[1])?;
+    let fraction = nat_value(args[2])?;
+    if exponent > 2047 || fraction >= (1u64 << 52) {
+        return None;
+    }
+    Some((sign << 63) | (exponent << 52) | fraction)
 }
 
 fn is_unicode_code_point_const(expr: &Expr) -> bool {

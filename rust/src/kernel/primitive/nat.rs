@@ -129,12 +129,12 @@ pub(super) fn is_fold_target(env: &Environment, name: &str) -> bool {
 /// is reduced only for `Nat.succ`.
 pub(super) fn fold_constructor<E>(
     name: &str,
-    arg_whnf: impl FnOnce() -> Result<Option<Arc<Expr>>, E>,
+    args_whnf: impl FnOnce(usize) -> Result<Vec<Option<Arc<Expr>>>, E>,
 ) -> Result<Option<(Arc<Expr>, usize)>, E> {
     if name == "Nat.zero" {
         return Ok(Some((Arc::new(Expr::lit(Literal::Nat(0))), 0)));
     }
-    let Some(arg_whnf) = arg_whnf()? else {
+    let Some(Some(arg_whnf)) = args_whnf(1)?.into_iter().next() else {
         return Ok(None);
     };
     if let Expr::Lit(lit) = &*arg_whnf
