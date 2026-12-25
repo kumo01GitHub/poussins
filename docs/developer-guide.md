@@ -285,9 +285,10 @@ env = environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE], specs=[...])
 
 A specification carries no primitive information, so the ordinary
 declare path always creates a non-primitive declaration; only the
-builder registering a named bundle asks the elaborator (through its
-internal prim-capable entry points) to mark the root type and
-accelerated operations `is_prim`. Bundles register before `specs`,
+builder registering a named bundle passes the elaborator's internal
+`is_prim` flag (never exposed to Python; the Python declare entry
+points fix it to `false`) to mark the root type and accelerated
+operations `is_prim`. Bundles register before `specs`,
 overlapping entries deduplicate, and a conflicting same-name
 declaration is an error. `List` and `UnicodeCodePoint` accompany the
 String bundle without being primitive; `String` itself, a definition,

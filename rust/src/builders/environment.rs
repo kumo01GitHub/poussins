@@ -9,9 +9,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
 use crate::elaborator::declaration::{
-    elaborate_admitted, elaborate_axiom, elaborate_definition, elaborate_definition_with_prim,
-    elaborate_inductive, elaborate_inductive_with_prim, elaborate_theorem,
-    register_inductive_with_aux,
+    elaborate_admitted, elaborate_axiom, elaborate_definition, elaborate_inductive,
+    elaborate_theorem, register_inductive_with_aux,
 };
 use crate::elaborator::spec::{
     AdmittedSpec, AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec,
@@ -75,7 +74,7 @@ fn conflict(name: &str) -> KernelError {
 fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), KernelError> {
     match entry {
         BundleEntry::Definition { spec, is_prim } => {
-            let decl = elaborate_definition_with_prim(&spec, is_prim);
+            let decl = elaborate_definition(&spec, is_prim);
             match env.get(&decl.name) {
                 None => register_definition(env, decl),
                 Some(existing) if *existing == Declaration::Definition(decl.clone()) => Ok(()),
@@ -84,7 +83,7 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
         }
         BundleEntry::Inductive { spec, is_prim } => {
             let (ind_decl, ctor_decls, rec_decls, aux_defs) =
-                elaborate_inductive_with_prim(env, &spec, is_prim)?;
+                elaborate_inductive(env, &spec, is_prim)?;
             if env.get(&ind_decl.name).is_none() {
                 return register_inductive_with_aux(env, ind_decl, ctor_decls, rec_decls, aux_defs);
             }
@@ -187,7 +186,7 @@ pub fn environment(
                 let decl = elaborate_admitted(&spec);
                 register_axiom(&mut env, decl)?;
             } else if let Ok(spec) = item.extract::<PyRef<'_, DefinitionSpec>>() {
-                let decl = elaborate_definition(&spec);
+                let decl = elaborate_definition(&spec, false);
                 if decl.is_opaque {
                     register_theorem(&mut env, decl)?;
                 } else {
@@ -197,7 +196,8 @@ pub fn environment(
                 let decl = elaborate_theorem(&spec);
                 register_theorem(&mut env, decl)?;
             } else if let Ok(spec) = item.extract::<PyRef<'_, InductiveSpec>>() {
-                let (ind_decl, ctor_decls, rec_decls, aux_defs) = elaborate_inductive(&env, &spec)?;
+                let (ind_decl, ctor_decls, rec_decls, aux_defs) =
+                    elaborate_inductive(&env, &spec, false)?;
                 register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decls, aux_defs)?;
             } else {
                 return Err(PyTypeError::new_err(

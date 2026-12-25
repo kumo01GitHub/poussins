@@ -29,8 +29,8 @@ use pyo3::types::PyTuple;
 
 use super::expr;
 use crate::elaborator::declaration::{
-    elaborate_admitted, elaborate_axiom, elaborate_definition_with_prim,
-    elaborate_inductive_with_prim, elaborate_theorem, register_inductive_with_aux,
+    elaborate_admitted, elaborate_axiom, elaborate_definition, elaborate_inductive,
+    elaborate_theorem, register_inductive_with_aux,
 };
 use crate::elaborator::spec::{
     AdmittedSpec, AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec,
@@ -170,7 +170,7 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                 };
                 let is_prim = field(4)?.extract::<bool>()?;
                 let (ind_decl, ctor_decls, rec_decls, aux_defs) =
-                    elaborate_inductive_with_prim(&env, &spec, is_prim)?;
+                    elaborate_inductive(&env, &spec, is_prim)?;
                 register_inductive_with_aux(&mut env, ind_decl, ctor_decls, rec_decls, aux_defs)?;
             }
             "axiom" if fields.len() == 3 => {
@@ -195,7 +195,7 @@ pub(crate) fn py_environment_from_data(data: &Bound<'_, PyAny>) -> PyResult<PyEn
                     is_opaque: false,
                 };
                 let is_prim = field(4)?.extract::<bool>()?;
-                register_definition(&mut env, elaborate_definition_with_prim(&spec, is_prim))?;
+                register_definition(&mut env, elaborate_definition(&spec, is_prim))?;
             }
             "theorem" if fields.len() == 4 => {
                 let spec = TheoremSpec {
