@@ -9,7 +9,6 @@ from ..core import (
     ConstructorDecl,
     DefinitionDecl,
     EConst,
-    EPi,
     Expr,
     Goal,
     InductiveDecl,
@@ -20,19 +19,15 @@ from ..core import (
     app,
     const_,
     decompose_app,
-    instantiate_bvar,
-    instantiate_univ_level,
     lam,
     subgoal,
-    subst_fvars,
     var,
     whnf,
 )
 from ..errors import TacticError
-from .elimination import build_motive, cleanup_branch
+from .elimination import build_motive, cleanup_branch, constructor_branch, present_deps
 from .helpers import (
     catch_core_error,
-    generate_local_name,
     generate_unique_name,
     infer_sort_level,
     is_zero_level,
@@ -71,29 +66,6 @@ class _CaseSplitPlan:
     cases_on_decl: DefinitionDecl | None
     elim_levels: list[UnivLevel]
     final_args: list[Expr]
-
-
-def _build_constructor_pattern(
-    constructor: Expr,
-    constructor_type: Expr,
-    used_names: set[str],
-) -> tuple[Expr, list[tuple[str, Expr]]]:
-    """Build a constructor application and fresh branch binders from its Pi type."""
-    pattern = constructor
-    branch_binders: list[tuple[str, Expr]] = []
-    local_used = set(used_names)
-    current_type = constructor_type
-    while isinstance(current_type, EPi):
-        var_name = generate_local_name(
-            current_type.var,
-            None,
-            used_names=local_used,
-        )
-        local_used.add(var_name)
-        branch_binders.append((var_name, current_type.t))
-        pattern = app(pattern, var(var_name))
-        current_type = instantiate_bvar(current_type.body, var(var_name))
-    return pattern, branch_binders
 
 
 def _normalize_patterns(
@@ -144,16 +116,13 @@ def _branch_context(
     dep_binders: Sequence[tuple[str, Expr]],
 ) -> list[LocalDecl]:
     """Branch context: fields at the hypothesis, deps at the branch index."""
-    dep_tys = dict(dep_binders)
     updated: list[LocalDecl] = []
-    for decl in local_context:
+    for decl in present_deps(local_context, dep_binders):
         if decl.name == hyp_name:
             updated.extend(
                 LocalDecl(b_name, b_type) for b_name, b_type in specialized_binders
             )
             updated.append(LocalDecl(hyp_name, decl.ty))
-        elif decl.name in dep_tys:
-            updated.append(LocalDecl(decl.name, dep_tys[decl.name]))
         else:
             updated.append(decl)
     return updated
@@ -222,65 +191,23 @@ def _split_step(
         head_levels=head_levels,
         params=params,
         indices=indices,
-        recursor_decl=recursor_decl,
-        rec_levels=elim_levels,
+        elim_level=elim_level,
     )
 
     branches: list[_BranchSpec] = []
     for constructor_name, names_for_branch in normalized_patterns:
-        constructor_decl = ctor_map[constructor_name]
-        ctor_ty = instantiate_univ_level(
-            constructor_decl.ty,
-            constructor_decl.level_params,
+        constructor_pattern, specialized_binders, ctor_indices = constructor_branch(
+            ctor_map[constructor_name],
             head_levels,
+            params,
+            inductive_param_count,
+            inductive_index_count,
+            context_names,
+            names=names_for_branch,
         )
-        constructor = const_(constructor_name, univ_levels=head_levels)
-        constructor_pattern, branch_binders = _build_constructor_pattern(
-            constructor=constructor,
-            constructor_type=ctor_ty,
-            used_names=context_names,
-        )
-
-        rename_subst: dict[str, Expr] = {
-            branch_binders[idx][0]: params[idx]
-            for idx in range(
-                min(inductive_param_count, len(params), len(branch_binders))
-            )
-        }
-
-        arg_binders = list(branch_binders[inductive_param_count:])
-        if len(names_for_branch) > len(arg_binders):
-            raise TacticError("Too many branch names for constructor pattern.")
-
-        if names_for_branch:
-            offset = len(arg_binders) - len(names_for_branch)
-            for i, new_name in enumerate(names_for_branch):
-                old_name, old_type = arg_binders[offset + i]
-                arg_binders[offset + i] = (new_name, old_type)
-                rename_subst[old_name] = var(new_name)
-
-        constructor_pattern = subst_fvars(constructor_pattern, rename_subst)
-        specialized_binders = [
-            (b_name, subst_fvars(b_type, rename_subst))
-            for b_name, b_type in arg_binders
-        ]
-
-        # Constructor indices from the constructor type's result.
-        result_ty = ctor_ty
-        for b_name, _ in branch_binders:
-            if isinstance(result_ty, EPi):
-                result_ty = instantiate_bvar(result_ty.body, var(b_name))
-        _, result_args = decompose_app(result_ty)
-        ctor_indices = [
-            subst_fvars(arg, rename_subst)
-            for arg in result_args[
-                inductive_param_count : inductive_param_count + inductive_index_count
-            ]
-        ]
-
         dep_binders = motive_plan.dep_branch_binders(ctor_indices, constructor_pattern)
         used_names = context_names | {name for name, _ in specialized_binders}
-        eqs = motive_plan.branch_eqs(manager, ctor_indices, used_names)
+        eqs = motive_plan.branch_eqs(ctor_indices, used_names)
         eq_binders = [(eq.name, eq.ty(manager)) for eq in eqs]
         branch_statement = motive_plan.branch_statement(
             ctor_indices, constructor_pattern

@@ -22,7 +22,7 @@ from ..core import (
     whnf,
 )
 from ..errors import TacticError
-from .elimination import build_motive, cleanup_branch
+from .elimination import build_motive, cleanup_branch, constructor_branch, present_deps
 from .helpers import (
     catch_core_error,
     generate_local_name,
@@ -115,8 +115,7 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
         head_levels=ind_levels,
         params=params,
         indices=indices,
-        recursor_decl=recursor_decl,
-        rec_levels=rec_levels,
+        elim_level=elim_level,
     )
     motive = motive_plan.motive
 
@@ -128,54 +127,19 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
             raise TacticError(f"'{ctor_decl.name}' is not a constructor declaration.")
 
         used_names: set[str] = set()
-        ctor_const = const_(ctor_decl.name, env=env, univ_levels=ind_levels)
-        current_type = instantiate_univ_level(
-            ctor_decl.ty, ctor_decl.level_params, ind_levels
+        branch_expr, ctor_arg_binders, ctor_indices = constructor_branch(
+            ctor_decl,
+            ind_levels,
+            params,
+            num_params,
+            num_indices,
+            used_names,
+            goal=current_goal,
         )
-        branch_binders: list[tuple[str, Expr]] = []
-        branch_expr: Expr = ctor_const
-
-        while isinstance(current_type, EPi):
-            arg_name = generate_local_name(
-                current_type.var, current_goal, used_names=used_names
-            )
-            used_names.add(arg_name)
-            arg_fvar = var(arg_name)
-            branch_binders.append((arg_name, current_type.t))
-            branch_expr = app(branch_expr, arg_fvar)
-            current_type = instantiate_bvar(current_type.body, arg_fvar)
-
-        param_subst: dict[str, Expr] = {}
-        for idx in range(min(num_params, len(hypothesis_args), len(branch_binders))):
-            param_subst[branch_binders[idx][0]] = hypothesis_args[idx]
-
-        ctor_arg_binders = branch_binders[num_params:]
-        if param_subst:
-            branch_expr = subst_fvars(branch_expr, param_subst)
-
-        # Constructor indices from the constructor type's result.
-        result_ty = instantiate_univ_level(
-            ctor_decl.ty, ctor_decl.level_params, ind_levels
-        )
-        for b_name, _ in branch_binders:
-            if isinstance(result_ty, EPi):
-                result_ty = instantiate_bvar(result_ty.body, var(b_name))
-        _, result_args = decompose_app(result_ty)
-        ctor_indices = [
-            subst_fvars(arg, param_subst)
-            for arg in result_args[num_params : num_params + num_indices]
-        ]
-
+        used_names.update(name for name, _ in ctor_arg_binders)
         dep_binders = motive_plan.dep_branch_binders(ctor_indices, branch_expr)
-        dep_tys = dict(dep_binders)
         branch_statement = motive_plan.branch_statement(ctor_indices, branch_expr)
-
-        branch_ctx: list[LocalDecl] = []
-        for decl in current_goal.local_context:
-            if decl.name in dep_tys:
-                branch_ctx.append(LocalDecl(decl.name, dep_tys[decl.name]))
-            else:
-                branch_ctx.append(decl)
+        branch_ctx = present_deps(current_goal.local_context, dep_binders)
 
         minor_raw_binders: list[tuple[str, Expr]] = []
         current_minor_ty = minor_tys[ctor_index]
@@ -198,11 +162,8 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
         ):
             minor_subst[raw_name] = var(arg_name)
 
-        field_binders: list[tuple[str, Expr]] = []
-        for arg_name, arg_ty in ctor_arg_binders:
-            spec_ty = subst_fvars(arg_ty, param_subst) if param_subst else arg_ty
-            field_binders.append((arg_name, spec_ty))
-            branch_ctx.append(LocalDecl(arg_name, spec_ty))
+        field_binders = ctor_arg_binders
+        branch_ctx.extend(LocalDecl(name, ty) for name, ty in field_binders)
 
         ih_binders: list[tuple[str, Expr]] = []
         for _, ih_raw_ty in ih_raw_binders:
@@ -213,7 +174,7 @@ def induction(manager: ProofManager, hyp_name: str) -> None:
             branch_ctx.append(LocalDecl(ih_name, ih_ty))
 
         used_eq_names = {decl.name for decl in branch_ctx} | used_names
-        eqs = motive_plan.branch_eqs(manager, ctor_indices, used_eq_names)
+        eqs = motive_plan.branch_eqs(ctor_indices, used_eq_names)
         eq_binders = [(eq.name, eq.ty(manager)) for eq in eqs]
         cleanup = cleanup_branch(
             manager=manager,
