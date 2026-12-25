@@ -77,7 +77,7 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
             let decl = elaborate_definition(&spec, is_prim);
             match env.get(&decl.name) {
                 None => register_definition(env, decl),
-                Some(existing) if *existing == Declaration::Definition(decl.clone()) => Ok(()),
+                Some(Declaration::Definition(existing)) if *existing == decl => Ok(()),
                 Some(_) => Err(conflict(&decl.name)),
             }
         }
@@ -94,12 +94,15 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
             // by presence: they are derived from this specification,
             // and the root/constructor match pins that specification.
             // Anything else is a same-name conflict.
-            let root_exact = env
-                .get(&ind_decl.name)
-                .is_some_and(|existing| *existing == Declaration::Inductive(ind_decl.clone()));
+            let root_exact = matches!(
+                env.get(&ind_decl.name),
+                Some(Declaration::Inductive(existing)) if *existing == ind_decl
+            );
             let ctors_exact = ctor_decls.iter().all(|ctor| {
-                env.get(&ctor.name)
-                    .is_some_and(|existing| *existing == Declaration::Constructor(ctor.clone()))
+                matches!(
+                    env.get(&ctor.name),
+                    Some(Declaration::Constructor(existing)) if *existing == *ctor
+                )
             });
             let generated_present = rec_decls
                 .iter()

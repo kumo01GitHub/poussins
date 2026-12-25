@@ -305,7 +305,7 @@ accompanying as ordinary declarations.
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
-| Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` |
+| Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/primitive/` (per-kind logic), called from `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` without knowing literal kinds |
 | Data serialization (`lit_nat` / `lit_int` / `lit_string`, `is_prim`) | `rust/src/builders/data/` |
 
 Environment data records `is_prim`, so a restored environment keeps

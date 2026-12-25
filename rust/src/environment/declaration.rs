@@ -5,7 +5,7 @@ use crate::ast::expr::Expr;
 
 /// A definition declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DefinitionDecl {
     pub name: String,
     pub ty: Expr,
@@ -30,7 +30,7 @@ impl std::fmt::Display for DefinitionDecl {
 
 /// An axiom declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct AxiomDecl {
     pub name: String,
     pub ty: Expr,
@@ -51,7 +51,7 @@ impl std::fmt::Display for AxiomDecl {
 
 /// An inductive type declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct InductiveDecl {
     pub name: String,
     pub ty: Expr,
@@ -84,7 +84,7 @@ impl std::fmt::Display for InductiveDecl {
 
 /// A constructor declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ConstructorDecl {
     pub name: String,
     pub ty: Expr,
@@ -100,7 +100,7 @@ impl std::fmt::Display for ConstructorDecl {
 
 /// A computation rule for a recursor applied to a specific constructor.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct RecursorRule {
     pub constructor_name: String,
     pub num_fields: usize,
@@ -119,7 +119,7 @@ impl std::fmt::Display for RecursorRule {
 
 /// A recursor declaration in the environment.
 #[pyclass(module = "poussins._core", frozen, get_all)]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct RecursorDecl {
     pub name: String,
     pub ty: Expr,
@@ -205,7 +205,7 @@ impl RecursorDecl {
 }
 
 /// Represents a declaration in the environment.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Declaration {
     Definition(DefinitionDecl),
     Axiom(AxiomDecl),

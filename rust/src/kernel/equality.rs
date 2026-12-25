@@ -4,8 +4,8 @@
 //! normal forms. Expression equality (`is_def_eq`) combines a fast
 //! pointer/structural check, WHNF reduction (beta, zeta, delta, iota),
 //! structural head and binder comparison, proof irrelevance,
-//! eta-equivalence for `Lam` vs non-`Lam`, and primitive literal
-//! values compared against their constructor representations (the
+//! eta-equivalence for `Lam` vs non-`Lam`, and literal values
+//! compared against their constructor representations (the
 //! per-kind peeling lives in `kernel::primitive`).
 
 use std::cell::Cell;

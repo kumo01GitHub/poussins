@@ -355,7 +355,7 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 - `Quot[relation]`: quotient type DSL.
 - `UnicodeCodePoint(97)` / `UnicodeCodePoint(0x61)`: concrete code point (the `le_max` constraint proof is synthesized); `UnicodeCodePoint("c")` is a variable, `UnicodeCodePoint.from_char("a")` builds from one character, and building from a Nat expression requires `le_max=proof`.
 - `String("s")`: string variable; `String.lit("hello")` (alias `String.literal("hello")`): string literal.
-- `Nat(3)`: natural number literal.
+- `Nat(3)`: natural number in ordinary constructor form (usable in any environment); `Nat.lit(3)`: Nat literal (types only where `Nat` is primitive, as in the standard environment).
 - Primitive `Nat` / `String` declarations come from naming the bundles separately from ordinary specifications: `environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE], specs=[...])` (constants from `poussins.core`). `create_standard_environment()` already does this. `Nat.declare(env)` and `UnicodeCodePoint.declare(env)` register the ordinary non-primitive declarations from their specifications; they do not enable a primitive bundle.
 - `Definition` / `definitions.Eq`: definition wrappers.
 - `Axiom`: accepted proposition without proof.

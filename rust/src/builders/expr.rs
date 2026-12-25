@@ -25,10 +25,9 @@ pub fn free_var(name: String) -> Expr {
 }
 
 /// Build a literal expression. `as_` designates the literal
-/// type explicitly (`"Nat"`, `"Int"`, or `"String"`); there is no
-/// inference from the Python value, so `lit(3, as_="Nat")`,
-/// `lit(-3, as_="Int")`, and `lit("s", as_="String")` are
-/// the spellings. The value is validated against the designated
+/// type explicitly by name; there is no inference from the Python
+/// value (for example `lit(3, as_="Nat")` or `lit("s", as_="String")`).
+/// The value is validated against the designated
 /// type; `bool` is rejected even though it is an `int` subclass in
 /// Python. The literal only types in an environment where the
 /// matching type declaration is primitive.

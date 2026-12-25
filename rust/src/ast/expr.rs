@@ -18,8 +18,8 @@ pub const UNICODE_CODE_POINT_MAX: u32 = 0x10_FFFF;
 /// The type is primitive; the value written with it is a literal.
 ///
 /// The payload is only meaningful in an environment where the matching
-/// root declaration (`Nat`, `Int`, or `String`) was registered through a primitive bundle
-/// with `is_prim` set; the kernel checks that before typing, peeling, or
+/// root declaration was registered through a primitive bundle with
+/// `is_prim` set; the kernel checks that before typing, peeling, or
 /// accelerating it.
 #[derive(Clone, Debug)]
 pub enum Literal {

@@ -13,7 +13,7 @@
 //!                          (impredicative `Prop`), else `Sort(max(u, v))`
 //! - `Let(x, t, v, b)`  ==> verify `infer(t)` reduces to `Sort` and `infer(v) ≡ t`,
 //!                          bind `x : t := v` in scope and infer `b` without eager substitution
-//! - `Lit(...)`        ==> `Nat` or `String`, only when that declaration is primitive
+//! - `Lit(...)`        ==> the literal's root type, only when that declaration is primitive
 //!
 
 use std::cell::Cell;
@@ -462,10 +462,10 @@ fn infer_const(
     Ok(Arc::new(inst_ty))
 }
 
-/// Infer the type of a literal. The root declaration (`Nat`,
-/// `Int`, or `String`) must exist in the environment as a primitive declaration
-/// registered through a primitive bundle; a same-name custom declaration
-/// does not give the literal a type.
+/// Infer the type of a literal. Its root declaration must exist in
+/// the environment as a primitive declaration registered through a
+/// primitive bundle; a same-name custom declaration does not give
+/// the literal a type.
 fn infer_literal(value: &Literal, env: &Environment) -> Result<Arc<Expr>, KernelError> {
     let name = value.root_name();
     if env.get(name).is_none() {

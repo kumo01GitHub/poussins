@@ -119,8 +119,8 @@ class UnicodeCodePoint(Inductive):
             if isinstance(expr, ELit):
                 if not isinstance(expr.lit, int):
                     raise TypeError(
-                        "UnicodeCodePoint expression must be a Nat primitive "
-                        "value, got a String literal."
+                        "UnicodeCodePoint expression must be a Nat literal, "
+                        "got a String literal."
                     )
                 code = expr.lit
             else:
