@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from ..core import (
@@ -29,6 +29,7 @@ from ..core import (
     whnf,
 )
 from ..errors import TacticError
+from .elimination import build_motive, cleanup_branch
 from .helpers import (
     catch_core_error,
     generate_local_name,
@@ -52,6 +53,8 @@ class _BranchSpec:
     statement: Expr
     local_context: list[LocalDecl]
     binders: list[tuple[str, Expr]]
+    wrap: Callable[[Expr], Expr]
+    impossible: bool
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,7 @@ class _CaseSplitPlan:
     recursor_decl: RecursorDecl
     cases_on_decl: DefinitionDecl | None
     elim_levels: list[UnivLevel]
+    final_args: list[Expr]
 
 
 def _build_constructor_pattern(
@@ -133,70 +137,26 @@ def _normalize_patterns(
     return tuple(zip(constructor_names, patterns, strict=True))
 
 
-def _subst_local_context(
+def _branch_context(
     local_context: Sequence[LocalDecl],
     hyp_name: str,
-    constructor_pattern: Expr,
     specialized_binders: Sequence[tuple[str, Expr]],
+    dep_binders: Sequence[tuple[str, Expr]],
 ) -> list[LocalDecl]:
-    """Build the updated local context for a branch after substituting `hyp_name`."""
-    hyp_subst = {hyp_name: constructor_pattern}
+    """Branch context: fields at the hypothesis, deps at the branch index."""
+    dep_tys = dict(dep_binders)
     updated: list[LocalDecl] = []
     for decl in local_context:
         if decl.name == hyp_name:
             updated.extend(
                 LocalDecl(b_name, b_type) for b_name, b_type in specialized_binders
             )
-            updated.append(LocalDecl(hyp_name, subst_fvars(decl.ty, hyp_subst)))
+            updated.append(LocalDecl(hyp_name, decl.ty))
+        elif decl.name in dep_tys:
+            updated.append(LocalDecl(decl.name, dep_tys[decl.name]))
         else:
-            new_ty = subst_fvars(decl.ty, hyp_subst)
-            new_val = (
-                subst_fvars(decl.value, hyp_subst) if decl.value is not None else None
-            )
-            updated.append(LocalDecl(decl.name, new_ty, new_val))
+            updated.append(decl)
     return updated
-
-
-def _build_motive(
-    statement: Expr,
-    hyp_name: str,
-    head_name: str,
-    head_levels: Sequence[UnivLevel],
-    params: Sequence[Expr],
-    inductive_param_count: int,
-    inductive_index_count: int,
-    recursor_ty: Expr,
-) -> Expr:
-    """Construct the eliminator motive over indices (if any) and the major premise."""
-    motive_binders: list[tuple[str, Expr]] = []
-    if inductive_index_count > 0:
-        rec_ty_opened = recursor_ty
-        for p_idx in range(inductive_param_count):
-            if isinstance(rec_ty_opened, EPi):
-                replacement = (
-                    params[p_idx] if p_idx < len(params) else var(rec_ty_opened.var)
-                )
-                rec_ty_opened = instantiate_bvar(rec_ty_opened.body, replacement)
-        if isinstance(rec_ty_opened, EPi):
-            motive_pi = rec_ty_opened.t
-            for _ in range(inductive_index_count):
-                if isinstance(motive_pi, EPi):
-                    idx_var = generate_unique_name("cases.idx")
-                    motive_binders.append((idx_var, motive_pi.t))
-                    motive_pi = instantiate_bvar(motive_pi.body, var(idx_var))
-
-    motive_major_ty = app(
-        const_(head_name, univ_levels=list(head_levels)),
-        *params,
-        *(var(idx_name) for idx_name, _ in motive_binders),
-    )
-    case_var = generate_unique_name("cases.x")
-    motive_binders.append((case_var, motive_major_ty))
-
-    return lam(
-        motive_binders,
-        subst_fvars(statement, {hyp_name: var(case_var)}),
-    )
 
 
 def _split_step(
@@ -205,6 +165,7 @@ def _split_step(
     local_context: Sequence[LocalDecl],
     hyp_name: str,
     patterns: CasesPatterns,
+    elim_level: UnivLevel | None = None,
 ) -> _CaseSplitPlan:
     """Resolve metadata, constructor branches, motive, and eliminator levels."""
     hyp_ty = next(
@@ -237,7 +198,8 @@ def _split_step(
     recs = env.get_recs(head_name)
     if not recs:
         raise TacticError(f"Missing recursor declaration for '{head_name}'.")
-    elim_level = infer_sort_level(statement, manager)
+    if elim_level is None:
+        elim_level = infer_sort_level(statement, manager)
     recursor_decl, elim_levels = select_recursor(recs, elim_level, head_levels)
 
     inductive_param_count = recursor_decl.num_params
@@ -250,6 +212,19 @@ def _split_step(
     ctor_map = {c.name: c for c in ctors}
     normalized_patterns = _normalize_patterns(patterns, [c.name for c in ctors])
     context_names = {decl.name for decl in local_context}
+
+    motive_plan = build_motive(
+        manager=manager,
+        statement=statement,
+        local_context=local_context,
+        hyp_name=hyp_name,
+        head_name=head_name,
+        head_levels=head_levels,
+        params=params,
+        indices=indices,
+        recursor_decl=recursor_decl,
+        rec_levels=elim_levels,
+    )
 
     branches: list[_BranchSpec] = []
     for constructor_name, names_for_branch in normalized_patterns:
@@ -290,30 +265,50 @@ def _split_step(
             for b_name, b_type in arg_binders
         ]
 
+        # Constructor indices from the constructor type's result.
+        result_ty = ctor_ty
+        for b_name, _ in branch_binders:
+            if isinstance(result_ty, EPi):
+                result_ty = instantiate_bvar(result_ty.body, var(b_name))
+        _, result_args = decompose_app(result_ty)
+        ctor_indices = [
+            subst_fvars(arg, rename_subst)
+            for arg in result_args[
+                inductive_param_count : inductive_param_count + inductive_index_count
+            ]
+        ]
+
+        dep_binders = motive_plan.dep_branch_binders(ctor_indices, constructor_pattern)
+        used_names = context_names | {name for name, _ in specialized_binders}
+        eqs = motive_plan.branch_eqs(manager, ctor_indices, used_names)
+        eq_binders = [(eq.name, eq.ty(manager)) for eq in eqs]
+        branch_statement = motive_plan.branch_statement(
+            ctor_indices, constructor_pattern
+        )
+        branch_context = _branch_context(
+            local_context, hyp_name, specialized_binders, dep_binders
+        )
+        cleanup = cleanup_branch(
+            manager=manager,
+            statement=branch_statement,
+            local_context=branch_context,
+            binders=[*specialized_binders, *dep_binders],
+            eqs=eqs,
+            hyp_name=hyp_name,
+            elim_level=elim_level,
+        )
         branches.append(
             _BranchSpec(
                 constructor_name=constructor_name,
-                statement=subst_fvars(statement, {hyp_name: constructor_pattern}),
-                local_context=_subst_local_context(
-                    local_context,
-                    hyp_name,
-                    constructor_pattern,
-                    specialized_binders,
-                ),
-                binders=specialized_binders,
+                statement=cleanup.statement,
+                local_context=cleanup.local_context,
+                binders=[*specialized_binders, *dep_binders, *eq_binders],
+                wrap=cleanup.wrap,
+                impossible=cleanup.impossible,
             )
         )
 
-    motive = _build_motive(
-        statement=statement,
-        hyp_name=hyp_name,
-        head_name=head_name,
-        head_levels=head_levels,
-        params=params,
-        inductive_param_count=inductive_param_count,
-        inductive_index_count=inductive_index_count,
-        recursor_ty=recursor_decl.ty,
-    )
+    motive = motive_plan.motive
 
     # Case analysis goes through the `casesOn` auxiliary derived from the
     # recursor for the goal's sort: `.indCasesOn` for a `Prop` goal when
@@ -338,13 +333,14 @@ def _split_step(
         recursor_decl=recursor_decl,
         cases_on_decl=cases_on,
         elim_levels=elim_levels,
+        final_args=motive_plan.final_args(manager, indices),
     )
 
 
 def _compose_eliminator_app(plan: _CaseSplitPlan, branch_terms: Sequence[Expr]) -> Expr:
     """Build the `casesOn` or recursor application from minor branch expressions."""
     if plan.cases_on_decl is not None:
-        return app(
+        elim_app = app(
             const_(plan.cases_on_decl.name, univ_levels=plan.elim_levels),
             *plan.params,
             plan.motive,
@@ -352,15 +348,19 @@ def _compose_eliminator_app(plan: _CaseSplitPlan, branch_terms: Sequence[Expr]) 
             var(plan.hyp_name),
             *branch_terms,
         )
-    # Recursor argument order: params, motive, minor premises, indices, major.
-    return app(
-        const_(plan.recursor_decl.name, univ_levels=plan.elim_levels),
-        *plan.params,
-        plan.motive,
-        *branch_terms,
-        *plan.indices,
-        var(plan.hyp_name),
-    )
+    else:
+        # Recursor argument order: params, motive, minor premises, indices, major.
+        elim_app = app(
+            const_(plan.recursor_decl.name, univ_levels=plan.elim_levels),
+            *plan.params,
+            plan.motive,
+            *branch_terms,
+            *plan.indices,
+            var(plan.hyp_name),
+        )
+    if plan.final_args:
+        return app(elim_app, *plan.final_args)
+    return elim_app
 
 
 def _build_flat_tree(
@@ -376,11 +376,14 @@ def _build_flat_tree(
     branch_terms: list[Expr] = []
 
     for branch in plan.branches:
+        if branch.impossible:
+            branch_terms.append(lam(branch.binders, branch.wrap(var(plan.hyp_name))))
+            continue
         branch_goal, mvar = subgoal(
             branch.statement, local_context=branch.local_context
         )
         subgoals.append(branch_goal)
-        branch_terms.append(lam(branch.binders, mvar))
+        branch_terms.append(lam(branch.binders, branch.wrap(mvar)))
 
     return _compose_eliminator_app(plan, branch_terms), subgoals
 
@@ -447,6 +450,7 @@ def _build_rcases_tree(
     local_context: Sequence[LocalDecl],
     hyp_name: str,
     pattern: RCasesPattern,
+    elim_level: UnivLevel | None = None,
 ) -> tuple[Expr, list[Goal]]:
     """Recursively assemble a single proof expression and leaf subgoals for `rcases`."""
     if isinstance(pattern, str):
@@ -473,19 +477,25 @@ def _build_rcases_tree(
 
     ctor_names = [c.name for c in env.get_ctors(head.name)]
     flat_patterns, nested_by_ctor = _parse_rcases_branches(pattern, ctor_names)
-    plan = _split_step(manager, statement, local_context, hyp_name, flat_patterns)
+    if elim_level is None:
+        elim_level = infer_sort_level(statement, manager)
+    plan = _split_step(
+        manager, statement, local_context, hyp_name, flat_patterns, elim_level
+    )
 
     all_leaf_subgoals: list[Goal] = []
     branch_terms: list[Expr] = []
 
     for branch in plan.branches:
         nested_specs = nested_by_ctor.get(branch.constructor_name, [])
-        if not nested_specs:
+        if branch.impossible:
+            branch_terms.append(lam(branch.binders, branch.wrap(var(plan.hyp_name))))
+        elif not nested_specs:
             leaf_goal, mvar = subgoal(
                 branch.statement, local_context=branch.local_context
             )
             all_leaf_subgoals.append(leaf_goal)
-            branch_terms.append(lam(branch.binders, mvar))
+            branch_terms.append(lam(branch.binders, branch.wrap(mvar)))
         else:
             work_stmt = branch.statement
             work_ctx = branch.local_context
@@ -497,6 +507,7 @@ def _build_rcases_tree(
                     local_context=work_ctx,
                     hyp_name=sub_hyp_name,
                     pattern=sub_pattern,
+                    elim_level=elim_level,
                 )
                 all_leaf_subgoals.extend(sub_leaves)
                 inner_expr = sub_term
@@ -505,7 +516,7 @@ def _build_rcases_tree(
                     f"Could not build a proof term for constructor "
                     f"'{branch.constructor_name}'."
                 )
-            branch_terms.append(lam(branch.binders, inner_expr))
+            branch_terms.append(lam(branch.binders, branch.wrap(inner_expr)))
 
     return _compose_eliminator_app(plan, branch_terms), all_leaf_subgoals
 

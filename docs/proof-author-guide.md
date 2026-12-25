@@ -124,6 +124,15 @@ constructor name and may specify only some branches:
 `cases("hOr", with_=(("Or.inr", "hR"),))`. Do not mix the two forms.
 An empty `rcases` pattern `()` destructures without naming any fields.
 
+For an indexed family such as `Vector Nat 2` or `Fin 3`, `cases` and
+`induction` generalize the index: branches whose constructor index cannot
+equal the original index are discarded, equations that determine a branch
+variable are substituted, and an equation that cannot be solved (for
+example against `f b`) remains in the branch context as `heq`.
+Hypotheses depending on the destructed hypothesis are presented at the
+branch index.  With a non-variable index, the induction hypothesis
+carries the index equation as a premise.
+
 ### D. Equality and reduction
 
 - `reflexivity()` / `rfl()`
