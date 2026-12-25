@@ -14,6 +14,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     goal::register(m)?;
     environment::register(m)?;
     primitive::register(m)?;
+    preset::register(m)?;
     data::register(m)?;
 
     Ok(())
