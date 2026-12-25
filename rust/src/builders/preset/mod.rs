@@ -1,7 +1,7 @@
 //! Bundle specifications held in Rust.
 //!
 //! This module only holds the `Spec` definitions (`LazyLock` statics).
-//! Bundle assembly and registration live in `builders::environment`;
+//! Bundle assembly and registration live in `builders::primitive`;
 //! the expression-construction helpers used inside the specifications
 //! live in `builders::expr::spec_expr`. A specification carries no
 //! primitive information: which entries are primitive is decided by
