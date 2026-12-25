@@ -618,7 +618,7 @@ def _inject(
         def projection(
             value: Expr,
             _motive: Expr = motive,
-            _minors: list[Expr] = minors,
+            _minors: tuple[Expr, ...] = tuple(minors),
             _field_ty: Expr = field_ty_at,
         ) -> Expr | None:
             return _cases_on_app(
@@ -896,7 +896,7 @@ def cleanup_branch(
     if impossible_body is not None:
         body_override = impossible_body
 
-        def wrap(body: Expr, _override: Expr = body_override) -> Expr:
+        def wrap_impossible(body: Expr, _override: Expr = body_override) -> Expr:
             result = _override
             for transform in reversed(transforms):
                 result = transform(result)
@@ -905,13 +905,13 @@ def cleanup_branch(
         return CleanupResult(
             statement=state_statement,
             local_context=state_context,
-            wrap=wrap,
+            wrap=wrap_impossible,
             impossible=True,
         )
 
     final_context = state_context + [LocalDecl(eq.name, eq.ty(manager)) for eq in kept]
 
-    def wrap(body: Expr) -> Expr:
+    def wrap_normal(body: Expr) -> Expr:
         result = body
         for transform in reversed(transforms):
             result = transform(result)
@@ -920,6 +920,6 @@ def cleanup_branch(
     return CleanupResult(
         statement=state_statement,
         local_context=final_context,
-        wrap=wrap,
+        wrap=wrap_normal,
         impossible=False,
     )
