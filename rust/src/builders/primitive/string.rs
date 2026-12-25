@@ -2,13 +2,13 @@
 
 use crate::builders::preset::{eq, exists, list, nat, string};
 
-use super::{BundleEntry, definition, inductive};
+use crate::builders::environment::{BundleEntry, definition, inductive};
 
 /// `String` and its accelerated operations are primitive. `Nat` /
 /// `Nat.add` are primitive here too because code-point bound proofs
 /// are `Nat` literals checked by `Nat.add` acceleration; `List` and
 /// `UnicodeCodePoint` accompany as ordinary declarations.
-pub(super) fn bundle() -> Vec<BundleEntry> {
+pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
         inductive(exists::EXISTS_SPEC.clone(), false),

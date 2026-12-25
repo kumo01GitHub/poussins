@@ -2,11 +2,11 @@
 
 use crate::builders::preset::{eq, exists, nat};
 
-use super::{BundleEntry, definition, inductive};
+use crate::builders::environment::{BundleEntry, definition, inductive};
 
 /// `Nat` and its accelerated operations are primitive; `Eq`,
 /// `Exists`, and `Nat.le` accompany them as ordinary declarations.
-pub(super) fn bundle() -> Vec<BundleEntry> {
+pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
         inductive(exists::EXISTS_SPEC.clone(), false),

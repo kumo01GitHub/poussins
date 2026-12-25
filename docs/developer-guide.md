@@ -298,7 +298,8 @@ accompanying as ordinary declarations.
 
 | Concern | Location |
 |---|---|
-| Bundle definitions and registration | `rust/src/builders/primitive/` (`mod.rs` plus one file per bundle: `nat.rs`, `string.rs`, `int.rs`) |
+| Bundle definitions | `rust/src/builders/primitive/` (one file per bundle: `nat.rs`, `string.rs`, `int.rs`) |
+| Bundle registration into an environment | `rust/src/builders/environment.rs` |
 | Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |

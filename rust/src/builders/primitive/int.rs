@@ -2,7 +2,7 @@
 
 use crate::builders::preset::{eq, exists, int, list, nat, py_exception, result, string};
 
-use super::{BundleEntry, definition, inductive};
+use crate::builders::environment::{BundleEntry, definition, inductive};
 
 /// `Int` and its accelerated operations (including the
 /// Python-semantics `Int.pyDiv` / `Int.pyMod`) are primitive. The
@@ -12,7 +12,7 @@ use super::{BundleEntry, definition, inductive};
 /// literal message. `Result` and `PyException` accompany as ordinary
 /// declarations. This bundle is not part of the standard
 /// environment; it is enabled only by naming it.
-pub(super) fn bundle() -> Vec<BundleEntry> {
+pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
         inductive(exists::EXISTS_SPEC.clone(), false),

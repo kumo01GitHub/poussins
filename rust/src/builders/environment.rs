@@ -1,29 +1,33 @@
 //! Environment builder: assembles an `Environment` from ordinary
-//! specifications and, separately, named primitive bundles (see
-//! `builders::primitive` for the bundle definitions and
-//! registration).
+//! specifications and, separately, named primitive bundles. Bundle
+//! contents are defined in `builders::primitive` (one module per
+//! bundle); registering a named bundle into the environment being
+//! built is done here, as part of building it.
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
 use crate::elaborator::declaration::{
-    elaborate_admitted, elaborate_axiom, elaborate_definition, elaborate_inductive,
-    elaborate_theorem, register_inductive_with_aux,
+    elaborate_admitted, elaborate_axiom, elaborate_definition, elaborate_definition_with_prim,
+    elaborate_inductive, elaborate_inductive_with_prim, elaborate_theorem,
+    register_inductive_with_aux,
 };
 use crate::elaborator::spec::{
     AdmittedSpec, AxiomSpec, DefinitionSpec, InductiveSpec, TheoremSpec,
 };
+use crate::environment::declaration::Declaration;
 use crate::environment::environment::{Environment, PyEnvironment};
+use crate::error::KernelError;
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
-use super::primitive::register_primitive_bundle;
+use super::primitive::{int, nat, string};
 
 /// Bundle name for the primitive `Nat` declarations. The bundle-name
 /// constants are part of the `environment` argument vocabulary:
 /// Python passes them as `environment(primitives=[NAT_PRIMITIVE])`.
-/// Bundle assembly itself lives in `builders::primitive`, which
-/// refers to these constants for dispatch.
+/// Bundle contents live in `builders::primitive`; dispatch from
+/// these names to a bundle happens here.
 pub(crate) const NAT_PRIMITIVE: &str = "nat";
 
 /// Bundle name for the primitive `String` declarations.
@@ -31,6 +35,107 @@ pub(crate) const STRING_PRIMITIVE: &str = "string";
 
 /// Bundle name for the primitive `Int` declarations.
 pub(crate) const INT_PRIMITIVE: &str = "int";
+
+/// One entry of a primitive bundle: a preset specification and
+/// whether registering it marks the declaration primitive. The
+/// bundle modules in `builders::primitive` list these; only
+/// registration here turns them into declarations.
+pub(super) enum BundleEntry {
+    Inductive { spec: InductiveSpec, is_prim: bool },
+    Definition { spec: DefinitionSpec, is_prim: bool },
+}
+
+pub(super) fn inductive(spec: InductiveSpec, is_prim: bool) -> BundleEntry {
+    BundleEntry::Inductive { spec, is_prim }
+}
+
+pub(super) fn definition(spec: DefinitionSpec, is_prim: bool) -> BundleEntry {
+    BundleEntry::Definition { spec, is_prim }
+}
+
+fn bundle(name: &str) -> Option<Vec<BundleEntry>> {
+    match name {
+        NAT_PRIMITIVE => Some(nat::bundle()),
+        STRING_PRIMITIVE => Some(string::bundle()),
+        INT_PRIMITIVE => Some(int::bundle()),
+        _ => None,
+    }
+}
+
+fn conflict(name: &str) -> KernelError {
+    KernelError::BuilderFailure {
+        message: format!(
+            "primitive bundle declaration '{name}' conflicts with the existing declaration of the same \
+             name; primitive bundles do not overwrite or upgrade existing declarations"
+        ),
+        target: Some(name.to_string()),
+    }
+}
+
+fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), KernelError> {
+    match entry {
+        BundleEntry::Definition { spec, is_prim } => {
+            let decl = elaborate_definition_with_prim(&spec, is_prim);
+            match env.get(&decl.name) {
+                None => register_definition(env, decl),
+                Some(existing) if *existing == Declaration::Definition(decl.clone()) => Ok(()),
+                Some(_) => Err(conflict(&decl.name)),
+            }
+        }
+        BundleEntry::Inductive { spec, is_prim } => {
+            let (ind_decl, ctor_decls, rec_decls, aux_defs) =
+                elaborate_inductive_with_prim(env, &spec, is_prim)?;
+            if env.get(&ind_decl.name).is_none() {
+                return register_inductive_with_aux(env, ind_decl, ctor_decls, rec_decls, aux_defs);
+            }
+            // Deduplicate only an exact match of the inductive and
+            // its constructors, with every generated declaration
+            // present. Recursor and auxiliary bodies carry fresh
+            // binder names from elaboration, so they are identified
+            // by presence: they are derived from this specification,
+            // and the root/constructor match pins that specification.
+            // Anything else is a same-name conflict.
+            let root_exact = env
+                .get(&ind_decl.name)
+                .is_some_and(|existing| *existing == Declaration::Inductive(ind_decl.clone()));
+            let ctors_exact = ctor_decls.iter().all(|ctor| {
+                env.get(&ctor.name)
+                    .is_some_and(|existing| *existing == Declaration::Constructor(ctor.clone()))
+            });
+            let generated_present = rec_decls
+                .iter()
+                .map(|rec| &rec.name)
+                .chain(aux_defs.iter().map(|aux| &aux.name))
+                .all(|name| env.get(name).is_some());
+            let exact = root_exact && ctors_exact && generated_present;
+            if exact {
+                Ok(())
+            } else {
+                Err(conflict(&ind_decl.name))
+            }
+        }
+    }
+}
+
+/// Register a whole primitive bundle into `env`, deduplicating
+/// entries that are already present exactly. Overlapping entries
+/// between bundles are identical, so enabling several bundles
+/// deduplicates them; a conflicting same-name declaration is an
+/// error, never a silent overwrite or upgrade. The bundle is
+/// selected by name so `environment` can keep primitive bundles
+/// structurally separate from specs.
+fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), KernelError> {
+    let Some(entries) = bundle(name) else {
+        return Err(KernelError::BuilderFailure {
+            message: format!("unknown primitive bundle '{name}'; it is not supported"),
+            target: Some(name.to_string()),
+        });
+    };
+    for entry in entries {
+        register_entry(env, entry)?;
+    }
+    Ok(())
+}
 
 /// Build an environment from ordinary declaration specifications
 /// and, separately, named primitive bundles.
