@@ -10,13 +10,6 @@ original index; branch cleanup then substitutes variables where an equation
 determines them, injects constructor equations, discards branches whose
 equation equates distinct constructors, and leaves unsolvable equations as
 hypotheses in the branch context.
-
-This module holds the tactic-level decisions (which hypotheses revert,
-which equations are taken, how cleanup proceeds).  The generic term
-construction behind it -- motive index binders, discrimination, injection,
-and transport along an equation -- lives in the Rust elaborator
-calculation layer, generic over the families involved; the equality and
-true/false families are named here, by the caller.
 """
 
 from __future__ import annotations
@@ -25,34 +18,42 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from ..core import (
+    SORT_PROP,
     ConstructorDecl,
+    EConst,
     EFVar,
     EPi,
     Expr,
     Goal,
+    InductiveDecl,
     LocalDecl,
     ProofManager,
+    RecursorDecl,
     UnivLevel,
     app,
     collect_fvar_names,
     const_,
     decompose_app,
-    discriminate_equality,
-    inject_equality,
     instantiate_bvar,
     instantiate_univ_level,
     is_def_eq,
     lam,
-    motive_index_binders,
     pi,
     subst_expr,
     subst_fvars,
-    transport_equality,
+    univ_level,
     var,
+    whnf,
 )
 from ..errors import TacticError
 from ..library import EQ_SPEC, FALSE_SPEC, TRUE_SPEC
-from .helpers import generate_local_name, generate_unique_name, infer_sort_level
+from .helpers import (
+    generate_local_name,
+    generate_unique_name,
+    infer_sort_level,
+    is_zero_level,
+    select_recursor,
+)
 
 Binder = tuple[str, Expr]
 
@@ -165,6 +166,31 @@ def _abstract(
     return out
 
 
+def _index_binder_types(
+    recursor_decl: RecursorDecl,
+    rec_levels: Sequence[UnivLevel],
+    params: Sequence[Expr],
+) -> list[Binder]:
+    """Index binders of the recursor motive, parameters instantiated."""
+    rec_ty = instantiate_univ_level(
+        recursor_decl.ty, recursor_decl.level_params, list(rec_levels)
+    )
+    opened = rec_ty
+    for pos in range(recursor_decl.num_params):
+        if isinstance(opened, EPi):
+            replacement = params[pos] if pos < len(params) else var(opened.var)
+            opened = instantiate_bvar(opened.body, replacement)
+    binders: list[Binder] = []
+    if isinstance(opened, EPi):
+        motive_pi = opened.t
+        for _ in range(recursor_decl.num_indices):
+            if isinstance(motive_pi, EPi):
+                name = generate_unique_name("elim.idx")
+                binders.append((name, motive_pi.t))
+                motive_pi = instantiate_bvar(motive_pi.body, var(name))
+    return binders
+
+
 def build_motive(
     manager: ProofManager,
     statement: Expr,
@@ -177,13 +203,17 @@ def build_motive(
     elim_level: UnivLevel,
 ) -> MotivePlan:
     """Build the elimination motive over indices, major premise, deps, equations."""
-    opened = motive_index_binders(
-        manager, head_name, elim_level, list(head_levels), list(params)
-    )
-    if opened is None:
+    recs = manager.env().get_recs(head_name)
+    if not recs:
         raise TacticError(f"Missing recursor declaration for '{head_name}'.")
-    index_binders, major_ty = opened
+    recursor_decl, rec_levels = select_recursor(recs, elim_level, list(head_levels))
+    index_binders = _index_binder_types(recursor_decl, rec_levels, params)
     major_name = generate_unique_name("elim.x")
+    major_ty = app(
+        const_(head_name, univ_levels=list(head_levels)),
+        *params,
+        *(var(name) for name, _ in index_binders),
+    )
 
     # Hypotheses depending on the eliminated hypothesis, on a generalized
     # index variable, or on another such hypothesis are reverted into the
@@ -294,9 +324,7 @@ def constructor_branch(
     local_used = set(used_names)
     current_type = ctor_ty
     while isinstance(current_type, EPi):
-        var_name = generate_local_name(
-            current_type.var, goal, used_names=local_used
-        )
+        var_name = generate_local_name(current_type.var, goal, used_names=local_used)
         local_used.add(var_name)
         branch_binders.append((var_name, current_type.t))
         pattern = app(pattern, var(var_name))
@@ -317,9 +345,7 @@ def constructor_branch(
             rename[old_name] = var(new_name)
 
     pattern = subst_fvars(pattern, rename)
-    field_binders = [
-        (name, subst_fvars(ty, rename)) for name, ty in field_binders
-    ]
+    field_binders = [(name, subst_fvars(ty, rename)) for name, ty in field_binders]
     # Constructor indices from the constructor type's result.
     _, result_args = decompose_app(current_type)
     ctor_indices = [
@@ -373,59 +399,348 @@ class CleanupResult:
     impossible: bool
 
 
+def _eq_rec_app(
+    manager: ProofManager,
+    index_ty: Expr,
+    base: Expr,
+    motive: Expr,
+    minor: Expr,
+    target: Expr,
+    proof: Expr,
+    elim_level: UnivLevel,
+    level: UnivLevel,
+) -> Expr:
+    env = manager.env()
+    recs = env.get_recs(EQ_SPEC.name)
+    if not recs:
+        raise TacticError(f"Missing recursor for '{EQ_SPEC.name}'.")
+    rec_decl, rec_levels = select_recursor(recs, elim_level, [level])
+    rec_const = const_(rec_decl.name, env=env, univ_levels=rec_levels)
+    return app(rec_const, index_ty, base, motive, minor, target, proof)
+
+
+def _false_elim(
+    manager: ProofManager,
+    false_proof: Expr,
+    target: Expr,
+    elim_level: UnivLevel,
+) -> Expr:
+    env = manager.env()
+    recs = env.get_recs(FALSE_SPEC.name)
+    if not recs:
+        raise TacticError(f"Missing recursor for '{FALSE_SPEC.name}'.")
+    rec_decl, rec_levels = select_recursor(recs, elim_level, [])
+    rec_const = const_(rec_decl.name, env=env, univ_levels=rec_levels)
+    motive = lam([("_", const_(FALSE_SPEC.name, env=env))], target)
+    return app(rec_const, motive, false_proof)
+
+
+def _cases_on_app(
+    manager: ProofManager,
+    inductive_decl: InductiveDecl,
+    head_levels: Sequence[UnivLevel],
+    params: Sequence[Expr],
+    motive: Expr,
+    indices: Sequence[Expr],
+    major: Expr,
+    minors: Sequence[Expr],
+    elim_level: UnivLevel,
+) -> Expr | None:
+    env = manager.env()
+    if is_zero_level(elim_level) and inductive_decl.ind_cases_on_name is not None:
+        name = inductive_decl.ind_cases_on_name
+    else:
+        name = inductive_decl.cases_on_name
+    if name is None:
+        return None
+    decl = env.get(name)
+    if decl is None or not hasattr(decl, "level_params"):
+        return None
+    if len(decl.level_params) == len(head_levels) + 1:
+        levels = [*head_levels, elim_level]
+    else:
+        levels = list(head_levels)
+    return app(
+        const_(name, env=env, univ_levels=levels),
+        *params,
+        motive,
+        *indices,
+        major,
+        *minors,
+    )
+
+
+def _ctor_fields(
+    manager: ProofManager,
+    ctor_name: str,
+    head_levels: Sequence[UnivLevel],
+    params: Sequence[Expr],
+    num_params: int,
+) -> list[Binder] | None:
+    """Field binders of a constructor, parameters substituted."""
+    ctor_decl = manager.env().get(ctor_name)
+    if ctor_decl is None or not hasattr(ctor_decl, "ty"):
+        return None
+    ctor_ty = instantiate_univ_level(
+        ctor_decl.ty, ctor_decl.level_params, list(head_levels)
+    )
+    binders: list[Binder] = []
+    current = ctor_ty
+    while isinstance(current, EPi):
+        name = generate_unique_name("elim.field")
+        binders.append((name, current.t))
+        current = instantiate_bvar(current.body, var(name))
+    rename = {
+        binders[pos][0]: params[pos]
+        for pos in range(min(num_params, len(params), len(binders)))
+    }
+    return [(name, subst_fvars(ty, rename)) for name, ty in binders[num_params:]]
+
+
+def _index_inductive(
+    manager: ProofManager, index_ty: Expr
+) -> tuple[InductiveDecl, list[UnivLevel], list[Expr], list[Expr]] | None:
+    head, args = decompose_app(whnf(index_ty, manager))
+    if not isinstance(head, EConst):
+        return None
+    decl = manager.env().get(head.name)
+    if not isinstance(decl, InductiveDecl):
+        return None
+    return decl, list(head.levels), args[: decl.num_params], args[decl.num_params :]
+
+
+def _constant_motive(
+    manager: ProofManager,
+    decl: InductiveDecl,
+    levels: Sequence[UnivLevel],
+    params: Sequence[Expr],
+    result_ty: Expr,
+) -> Expr | None:
+    """Motive over an inductive family returning a constant type."""
+    recs = manager.env().get_recs(decl.name)
+    if not recs:
+        return None
+    rec_decl = recs[0]
+    rec_levels = list(levels)
+    if len(rec_decl.level_params) == len(levels) + 1:
+        rec_levels = [*levels, infer_sort_level(result_ty, manager)]
+    index_binders = _index_binder_types(rec_decl, rec_levels, params)
+    major_name = generate_unique_name("elim.x")
+    major_ty = app(
+        const_(decl.name, univ_levels=list(levels)),
+        *params,
+        *(var(name) for name, _ in index_binders),
+    )
+    return lam([*index_binders, (major_name, major_ty)], result_ty)
+
+
 def _discriminate(
     manager: ProofManager, eq: _EqHyp, target: Expr, elim_level: UnivLevel
 ) -> Expr | None:
     """Proof of `target` from an equation between distinct constructors."""
-    return discriminate_equality(
+    env = manager.env()
+    if env.get(TRUE_SPEC.name) is None or env.get(FALSE_SPEC.name) is None:
+        return None
+    info = _index_inductive(manager, eq.index_ty)
+    if info is None:
+        return None
+    decl, levels, params, indices = info
+    lhs_head, _ = decompose_app(whnf(eq.lhs, manager))
+    rhs_head, _ = decompose_app(whnf(eq.rhs, manager))
+    if not isinstance(lhs_head, EConst) or not isinstance(rhs_head, EConst):
+        return None
+    ctor_names = [c.name for c in env.get_ctors(decl.name)]
+    if lhs_head.name not in ctor_names or rhs_head.name not in ctor_names:
+        return None
+    if lhs_head.name == rhs_head.name:
+        return None
+    motive = _constant_motive(manager, decl, levels, params, SORT_PROP)
+    if motive is None:
+        return None
+    minors: list[Expr] = []
+    for ctor_name in ctor_names:
+        fields = _ctor_fields(manager, ctor_name, levels, params, decl.num_params)
+        if fields is None:
+            return None
+        result = const_(
+            TRUE_SPEC.name if ctor_name == lhs_head.name else FALSE_SPEC.name,
+            env=env,
+        )
+        minors.append(lam(fields, result) if fields else result)
+
+    def predicate(value: Expr) -> Expr | None:
+        return _cases_on_app(
+            manager,
+            decl,
+            levels,
+            params,
+            motive,
+            indices,
+            value,
+            minors,
+            univ_level(1),
+        )
+
+    pred_lhs = predicate(eq.lhs)
+    if pred_lhs is None:
+        return None
+    y_name = generate_unique_name("elim.y")
+    h_name = generate_unique_name("elim.h")
+    eq_motive = lam(
+        [
+            (y_name, eq.index_ty),
+            (
+                h_name,
+                app(
+                    const_(EQ_SPEC.name, env=env, univ_levels=[eq.level]),
+                    eq.index_ty,
+                    eq.lhs,
+                    var(y_name),
+                ),
+            ),
+        ],
+        predicate(var(y_name)) or SORT_PROP,
+    )
+    true_intro = const_(TRUE_SPEC.constructors[0][0], env=env)
+    false_proof = _eq_rec_app(
         manager,
-        EQ_SPEC.name,
-        eq.level,
         eq.index_ty,
         eq.lhs,
+        eq_motive,
+        true_intro,
         eq.rhs,
         eq.proof,
-        target,
-        elim_level,
-        TRUE_SPEC.name,
-        TRUE_SPEC.constructors[0][0],
-        FALSE_SPEC.name,
+        univ_level(0),
+        eq.level,
     )
+    return _false_elim(manager, false_proof, target, elim_level)
 
 
 def _inject(
     manager: ProofManager, eq: _EqHyp, used_names: set[str]
 ) -> list[_EqHyp] | None:
-    """Field equations derived from an equation between same constructors."""
-    derived = inject_equality(
-        manager,
-        EQ_SPEC.name,
-        eq.level,
-        eq.index_ty,
-        eq.lhs,
-        eq.rhs,
-        eq.proof,
-        EQ_SPEC.constructors[0][0],
-    )
-    if not derived:
+    """Field equations derived from an equation between same constructors.
+
+    Only fields whose type mentions no constructor field are derived; their
+    projection is defined by case analysis with the left field as the
+    default value at other constructors.
+    """
+    env = manager.env()
+    info = _index_inductive(manager, eq.index_ty)
+    if info is None:
         return None
-    eqs: list[_EqHyp] = []
-    for field_ty, lhs_field, rhs_field, proof, level in derived:
+    decl, levels, params, indices = info
+    lhs_head, lhs_args = decompose_app(whnf(eq.lhs, manager))
+    rhs_head, rhs_args = decompose_app(whnf(eq.rhs, manager))
+    if not isinstance(lhs_head, EConst) or not isinstance(rhs_head, EConst):
+        return None
+    ctor_names = [c.name for c in env.get_ctors(decl.name)]
+    if lhs_head.name != rhs_head.name or lhs_head.name not in ctor_names:
+        return None
+    num_params = decl.num_params
+    lhs_fields = lhs_args[num_params:]
+    rhs_fields = rhs_args[num_params:]
+    fields = _ctor_fields(manager, lhs_head.name, levels, params, num_params)
+    if fields is None or len(fields) != len(lhs_fields):
+        return None
+    lhs_field_vars = {arg.name for arg in lhs_fields if isinstance(arg, EFVar)}
+    derived: list[_EqHyp] = []
+    for pos, ((_, field_ty), lhs_field, rhs_field) in enumerate(
+        zip(fields, lhs_fields, rhs_fields, strict=True)
+    ):
+        # Field type with earlier left fields substituted.
+        subst = {fields[p][0]: lhs_fields[p] for p in range(pos)}
+        field_ty_at = subst_fvars(field_ty, subst)
+        if collect_fvar_names(field_ty_at) & lhs_field_vars:
+            continue
+        if collect_fvar_names(field_ty_at) & {name for name, _ in fields}:
+            continue
+        motive = _constant_motive(manager, decl, levels, params, field_ty_at)
+        if motive is None:
+            continue
+        minors: list[Expr] = []
+        ok = True
+        for ctor_name in ctor_names:
+            ctor_fields = _ctor_fields(manager, ctor_name, levels, params, num_params)
+            if ctor_fields is None:
+                ok = False
+                break
+            result = (
+                var(ctor_fields[pos][0])
+                if ctor_name == lhs_head.name and pos < len(ctor_fields)
+                else lhs_field
+            )
+            minors.append(lam(ctor_fields, result) if ctor_fields else result)
+        if not ok:
+            continue
+
+        def projection(
+            value: Expr,
+            _motive: Expr = motive,
+            _minors: tuple[Expr, ...] = tuple(minors),
+            _field_ty: Expr = field_ty_at,
+        ) -> Expr | None:
+            return _cases_on_app(
+                manager,
+                decl,
+                levels,
+                params,
+                _motive,
+                indices,
+                value,
+                _minors,
+                infer_sort_level(_field_ty, manager),
+            )
+
+        proj_lhs = projection(eq.lhs)
+        if proj_lhs is None:
+            continue
+        y_name = generate_unique_name("elim.y")
+        h_name = generate_unique_name("elim.h")
+        eq_level = infer_sort_level(field_ty_at, manager)
+        eq_const = const_(EQ_SPEC.name, env=env, univ_levels=[eq_level])
+        eq_motive = lam(
+            [
+                (y_name, eq.index_ty),
+                (
+                    h_name,
+                    app(
+                        const_(EQ_SPEC.name, env=env, univ_levels=[eq.level]),
+                        eq.index_ty,
+                        eq.lhs,
+                        var(y_name),
+                    ),
+                ),
+            ],
+            app(eq_const, field_ty_at, proj_lhs, projection(var(y_name)) or lhs_field),
+        )
+        refl = const_(EQ_SPEC.constructors[0][0], env=env, univ_levels=[eq_level])
+        proof = _eq_rec_app(
+            manager,
+            eq.index_ty,
+            eq.lhs,
+            eq_motive,
+            app(refl, field_ty_at, proj_lhs),
+            eq.rhs,
+            eq.proof,
+            univ_level(0),
+            eq.level,
+        )
         name = generate_local_name("heq", None, used_names=used_names)
         used_names.add(name)
-        eqs.append(
+        derived.append(
             _EqHyp(
                 name=name,
-                index_ty=field_ty,
+                index_ty=field_ty_at,
                 lhs=lhs_field,
                 rhs=rhs_field,
                 proof=proof,
-                level=level,
+                level=eq_level,
                 injected=True,
                 derived=True,
             )
         )
-    return eqs
+    return derived or None
 
 
 def cleanup_branch(
@@ -489,30 +804,81 @@ def cleanup_branch(
             and var_name in collect_fvar_names(other.ty(manager))
         ]
         family_all = family + [(other.name, other.ty(manager)) for other in family_eqs]
+        y_name = generate_unique_name("elim.y")
+        h_name = generate_unique_name("elim.h")
         # proof : Eq A var expr or Eq A expr var; transport from expr to var.
         if isinstance(eq.lhs, EFVar) and eq.lhs.name == var_name:
-            symm = const_("Eq.symm", env=manager.env(), univ_levels=[eq.level])
+            # Eq A var expr; need Eq A expr var for the recursor major.
+            symm = const_(
+                "Eq.symm",
+                env=manager.env(),
+                univ_levels=[eq.level],
+            )
             major = app(symm, eq.index_ty, var(var_name), expr, proof)
         else:
             major = proof
-        statement_at = state_statement
+        # Family binders in the motive get fresh names so they do not
+        # shadow the minor-premise binders of the same name during
+        # elaboration; the minor lambda below keeps the branch names.
+        fresh_names = {
+            name: generate_unique_name("elim.family") for name, _ in family_all
+        }
+        motive_binders = [
+            (
+                fresh_names[name],
+                subst_fvars(
+                    subst_fvars(ty, {var_name: var(y_name)}),
+                    {n: var(fresh_names[n]) for n, _ in family_all},
+                ),
+            )
+            for name, ty in family_all
+        ]
+        motive_statement = subst_fvars(
+            subst_fvars(state_statement, {var_name: var(y_name)}),
+            {n: var(fresh_names[n]) for n, _ in family_all},
+        )
+        motive_body = (
+            pi(motive_binders, motive_statement) if motive_binders else motive_statement
+        )
+        eq_motive = lam(
+            [
+                (y_name, eq.index_ty),
+                (
+                    h_name,
+                    app(
+                        const_(
+                            EQ_SPEC.name,
+                            env=manager.env(),
+                            univ_levels=[eq.level],
+                        ),
+                        eq.index_ty,
+                        expr,
+                        var(y_name),
+                    ),
+                ),
+            ],
+            motive_body,
+        )
+        cleaned_family = [
+            (name, subst_fvars(ty, {var_name: expr})) for name, ty in family_all
+        ]
+        family_names = [name for name, _ in family_all]
 
         def transform(body: Expr) -> Expr:
-            transported = transport_equality(
+            minor = lam(cleaned_family, body) if cleaned_family else body
+            transported = _eq_rec_app(
                 manager,
-                EQ_SPEC.name,
-                eq.level,
                 eq.index_ty,
                 expr,
-                var_name,
+                eq_motive,
+                minor,
+                var(var_name),
                 major,
-                family_all,
-                statement_at,
-                body,
                 elim_level,
+                eq.level,
             )
-            if transported is None:
-                raise TacticError(f"Missing recursor for '{EQ_SPEC.name}'.")
+            if family_names:
+                return app(transported, *(var(name) for name in family_names))
             return transported
 
         transforms.append(transform)
@@ -586,23 +952,33 @@ def cleanup_branch(
             # same information.
             progress = True
 
-    def wrap(body: Expr) -> Expr:
-        result = impossible_body if impossible_body is not None else body
+    if impossible_body is not None:
+        body_override = impossible_body
+
+        def wrap_impossible(body: Expr, _override: Expr = body_override) -> Expr:
+            result = _override
+            for transform in reversed(transforms):
+                result = transform(result)
+            return result
+
+        return CleanupResult(
+            statement=state_statement,
+            local_context=state_context,
+            wrap=wrap_impossible,
+            impossible=True,
+        )
+
+    final_context = state_context + [LocalDecl(eq.name, eq.ty(manager)) for eq in kept]
+
+    def wrap_normal(body: Expr) -> Expr:
+        result = body
         for transform in reversed(transforms):
             result = transform(result)
         return result
 
-    if impossible_body is not None:
-        return CleanupResult(
-            statement=state_statement,
-            local_context=state_context,
-            wrap=wrap,
-            impossible=True,
-        )
     return CleanupResult(
         statement=state_statement,
-        local_context=state_context
-        + [LocalDecl(eq.name, eq.ty(manager)) for eq in kept],
-        wrap=wrap,
+        local_context=final_context,
+        wrap=wrap_normal,
         impossible=False,
     )

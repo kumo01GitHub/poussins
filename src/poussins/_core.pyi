@@ -419,50 +419,6 @@ def rewrite_def_eq(
     manager: ProofManager,
     goal: Goal | None = None,
 ) -> tuple[Expr, bool]: ...
-def motive_index_binders(
-    manager: ProofManager,
-    inductive_name: str,
-    elim_level: int | str | UnivLevel,
-    ind_levels: Sequence[int | str | UnivLevel],
-    params: Sequence[Expr],
-) -> tuple[list[tuple[str, Expr]], Expr] | None: ...
-def discriminate_equality(
-    manager: ProofManager,
-    eq_name: str,
-    eq_level: int | str | UnivLevel,
-    index_ty: Expr,
-    lhs: Expr,
-    rhs: Expr,
-    proof: Expr,
-    target: Expr,
-    elim_level: int | str | UnivLevel,
-    true_name: str,
-    true_ctor_name: str,
-    false_name: str,
-) -> Expr | None: ...
-def inject_equality(
-    manager: ProofManager,
-    eq_name: str,
-    eq_level: int | str | UnivLevel,
-    index_ty: Expr,
-    lhs: Expr,
-    rhs: Expr,
-    proof: Expr,
-    refl_ctor_name: str,
-) -> list[tuple[Expr, Expr, Expr, Expr, UnivLevel]] | None: ...
-def transport_equality(
-    manager: ProofManager,
-    eq_name: str,
-    eq_level: int | str | UnivLevel,
-    index_ty: Expr,
-    from_expr: Expr,
-    var_name: str,
-    proof: Expr,
-    family: Sequence[tuple[str, Expr]],
-    statement: Expr,
-    body: Expr,
-    elim_level: int | str | UnivLevel,
-) -> Expr | None: ...
 
 class CoreError(Exception):
     code: str
