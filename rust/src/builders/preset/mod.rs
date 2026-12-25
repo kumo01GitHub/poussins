@@ -25,6 +25,9 @@ use pyo3::prelude::*;
 /// information: registering one through the ordinary declare path
 /// creates a non-primitive declaration.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("EQ_SPEC", eq::EQ_SPEC.clone())?;
+    m.add("EXISTS_SPEC", exists::EXISTS_SPEC.clone())?;
+    m.add("LIST_SPEC", list::LIST_SPEC.clone())?;
     m.add("NAT_SPEC", nat::NAT_SPEC.clone())?;
     m.add("NAT_ADD_SPEC", nat::NAT_ADD_SPEC.clone())?;
     m.add("NAT_SUB_SPEC", nat::NAT_SUB_SPEC.clone())?;

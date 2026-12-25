@@ -349,6 +349,9 @@ def declare_definition(env: Environment, spec: DefinitionSpec) -> None: ...
 def declare_theorem(env: Environment, spec: TheoremSpec) -> None: ...
 def declare_inductive(env: Environment, spec: InductiveSpec) -> None: ...
 
+EQ_SPEC: Final[InductiveSpec]
+EXISTS_SPEC: Final[InductiveSpec]
+LIST_SPEC: Final[InductiveSpec]
 NAT_SPEC: Final[InductiveSpec]
 NAT_ADD_SPEC: Final[DefinitionSpec]
 NAT_SUB_SPEC: Final[DefinitionSpec]
@@ -563,6 +566,9 @@ __all__ = [
     "NAT_PRIMITIVE",
     "STRING_PRIMITIVE",
     "INT_PRIMITIVE",
+    "EQ_SPEC",
+    "EXISTS_SPEC",
+    "LIST_SPEC",
     "NAT_SPEC",
     "NAT_ADD_SPEC",
     "NAT_SUB_SPEC",

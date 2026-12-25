@@ -1,6 +1,11 @@
-""""Standard logical declarations."""
+""""Standard logical declarations.
+
+``EXISTS_SPEC`` is held in Rust (preset) and re-exported here; the
+remaining specifications are defined in Python.
+"""
 from __future__ import annotations
 
+from .._core import EXISTS_SPEC
 from ..core import (
     SORT_PROP,
     DefinitionSpec,
@@ -9,7 +14,6 @@ from ..core import (
     const_,
     lam,
     pi,
-    sort,
 )
 
 TRUE_SPEC = InductiveSpec(
@@ -100,27 +104,11 @@ NOT_SPEC = DefinitionSpec(
     )
 )
 
-EXISTS_SPEC = InductiveSpec(
-    name="Exists",
-    ty=pi(
-        (
-            ("A", sort("u")),
-            ("p", pi((("_", "A"),), SORT_PROP)),
-        ),
-        SORT_PROP,
-    ),
-    constructors=(
-        (
-            "Exists.intro",
-            pi(
-                (
-                    ("A", sort("u")),
-                    ("p", pi((("_", "A"),), SORT_PROP)),
-                    ("w", "A"),
-                    ("h", app("p", "w")),
-                ),
-                app(const_("Exists", univ_levels=("u",)), "A", "p")
-            ),
-        ),
-    ),
-)
+__all__ = [
+    "TRUE_SPEC",
+    "FALSE_SPEC",
+    "AND_SPEC",
+    "OR_SPEC",
+    "NOT_SPEC",
+    "EXISTS_SPEC",
+]

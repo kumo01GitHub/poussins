@@ -290,7 +290,9 @@ builder registering a named bundle passes the elaborator's internal
 points fix it to `false`) to mark the root type and accelerated
 operations `is_prim`. Bundles register before `specs`,
 overlapping entries deduplicate, and a conflicting same-name
-declaration is an error. `List` and `UnicodeCodePoint` accompany the
+declaration is an error. The String bundle depends on the Nat
+bundle: naming `STRING_PRIMITIVE` also brings the whole Nat bundle
+in as primitive. `List` and `UnicodeCodePoint` accompany the
 String bundle without being primitive; `String` itself, a definition,
 is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) is not
 part of the standard environment; it also brings the `Nat` / `String`
@@ -301,7 +303,7 @@ accompanying as ordinary declarations.
 |---|---|
 | Bundle definitions | `rust/src/builders/primitive/` (one file per bundle: `nat.rs`, `string.rs`, `int.rs`) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
-| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py` |
+| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
@@ -315,8 +317,9 @@ forge `is_prim` is outside the supported use.
 ### Python Library Specs
 
 `src/poussins/library/` contains Python definitions that construct Rust-backed
-declaration specifications, and re-exports the `Nat` / `String` / `Int`
-bundle specifications held in Rust. These definitions initialize standard
+declaration specifications, and re-exports the preset specifications
+(`Eq`, `Exists`, `List`, and the `Nat` / `String` / `Int` bundles)
+held in Rust. These definitions initialize standard
 environments with logic, equality, inductive types, arithmetic, and
 quotient declarations.
 

@@ -1,26 +1,13 @@
-"""List declarations."""
-from __future__ import annotations
+"""List declarations.
 
-from ..core import InductiveSpec, app, const_, pi, sort
+The specification is held in Rust and re-exported here. A
+specification carries no primitive information: registering it
+through the ordinary declare path creates a non-primitive
+declaration.
+"""
 
-LIST_SPEC = InductiveSpec(
-    name="List",
-    ty=pi((("A", sort("u")),), sort("u")),
-    constructors=(
-        (
-            "List.nil",
-            pi((("A", sort("u")),), app(const_("List", univ_levels=("u",)), "A"))
-        ),
-        (
-            "List.cons",
-            pi(
-                (
-                    ("A", sort("u")),
-                    ("head", "A"),
-                    ("tail", app(const_("List", univ_levels=("u",)), "A")),
-                ),
-                app(const_("List", univ_levels=("u",)), "A")
-            )
-        )
-    ),
-)
+from .._core import LIST_SPEC
+
+__all__ = [
+    "LIST_SPEC",
+]
