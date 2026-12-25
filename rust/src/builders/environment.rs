@@ -19,6 +19,19 @@ use crate::kernel::declaration::{register_axiom, register_definition, register_t
 
 use super::primitive::register_primitive_bundle;
 
+/// Bundle name for the primitive `Nat` declarations. The bundle-name
+/// constants are part of the `environment` argument vocabulary:
+/// Python passes them as `environment(primitives=[NAT_PRIMITIVE])`.
+/// Bundle assembly itself lives in `builders::primitive`, which
+/// refers to these constants for dispatch.
+pub(crate) const NAT_PRIMITIVE: &str = "nat";
+
+/// Bundle name for the primitive `String` declarations.
+pub(crate) const STRING_PRIMITIVE: &str = "string";
+
+/// Bundle name for the primitive `Int` declarations.
+pub(crate) const INT_PRIMITIVE: &str = "int";
+
 /// Build an environment from ordinary declaration specifications
 /// and, separately, named primitive bundles.
 ///
@@ -52,8 +65,7 @@ pub fn environment(
             let item = item?;
             let name = item.extract::<String>().map_err(|_| {
                 PyTypeError::new_err(
-                    "primitives must contain bundle-name strings such as \
-                     NAT_PRIMITIVE, STRING_PRIMITIVE, or INT_PRIMITIVE",
+                    "primitives must contain bundle-name strings; other values are not supported",
                 )
             })?;
             register_primitive_bundle(&mut env, &name)?;
@@ -96,5 +108,8 @@ pub fn environment(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(environment, m)?)?;
+    m.add("NAT_PRIMITIVE", NAT_PRIMITIVE)?;
+    m.add("STRING_PRIMITIVE", STRING_PRIMITIVE)?;
+    m.add("INT_PRIMITIVE", INT_PRIMITIVE)?;
     Ok(())
 }

@@ -15,8 +15,6 @@ mod int;
 mod nat;
 mod string;
 
-use pyo3::prelude::*;
-
 use crate::elaborator::declaration::{
     elaborate_definition_with_prim, elaborate_inductive_with_prim, register_inductive_with_aux,
 };
@@ -26,14 +24,7 @@ use crate::environment::environment::Environment;
 use crate::error::KernelError;
 use crate::kernel::declaration::register_definition;
 
-/// Bundle name for the primitive `Nat` declarations.
-pub(crate) const NAT_PRIMITIVE: &str = "nat";
-
-/// Bundle name for the primitive `String` declarations.
-pub(crate) const STRING_PRIMITIVE: &str = "string";
-
-/// Bundle name for the primitive `Int` declarations.
-pub(crate) const INT_PRIMITIVE: &str = "int";
+use super::environment::{INT_PRIMITIVE, NAT_PRIMITIVE, STRING_PRIMITIVE};
 
 pub(super) enum BundleEntry {
     Inductive { spec: InductiveSpec, is_prim: bool },
@@ -122,26 +113,12 @@ pub(crate) fn register_primitive_bundle(
 ) -> Result<(), KernelError> {
     let Some(entries) = bundle(name) else {
         return Err(KernelError::BuilderFailure {
-            message: format!(
-                "unknown primitive bundle '{name}'; expected '{NAT_PRIMITIVE}', \
-                 '{STRING_PRIMITIVE}', or '{INT_PRIMITIVE}'"
-            ),
+            message: format!("unknown primitive bundle '{name}'; it is not supported"),
             target: Some(name.to_string()),
         });
     };
     for entry in entries {
         register_entry(env, entry)?;
     }
-    Ok(())
-}
-
-/// Only the bundle-name constants are public: Python passes them to
-/// `environment(primitives=[...])`. Bundle assembly and registration
-/// themselves are not exposed, and the bundle specifications are
-/// registered by `builders::preset`, which owns them.
-pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("NAT_PRIMITIVE", NAT_PRIMITIVE)?;
-    m.add("STRING_PRIMITIVE", STRING_PRIMITIVE)?;
-    m.add("INT_PRIMITIVE", INT_PRIMITIVE)?;
     Ok(())
 }
