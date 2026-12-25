@@ -9,6 +9,10 @@
 use std::sync::Arc;
 
 use crate::ast::expr::{Expr, Literal};
+use crate::environment::environment::Environment;
+use crate::kernel::equality::is_def_eq_arc_ref;
+use crate::kernel::primitive::prim::is_prim_decl;
+use crate::state::goal::LocalDecl;
 
 use super::prim::PrimOp;
 
@@ -65,3 +69,79 @@ pub(crate) const OPS: &[PrimOp] = &[
         eval: modulo,
     },
 ];
+
+/// Check a `Nat` literal against a constructor-headed term by
+/// peeling one `Nat.succ` at a time and recursing on the argument
+/// with full definitional equality, so the literal `2` matches
+/// `Nat.succ` applied to the literal `1`, and arguments that only
+/// reduce to a constructor form after delta/beta/let unfolding.
+/// Peeling instead of building the unary constructor chain keeps
+/// the work bounded by the size of the other term, even for huge
+/// values. The caller has checked that `Nat` is primitive in this
+/// environment, which is what binds `Nat.zero` / `Nat.succ` to the
+/// bundle constructors.
+pub(super) fn is_literal_equivalent(
+    n: u64,
+    expr: &Expr,
+    env: &Environment,
+    local_context: &[LocalDecl],
+) -> bool {
+    fn is_nat_ctor(expr: &Expr, name: &str) -> bool {
+        matches!(expr, Expr::Const(c) if c.name == name && c.levels.is_empty())
+    }
+
+    if n == 0 {
+        return is_nat_ctor(expr, "Nat.zero");
+    }
+    match expr {
+        Expr::App(app) if is_nat_ctor(&app.f, "Nat.succ") => is_def_eq_arc_ref(
+            &app.arg,
+            &Arc::new(Expr::lit(Literal::Nat(n - 1))),
+            env,
+            local_context,
+        ),
+        _ => false,
+    }
+}
+
+/// One-step constructor form of a `Nat` literal: `Nat.zero` for
+/// zero, otherwise `Nat.succ` of the predecessor literal. Callers
+/// gate this on `Nat` being primitive in the environment.
+pub(super) fn nat_literal_constructor(n: u64) -> Arc<Expr> {
+    if n == 0 {
+        Arc::new(Expr::const_("Nat.zero", vec![]))
+    } else {
+        Arc::new(Expr::app(
+            Arc::new(Expr::const_("Nat.succ", vec![])),
+            Arc::new(Expr::lit(Literal::Nat(n - 1))),
+        ))
+    }
+}
+
+/// Whether `name` is a `Nat` constructor that folds to a literal
+/// in this environment.
+pub(super) fn is_fold_target(env: &Environment, name: &str) -> bool {
+    is_prim_decl(env, "Nat") && matches!(name, "Nat.zero" | "Nat.succ")
+}
+
+/// Fold `Nat.zero` / `Nat.succ` to a literal. Overflow at
+/// `u64::MAX` leaves the constructor form untouched. The argument
+/// is reduced only for `Nat.succ`.
+pub(super) fn fold_constructor<E>(
+    name: &str,
+    arg_whnf: impl FnOnce() -> Result<Option<Arc<Expr>>, E>,
+) -> Result<Option<(Arc<Expr>, usize)>, E> {
+    if name == "Nat.zero" {
+        return Ok(Some((Arc::new(Expr::lit(Literal::Nat(0))), 0)));
+    }
+    let Some(arg_whnf) = arg_whnf()? else {
+        return Ok(None);
+    };
+    if let Expr::Lit(lit) = &*arg_whnf
+        && let Literal::Nat(n) = lit.lit
+        && let Some(next) = n.checked_add(1)
+    {
+        return Ok(Some((Arc::new(Expr::lit(Literal::Nat(next))), 1)));
+    }
+    Ok(None)
+}

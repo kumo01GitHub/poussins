@@ -12,6 +12,10 @@ use std::sync::Arc;
 
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::univ_level::UnivLevel;
+use crate::environment::environment::Environment;
+use crate::kernel::equality::is_def_eq_arc_ref;
+use crate::kernel::primitive::prim::is_prim_decl;
+use crate::state::goal::LocalDecl;
 
 use super::prim::PrimOp;
 
@@ -185,4 +189,71 @@ pub(crate) fn int_literal_constructor(value: i64) -> Arc<Expr> {
             Arc::new(Expr::lit(Literal::Nat(magnitude))),
         ))
     }
+}
+
+/// Check an `Int` literal against its constructor form:
+/// `Int.ofNat n` for a non-negative value and `Int.negSucc n`
+/// (meaning `-(n + 1)`) for a negative value, with the magnitude
+/// definitionally equal to the corresponding `Nat` literal. The
+/// caller has checked that `Int` is primitive in this environment,
+/// which is what binds the constructors to the bundle declarations.
+pub(super) fn is_literal_equivalent(
+    value: i64,
+    expr: &Expr,
+    env: &Environment,
+    local_context: &[LocalDecl],
+) -> bool {
+    let (ctor_name, magnitude) = if value >= 0 {
+        ("Int.ofNat", value as u64)
+    } else {
+        ("Int.negSucc", (-(value + 1)) as u64)
+    };
+    match expr {
+        Expr::App(app) if matches!(&*app.f, Expr::Const(c) if c.name == ctor_name && c.levels.is_empty()) => {
+            is_def_eq_arc_ref(
+                &app.arg,
+                &Arc::new(Expr::lit(Literal::Nat(magnitude))),
+                env,
+                local_context,
+            )
+        }
+        _ => false,
+    }
+}
+
+/// Whether `name` is an `Int` constructor that folds to a literal
+/// in this environment. Both `Int` and `Nat` must be primitive:
+/// the magnitude is a `Nat` literal.
+pub(super) fn is_fold_target(env: &Environment, name: &str) -> bool {
+    is_prim_decl(env, "Int")
+        && is_prim_decl(env, "Nat")
+        && matches!(name, "Int.ofNat" | "Int.negSucc")
+}
+
+/// Fold `Int.ofNat n` to literal `n` and `Int.negSucc n` to
+/// literal `-(n + 1)`. A magnitude outside the `i64` payload
+/// leaves the constructor form untouched.
+pub(super) fn fold_constructor<E>(
+    name: &str,
+    arg_whnf: impl FnOnce() -> Result<Option<Arc<Expr>>, E>,
+) -> Result<Option<(Arc<Expr>, usize)>, E> {
+    let Some(arg_whnf) = arg_whnf()? else {
+        return Ok(None);
+    };
+    if let Expr::Lit(lit) = &*arg_whnf
+        && let Literal::Nat(n) = lit.lit
+    {
+        let folded = if name == "Int.ofNat" {
+            i64::try_from(n).ok()
+        } else {
+            i64::try_from(n)
+                .ok()
+                .and_then(|n| n.checked_add(1))
+                .map(|n| -n)
+        };
+        if let Some(value) = folded {
+            return Ok(Some((Arc::new(Expr::lit(Literal::Int(value))), 1)));
+        }
+    }
+    Ok(None)
 }

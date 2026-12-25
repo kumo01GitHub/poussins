@@ -8,6 +8,10 @@ use std::sync::Arc;
 
 use crate::ast::expr::{Expr, Literal, UNICODE_CODE_POINT_MAX};
 use crate::ast::univ_level::UnivLevel;
+use crate::environment::environment::Environment;
+use crate::kernel::equality::is_def_eq_arc_ref;
+use crate::kernel::reduction::whnf_arc;
+use crate::state::goal::LocalDecl;
 
 use super::prim::PrimOp;
 
@@ -118,4 +122,70 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
         )),
         Arc::new(Expr::lit(Literal::String(rest.to_vec()))),
     ))
+}
+
+/// Check a `String` literal against `List UnicodeCodePoint`
+/// constructor form, peeling one `List.cons` at a time. The head
+/// must reduce to `UnicodeCodePoint.mk <code> <proof>` with
+/// `<code>` definitionally equal to the primitive code point; the
+/// proof component is a `Prop` and is not compared. The loop is
+/// bounded by the string length, so a term that unfolds to
+/// `List.cons` forever cannot make this diverge. The caller has
+/// checked that `String` is primitive in this environment; the
+/// primitive bundle then also supplies the accompanying `List` /
+/// `UnicodeCodePoint` declarations.
+pub(super) fn is_literal_equivalent(
+    code_points: &[u32],
+    expr: &Expr,
+    env: &Environment,
+    local_context: &[LocalDecl],
+) -> bool {
+    fn is_const(expr: &Expr, name: &str) -> bool {
+        matches!(expr, Expr::Const(c) if c.name == name)
+    }
+
+    fn unwind(expr: &Arc<Expr>) -> (Arc<Expr>, Vec<Arc<Expr>>) {
+        let mut args = Vec::new();
+        let mut head = Arc::clone(expr);
+        while let Expr::App(app) = &*head {
+            args.push(Arc::clone(&app.arg));
+            head = Arc::clone(&app.f);
+        }
+        args.reverse();
+        (head, args)
+    }
+
+    let code_point_ty = Arc::new(Expr::const_("UnicodeCodePoint", vec![]));
+    let mut remaining: &[u32] = code_points;
+    let mut current = Arc::new(expr.clone());
+    loop {
+        let Ok(current_whnf) = whnf_arc(current, env, local_context, &[]) else {
+            return false;
+        };
+        let (head, args) = unwind(&current_whnf);
+        if remaining.is_empty() {
+            return is_const(&head, "List.nil")
+                && args.len() == 1
+                && is_def_eq_arc_ref(&args[0], &code_point_ty, env, local_context);
+        }
+        if !is_const(&head, "List.cons") || args.len() != 3 {
+            return false;
+        }
+        if !is_def_eq_arc_ref(&args[0], &code_point_ty, env, local_context) {
+            return false;
+        }
+        let Ok(head_whnf) = whnf_arc(Arc::clone(&args[1]), env, local_context, &[]) else {
+            return false;
+        };
+        let (mk_head, mk_args) = unwind(&head_whnf);
+        if !is_const(&mk_head, "UnicodeCodePoint.mk") || mk_args.len() != 2 {
+            return false;
+        }
+        let code_lit = Arc::new(Expr::lit(Literal::Nat(u64::from(remaining[0]))));
+        if !is_def_eq_arc_ref(&mk_args[0], &code_lit, env, local_context) {
+            return false;
+        }
+        remaining = &remaining[1..];
+        current = Arc::clone(&args[2]);
+    }
 }
