@@ -325,13 +325,31 @@ Environment data records `is_prim`, so a restored environment keeps
 its primitive declarations. Directly editing environment data to
 forge `is_prim` is outside the supported use.
 
+#### Integer payload backend: optional GMP build
+
 The integer payload backend is `num-bigint` by default, so the
-distributed build is self-contained. Building with the `gmp` Cargo
-feature (`uv run maturin develop --no-default-features --features gmp`) switches the
-backend to GMP through `rug`, for builders who prefer that
-implementation as the arithmetic substrate. The switch is
-build-time only; the distributed build does not enable it and does
-not bundle GMP, and no user-side GMP installation is required.
+distributed build is self-contained and no user-side GMP
+installation is required. A proof author who wants GMP as the
+arithmetic substrate can instead build from source with the `gmp`
+Cargo feature, which switches the backend to GMP through `rug`.
+The switch is build-time only; the distributed build does not
+enable it and does not bundle GMP.
+
+Building with the `gmp` feature requires, on top of the usual
+source-build tools (Python, `uv`, the Rust toolchain, and a C
+toolchain):
+
+- `m4`, used by the GMP/MPFR source build that `gmp-mpfr-sys`
+  runs as part of the Cargo build
+- a C compiler and the standard build tools for that source
+  build (the same C toolchain as the native extension build)
+
+No system GMP or MPFR installation is needed: the build compiles
+GMP and MPFR from source. The build command is:
+
+```bash
+uv run maturin develop --no-default-features --features gmp
+```
 
 ### Python Library Specs
 
