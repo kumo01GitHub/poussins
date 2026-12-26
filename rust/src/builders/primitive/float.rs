@@ -44,5 +44,8 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(float::FLOAT_SUB_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_MUL_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_DIV_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_EQB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_LTB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_LEB_SPEC.clone(), true));
     entries
 }

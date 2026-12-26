@@ -12,9 +12,10 @@
 //!   bundle), the constant has no universe levels, and the leading
 //!   arguments reduce to literals. The name passed to the
 //!   dispatcher is only a lookup key; the mark is the soundness basis.
-//! - An evaluator returning `None` (for example a result outside the
-//!   payload range) falls back to ordinary reduction, so definitional
-//!   equality is never changed by acceleration.
+//! - An evaluator returning `None` falls back to ordinary
+//!   reduction, so definitional equality is never changed by
+//!   acceleration. There is no result-size cap on `pow` or
+//!   left shift: a huge result is materialized as computed.
 //! - Evaluators are deterministic, side-effect free, and terminating.
 
 use std::sync::Arc;

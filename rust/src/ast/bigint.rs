@@ -129,6 +129,16 @@ fn py_int_from_sign_bytes<'py>(
     }
 }
 
+/// Bit length of a big-endian magnitude byte form; zero (empty or
+/// all-zero bytes) has bit length zero.
+fn magnitude_bit_length(bytes: &[u8]) -> u64 {
+    let Some(first) = bytes.iter().position(|&b| b != 0) else {
+        return 0;
+    };
+    let rest = (bytes.len() - first - 1) as u64;
+    rest * 8 + u64::from(8 - bytes[first].leading_zeros())
+}
+
 /// The payload of a `Nat` literal: an arbitrary-precision natural.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NatValue(NatInner);
@@ -188,6 +198,74 @@ impl NatValue {
         } else {
             Self(self.0.clone() % other.0.clone())
         }
+    }
+
+    /// Bit length of the value; zero has bit length zero.
+    pub fn bits(&self) -> u64 {
+        magnitude_bit_length(&nat_to_bytes(&self.0))
+    }
+
+    /// `self ^ exp`, matching the `Nat.pow` definition (`0 ^ 0`
+    /// is `1`). There is no result-size cap: a huge result is
+    /// materialized as computed, as in other proof assistants.
+    pub fn pow(&self, exp: &Self) -> Self {
+        if exp.is_zero() {
+            return Self::from(1u64);
+        }
+        if self.is_zero() {
+            return Self::zero();
+        }
+        let mut result = Self::from(1u64);
+        let mut base = self.clone();
+        let mut remaining = exp.clone();
+        let two = Self::from(2u64);
+        while !remaining.is_zero() {
+            if !remaining.rem(&two).is_zero() {
+                result = result.mul(&base);
+            }
+            remaining = remaining.div(&two);
+            if !remaining.is_zero() {
+                base = base.mul(&base);
+            }
+        }
+        result
+    }
+
+    pub fn land(&self, other: &Self) -> Self {
+        Self(self.0.clone() & other.0.clone())
+    }
+
+    pub fn lor(&self, other: &Self) -> Self {
+        Self(self.0.clone() | other.0.clone())
+    }
+
+    pub fn xor(&self, other: &Self) -> Self {
+        Self(self.0.clone() ^ other.0.clone())
+    }
+
+    /// `self * 2 ^ amount`, matching the `Nat.shiftLeft`
+    /// definition, with no result-size cap as in `pow`. `None`
+    /// only when the shift amount itself does not fit in a
+    /// `u64`, so the result could not be materialized at all.
+    pub fn shift_left(&self, amount: &Self) -> Option<Self> {
+        if self.is_zero() {
+            return Some(Self::zero());
+        }
+        amount.to_u64()?;
+        let factor = Self::from(2u64).pow(amount);
+        Some(self.mul(&factor))
+    }
+
+    /// `self / 2 ^ amount` (floor division), matching the
+    /// `Nat.shiftRight` definition.
+    pub fn shift_right(&self, amount: &Self) -> Self {
+        if amount >= &Self::from(self.bits()) {
+            return Self::zero();
+        }
+        // The amount is below the bit length of `self`, so the
+        // power of two is no larger than `self` itself.
+        let factor = Self::from(2u64).pow(amount);
+        self.div(&factor)
     }
 
     /// The value as `u64` when it fits, for fields whose range is
@@ -296,6 +374,90 @@ impl IntValue {
         {
             Self(self.0.clone().div_rem_floor(other.0.clone()).1)
         }
+    }
+
+    /// Bit length of the magnitude; zero has bit length zero.
+    fn magnitude_bits(&self) -> u64 {
+        magnitude_bit_length(&int_to_sign_bytes(&self.0).1)
+    }
+
+    /// `self ^ exp` for a `Nat` exponent, matching the `Int.pow`
+    /// definition (`0 ^ 0` is `1`), with no result-size cap as
+    /// in `NatValue::pow`.
+    pub fn pow(&self, exp: &NatValue) -> Self {
+        if exp.is_zero() {
+            return Self::from(1i64);
+        }
+        if self.is_zero() {
+            return Self::zero();
+        }
+        if self.magnitude_bits() == 1 {
+            // `1 ^ exp` is `1`; `(-1) ^ exp` is `1` or `-1` by
+            // the parity of the exponent.
+            let odd = !exp.rem(&NatValue::from(2u64)).is_zero();
+            return Self::from(if self.is_negative() && odd {
+                -1i64
+            } else {
+                1i64
+            });
+        }
+        let mut result = Self::from(1i64);
+        let mut base = self.clone();
+        let mut remaining = exp.clone();
+        let two = NatValue::from(2u64);
+        while !remaining.is_zero() {
+            if !remaining.rem(&two).is_zero() {
+                result = result.mul(&base);
+            }
+            remaining = remaining.div(&two);
+            if !remaining.is_zero() {
+                base = base.mul(&base);
+            }
+        }
+        result
+    }
+
+    /// Bitwise operations follow the infinite two's-complement
+    /// convention, matching the `Int.land` / `Int.lor` /
+    /// `Int.xor` definitions and Python.
+    pub fn land(&self, other: &Self) -> Self {
+        Self(self.0.clone() & other.0.clone())
+    }
+
+    pub fn lor(&self, other: &Self) -> Self {
+        Self(self.0.clone() | other.0.clone())
+    }
+
+    pub fn xor(&self, other: &Self) -> Self {
+        Self(self.0.clone() ^ other.0.clone())
+    }
+
+    /// `self * 2 ^ amount` for a `Nat` amount, matching the
+    /// `Int.shiftLeft` definition, with no result-size cap as
+    /// in `NatValue::pow`. `None` only when the shift amount
+    /// itself does not fit in a `u64`.
+    pub fn shift_left(&self, amount: &NatValue) -> Option<Self> {
+        if self.is_zero() {
+            return Some(Self::zero());
+        }
+        amount.to_u64()?;
+        let factor = NatValue::from(2u64).pow(amount);
+        Some(self.mul(&Self::from_nat(&factor)))
+    }
+
+    /// Floor division by `2 ^ amount` for a `Nat` amount (the
+    /// arithmetic right shift), matching the `Int.shiftRight`
+    /// definition and Python for non-negative amounts.
+    pub fn shift_right(&self, amount: &NatValue) -> Self {
+        if amount >= &NatValue::from(self.magnitude_bits()) {
+            return if self.is_negative() {
+                Self::from(-1i64)
+            } else {
+                Self::zero()
+            };
+        }
+        let factor = NatValue::from(2u64).pow(amount);
+        self.div_floor(&Self::from_nat(&factor))
     }
 
     /// The magnitude stored by the constructor form: the value

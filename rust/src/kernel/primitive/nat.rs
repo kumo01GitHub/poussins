@@ -4,7 +4,8 @@
 //! including the edge semantics read from those definitions:
 //! subtraction is truncated, `Nat.mod n 0 = 0`, and `Nat.div n 0 = n`.
 //! The payload is arbitrary precision, so no operation declines
-//! for range reasons.
+//! for range reasons, and `Nat.pow` / `Nat.shiftLeft` have no
+//! result-size cap.
 
 use std::sync::Arc;
 
@@ -46,6 +47,64 @@ fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, NatValue::rem)
 }
 
+fn pow(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Nat(a), Literal::Nat(b)] => Some(Arc::new(Expr::lit(Literal::Nat(a.pow(b))))),
+        _ => None,
+    }
+}
+
+fn bool_expr(value: bool) -> Arc<Expr> {
+    Arc::new(Expr::const_(
+        if value { "Bool.true" } else { "Bool.false" },
+        vec![],
+    ))
+}
+
+fn binary_bool(values: &[Literal], f: impl Fn(&NatValue, &NatValue) -> bool) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Nat(a), Literal::Nat(b)] => Some(bool_expr(f(a, b))),
+        _ => None,
+    }
+}
+
+fn eqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a == b)
+}
+
+fn leb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a <= b)
+}
+
+fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a < b)
+}
+
+fn land(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, NatValue::land)
+}
+
+fn lor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, NatValue::lor)
+}
+
+fn xor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, NatValue::xor)
+}
+
+fn shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Nat(a), Literal::Nat(b)] => a
+            .shift_left(b)
+            .map(|value| Arc::new(Expr::lit(Literal::Nat(value)))),
+        _ => None,
+    }
+}
+
+fn shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, NatValue::shift_right)
+}
+
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Nat.add",
@@ -66,6 +125,42 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Nat.mod",
         eval: modulo,
+    },
+    PrimOp {
+        name: "Nat.pow",
+        eval: pow,
+    },
+    PrimOp {
+        name: "Nat.eqb",
+        eval: eqb,
+    },
+    PrimOp {
+        name: "Nat.leb",
+        eval: leb,
+    },
+    PrimOp {
+        name: "Nat.ltb",
+        eval: ltb,
+    },
+    PrimOp {
+        name: "Nat.land",
+        eval: land,
+    },
+    PrimOp {
+        name: "Nat.lor",
+        eval: lor,
+    },
+    PrimOp {
+        name: "Nat.xor",
+        eval: xor,
+    },
+    PrimOp {
+        name: "Nat.shiftLeft",
+        eval: shift_left,
+    },
+    PrimOp {
+        name: "Nat.shiftRight",
+        eval: shift_right,
     },
 ];
 

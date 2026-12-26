@@ -134,6 +134,37 @@ fn div(values: &[Literal]) -> Option<Arc<Expr>> {
     }
 }
 
+fn bool_expr(value: bool) -> Arc<Expr> {
+    Arc::new(Expr::const_(
+        if value { "Bool.true" } else { "Bool.false" },
+        vec![],
+    ))
+}
+
+/// Python comparison semantics: every comparison with a NaN
+/// operand is false, and `-0.0` compares equal to `0.0`. The
+/// `f64` comparisons already give exactly that.
+fn compare(values: &[Literal], f: impl Fn(f64, f64) -> bool) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Float(a), Literal::Float(b)] => {
+            Some(bool_expr(f(f64::from_bits(*a), f64::from_bits(*b))))
+        }
+        _ => None,
+    }
+}
+
+fn eqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a == b)
+}
+
+fn leb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a <= b)
+}
+
+fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a < b)
+}
+
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Float.add",
@@ -150,6 +181,18 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Float.div",
         eval: div,
+    },
+    PrimOp {
+        name: "Float.eqb",
+        eval: eqb,
+    },
+    PrimOp {
+        name: "Float.leb",
+        eval: leb,
+    },
+    PrimOp {
+        name: "Float.ltb",
+        eval: ltb,
     },
 ];
 

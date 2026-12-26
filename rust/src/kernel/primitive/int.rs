@@ -5,11 +5,13 @@
 //! `Int.div a 0 = 0` and `Int.mod a 0 = 0`; `Int.pyDiv` /
 //! `Int.pyMod` return a `Result`, with a zero denominator producing
 //! `PyException.zeroDivisionError`. The payload is arbitrary
-//! precision, so no operation declines for range reasons.
+//! precision, so no operation declines for range reasons, and
+//! `Int.pow` / `Int.shiftLeft` / `Int.pyShiftLeft` have no
+//! result-size cap.
 
 use std::sync::Arc;
 
-use crate::ast::bigint::IntValue;
+use crate::ast::bigint::{IntValue, NatValue};
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
@@ -89,6 +91,28 @@ fn result_zero_division_error(message: &str) -> Arc<Expr> {
     ))
 }
 
+fn result_value_error(message: &str) -> Arc<Expr> {
+    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
+    Arc::new(Expr::app(
+        Arc::new(Expr::app(
+            Arc::new(Expr::app(
+                Arc::new(Expr::const_(
+                    "Result.error",
+                    [type_level(), type_level()].concat(),
+                )),
+                Arc::new(Expr::const_("Int", vec![])),
+            )),
+            Arc::new(Expr::const_("PyException", vec![])),
+        )),
+        Arc::new(Expr::app(
+            Arc::new(Expr::const_("PyException.valueError", vec![])),
+            Arc::new(Expr::lit(Literal::String(
+                message.chars().map(|ch| ch as u32).collect(),
+            ))),
+        )),
+    ))
+}
+
 fn py_div(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
         [Literal::Int(_), Literal::Int(b)] if b.is_zero() => Some(result_zero_division_error(
@@ -105,6 +129,97 @@ fn py_mod(values: &[Literal]) -> Option<Arc<Expr>> {
             Some(result_zero_division_error("integer modulo by zero"))
         }
         [Literal::Int(a), Literal::Int(b)] => Some(result_ok(a.mod_floor(b))),
+        _ => None,
+    }
+}
+
+fn pow(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Nat(n)] => Some(lit_expr(a.pow(n))),
+        _ => None,
+    }
+}
+
+fn bool_expr(value: bool) -> Arc<Expr> {
+    Arc::new(Expr::const_(
+        if value { "Bool.true" } else { "Bool.false" },
+        vec![],
+    ))
+}
+
+fn binary_bool(values: &[Literal], f: impl Fn(&IntValue, &IntValue) -> bool) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Int(b)] => Some(bool_expr(f(a, b))),
+        _ => None,
+    }
+}
+
+fn eqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a == b)
+}
+
+fn leb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a <= b)
+}
+
+fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a < b)
+}
+
+fn land(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, IntValue::land)
+}
+
+fn lor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, IntValue::lor)
+}
+
+fn xor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, IntValue::xor)
+}
+
+fn shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Nat(n)] => a.shift_left(n).map(lit_expr),
+        _ => None,
+    }
+}
+
+fn shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Nat(n)] => Some(lit_expr(a.shift_right(n))),
+        _ => None,
+    }
+}
+
+/// The shift amount of a Python-semantics shift as a `Nat`, or
+/// the `ValueError` result Python raises for a negative count.
+fn py_shift_amount(amount: &IntValue) -> Result<NatValue, Arc<Expr>> {
+    if amount.is_negative() {
+        Err(result_value_error("negative shift count"))
+    } else {
+        // For a non-negative value the constructor magnitude is
+        // the value itself.
+        Ok(amount.constructor_magnitude())
+    }
+}
+
+fn py_shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Int(b)] => match py_shift_amount(b) {
+            Err(error) => Some(error),
+            Ok(amount) => a.shift_left(&amount).map(result_ok),
+        },
+        _ => None,
+    }
+}
+
+fn py_shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Int(b)] => match py_shift_amount(b) {
+            Err(error) => Some(error),
+            Ok(amount) => Some(result_ok(a.shift_right(&amount))),
+        },
         _ => None,
     }
 }
@@ -137,6 +252,50 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.pyMod",
         eval: py_mod,
+    },
+    PrimOp {
+        name: "Int.pow",
+        eval: pow,
+    },
+    PrimOp {
+        name: "Int.eqb",
+        eval: eqb,
+    },
+    PrimOp {
+        name: "Int.leb",
+        eval: leb,
+    },
+    PrimOp {
+        name: "Int.ltb",
+        eval: ltb,
+    },
+    PrimOp {
+        name: "Int.land",
+        eval: land,
+    },
+    PrimOp {
+        name: "Int.lor",
+        eval: lor,
+    },
+    PrimOp {
+        name: "Int.xor",
+        eval: xor,
+    },
+    PrimOp {
+        name: "Int.shiftLeft",
+        eval: shift_left,
+    },
+    PrimOp {
+        name: "Int.shiftRight",
+        eval: shift_right,
+    },
+    PrimOp {
+        name: "Int.pyShiftLeft",
+        eval: py_shift_left,
+    },
+    PrimOp {
+        name: "Int.pyShiftRight",
+        eval: py_shift_right,
     },
 ];
 

@@ -39,6 +39,15 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NAT_MOD_SPEC", nat::NAT_MOD_SPEC.clone())?;
     m.add("NAT_DIV_SPEC", nat::NAT_DIV_SPEC.clone())?;
     m.add("NAT_LE_SPEC", nat::NAT_LE_SPEC.clone())?;
+    m.add("NAT_POW_SPEC", nat::NAT_POW_SPEC.clone())?;
+    m.add("NAT_EQB_SPEC", nat::NAT_EQB_SPEC.clone())?;
+    m.add("NAT_LEB_SPEC", nat::NAT_LEB_SPEC.clone())?;
+    m.add("NAT_LTB_SPEC", nat::NAT_LTB_SPEC.clone())?;
+    m.add("NAT_LAND_SPEC", nat::NAT_LAND_SPEC.clone())?;
+    m.add("NAT_LOR_SPEC", nat::NAT_LOR_SPEC.clone())?;
+    m.add("NAT_XOR_SPEC", nat::NAT_XOR_SPEC.clone())?;
+    m.add("NAT_SHIFT_LEFT_SPEC", nat::NAT_SHIFT_LEFT_SPEC.clone())?;
+    m.add("NAT_SHIFT_RIGHT_SPEC", nat::NAT_SHIFT_RIGHT_SPEC.clone())?;
     m.add(
         "UNICODE_CODE_POINT_SPEC",
         string::UNICODE_CODE_POINT_SPEC.clone(),
@@ -56,10 +65,30 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("INT_DIV_SPEC", int::INT_DIV_SPEC.clone())?;
     m.add("INT_PY_DIV_SPEC", int::INT_PY_DIV_SPEC.clone())?;
     m.add("INT_PY_MOD_SPEC", int::INT_PY_MOD_SPEC.clone())?;
+    m.add("INT_POW_SPEC", int::INT_POW_SPEC.clone())?;
+    m.add("INT_EQB_SPEC", int::INT_EQB_SPEC.clone())?;
+    m.add("INT_LEB_SPEC", int::INT_LEB_SPEC.clone())?;
+    m.add("INT_LTB_SPEC", int::INT_LTB_SPEC.clone())?;
+    m.add("INT_LAND_SPEC", int::INT_LAND_SPEC.clone())?;
+    m.add("INT_LOR_SPEC", int::INT_LOR_SPEC.clone())?;
+    m.add("INT_XOR_SPEC", int::INT_XOR_SPEC.clone())?;
+    m.add("INT_SHIFT_LEFT_SPEC", int::INT_SHIFT_LEFT_SPEC.clone())?;
+    m.add("INT_SHIFT_RIGHT_SPEC", int::INT_SHIFT_RIGHT_SPEC.clone())?;
+    m.add(
+        "INT_PY_SHIFT_LEFT_SPEC",
+        int::INT_PY_SHIFT_LEFT_SPEC.clone(),
+    )?;
+    m.add(
+        "INT_PY_SHIFT_RIGHT_SPEC",
+        int::INT_PY_SHIFT_RIGHT_SPEC.clone(),
+    )?;
     m.add("FLOAT_SPEC", float::FLOAT_SPEC.clone())?;
     m.add("FLOAT_ADD_SPEC", float::FLOAT_ADD_SPEC.clone())?;
     m.add("FLOAT_SUB_SPEC", float::FLOAT_SUB_SPEC.clone())?;
     m.add("FLOAT_MUL_SPEC", float::FLOAT_MUL_SPEC.clone())?;
     m.add("FLOAT_DIV_SPEC", float::FLOAT_DIV_SPEC.clone())?;
+    m.add("FLOAT_EQB_SPEC", float::FLOAT_EQB_SPEC.clone())?;
+    m.add("FLOAT_LEB_SPEC", float::FLOAT_LEB_SPEC.clone())?;
+    m.add("FLOAT_LTB_SPEC", float::FLOAT_LTB_SPEC.clone())?;
     Ok(())
 }
