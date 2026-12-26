@@ -360,6 +360,15 @@ NAT_MUL_SPEC: Final[DefinitionSpec]
 NAT_MOD_SPEC: Final[DefinitionSpec]
 NAT_DIV_SPEC: Final[DefinitionSpec]
 NAT_LE_SPEC: Final[DefinitionSpec]
+NAT_POW_SPEC: Final[DefinitionSpec]
+NAT_EQB_SPEC: Final[DefinitionSpec]
+NAT_LEB_SPEC: Final[DefinitionSpec]
+NAT_LTB_SPEC: Final[DefinitionSpec]
+NAT_LAND_SPEC: Final[DefinitionSpec]
+NAT_LOR_SPEC: Final[DefinitionSpec]
+NAT_XOR_SPEC: Final[DefinitionSpec]
+NAT_SHIFT_LEFT_SPEC: Final[DefinitionSpec]
+NAT_SHIFT_RIGHT_SPEC: Final[DefinitionSpec]
 UNICODE_CODE_POINT_SPEC: Final[InductiveSpec]
 STRING_SPEC: Final[DefinitionSpec]
 STRING_APPEND_SPEC: Final[DefinitionSpec]
@@ -374,12 +383,24 @@ INT_MOD_SPEC: Final[DefinitionSpec]
 INT_DIV_SPEC: Final[DefinitionSpec]
 INT_PY_DIV_SPEC: Final[DefinitionSpec]
 INT_PY_MOD_SPEC: Final[DefinitionSpec]
+INT_POW_SPEC: Final[DefinitionSpec]
+INT_EQB_SPEC: Final[DefinitionSpec]
+INT_LEB_SPEC: Final[DefinitionSpec]
+INT_LTB_SPEC: Final[DefinitionSpec]
+INT_LAND_SPEC: Final[DefinitionSpec]
+INT_LOR_SPEC: Final[DefinitionSpec]
+INT_XOR_SPEC: Final[DefinitionSpec]
+INT_SHIFT_LEFT_SPEC: Final[DefinitionSpec]
+INT_SHIFT_RIGHT_SPEC: Final[DefinitionSpec]
 BOOL_SPEC: Final[InductiveSpec]
 FLOAT_SPEC: Final[InductiveSpec]
 FLOAT_ADD_SPEC: Final[DefinitionSpec]
 FLOAT_SUB_SPEC: Final[DefinitionSpec]
 FLOAT_MUL_SPEC: Final[DefinitionSpec]
 FLOAT_DIV_SPEC: Final[DefinitionSpec]
+FLOAT_EQB_SPEC: Final[DefinitionSpec]
+FLOAT_LEB_SPEC: Final[DefinitionSpec]
+FLOAT_LTB_SPEC: Final[DefinitionSpec]
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -584,6 +605,15 @@ __all__ = [
     "NAT_MOD_SPEC",
     "NAT_DIV_SPEC",
     "NAT_LE_SPEC",
+    "NAT_POW_SPEC",
+    "NAT_EQB_SPEC",
+    "NAT_LEB_SPEC",
+    "NAT_LTB_SPEC",
+    "NAT_LAND_SPEC",
+    "NAT_LOR_SPEC",
+    "NAT_XOR_SPEC",
+    "NAT_SHIFT_LEFT_SPEC",
+    "NAT_SHIFT_RIGHT_SPEC",
     "UNICODE_CODE_POINT_SPEC",
     "STRING_SPEC",
     "STRING_APPEND_SPEC",
@@ -598,12 +628,24 @@ __all__ = [
     "INT_DIV_SPEC",
     "INT_PY_DIV_SPEC",
     "INT_PY_MOD_SPEC",
+    "INT_POW_SPEC",
+    "INT_EQB_SPEC",
+    "INT_LEB_SPEC",
+    "INT_LTB_SPEC",
+    "INT_LAND_SPEC",
+    "INT_LOR_SPEC",
+    "INT_XOR_SPEC",
+    "INT_SHIFT_LEFT_SPEC",
+    "INT_SHIFT_RIGHT_SPEC",
     "BOOL_SPEC",
     "FLOAT_SPEC",
     "FLOAT_ADD_SPEC",
     "FLOAT_SUB_SPEC",
     "FLOAT_MUL_SPEC",
     "FLOAT_DIV_SPEC",
+    "FLOAT_EQB_SPEC",
+    "FLOAT_LEB_SPEC",
+    "FLOAT_LTB_SPEC",
     # ProofManager class
     "ProofManager",
     # Error classes

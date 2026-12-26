@@ -47,6 +47,67 @@ fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, |a, b| Some(a.checked_rem(b).unwrap_or(0)))
 }
 
+fn pow(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| {
+        u32::try_from(b).ok().and_then(|b| a.checked_pow(b))
+    })
+}
+
+fn bool_expr(value: bool) -> Arc<Expr> {
+    Arc::new(Expr::const_(
+        if value { "Bool.true" } else { "Bool.false" },
+        vec![],
+    ))
+}
+
+fn binary_bool(values: &[Literal], f: impl Fn(u64, u64) -> bool) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Nat(a), Literal::Nat(b)] => Some(bool_expr(f(*a, *b))),
+        _ => None,
+    }
+}
+
+fn eqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a == b)
+}
+
+fn leb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a <= b)
+}
+
+fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a < b)
+}
+
+fn land(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| Some(a & b))
+}
+
+fn lor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| Some(a | b))
+}
+
+fn xor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| Some(a ^ b))
+}
+
+fn shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| {
+        if a == 0 {
+            Some(0)
+        } else {
+            u32::try_from(b)
+                .ok()
+                .and_then(|b| a.checked_shl(b))
+                .filter(|value| value >> b == a)
+        }
+    })
+}
+
+fn shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| Some(if b >= 64 { 0 } else { a >> b }))
+}
+
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Nat.add",
@@ -67,6 +128,42 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Nat.mod",
         eval: modulo,
+    },
+    PrimOp {
+        name: "Nat.pow",
+        eval: pow,
+    },
+    PrimOp {
+        name: "Nat.eqb",
+        eval: eqb,
+    },
+    PrimOp {
+        name: "Nat.leb",
+        eval: leb,
+    },
+    PrimOp {
+        name: "Nat.ltb",
+        eval: ltb,
+    },
+    PrimOp {
+        name: "Nat.land",
+        eval: land,
+    },
+    PrimOp {
+        name: "Nat.lor",
+        eval: lor,
+    },
+    PrimOp {
+        name: "Nat.xor",
+        eval: xor,
+    },
+    PrimOp {
+        name: "Nat.shiftLeft",
+        eval: shift_left,
+    },
+    PrimOp {
+        name: "Nat.shiftRight",
+        eval: shift_right,
     },
 ];
 

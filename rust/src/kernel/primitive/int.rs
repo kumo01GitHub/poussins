@@ -139,6 +139,77 @@ fn py_mod(values: &[Literal]) -> Option<Arc<Expr>> {
     }
 }
 
+fn pow(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Nat(n)] => u32::try_from(*n)
+            .ok()
+            .and_then(|n| a.checked_pow(n))
+            .map(lit_expr),
+        _ => None,
+    }
+}
+
+fn bool_expr(value: bool) -> Arc<Expr> {
+    Arc::new(Expr::const_(
+        if value { "Bool.true" } else { "Bool.false" },
+        vec![],
+    ))
+}
+
+fn binary_bool(values: &[Literal], f: impl Fn(i64, i64) -> bool) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Int(b)] => Some(bool_expr(f(*a, *b))),
+        _ => None,
+    }
+}
+
+fn eqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a == b)
+}
+
+fn leb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a <= b)
+}
+
+fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a < b)
+}
+
+fn land(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| Some(a & b))
+}
+
+fn lor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| Some(a | b))
+}
+
+fn xor(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| Some(a ^ b))
+}
+
+fn shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(0), Literal::Nat(_)] => Some(lit_expr(0)),
+        [Literal::Int(a), Literal::Nat(n)] => u32::try_from(*n)
+            .ok()
+            .filter(|n| *n < 63)
+            .and_then(|n| a.checked_mul(1i64 << n))
+            .map(lit_expr),
+        _ => None,
+    }
+}
+
+fn shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a), Literal::Nat(n)] => Some(lit_expr(if *n >= 63 {
+            if *a < 0 { -1 } else { 0 }
+        } else {
+            a >> n
+        })),
+        _ => None,
+    }
+}
+
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.add",
@@ -167,6 +238,42 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.pyMod",
         eval: py_mod,
+    },
+    PrimOp {
+        name: "Int.pow",
+        eval: pow,
+    },
+    PrimOp {
+        name: "Int.eqb",
+        eval: eqb,
+    },
+    PrimOp {
+        name: "Int.leb",
+        eval: leb,
+    },
+    PrimOp {
+        name: "Int.ltb",
+        eval: ltb,
+    },
+    PrimOp {
+        name: "Int.land",
+        eval: land,
+    },
+    PrimOp {
+        name: "Int.lor",
+        eval: lor,
+    },
+    PrimOp {
+        name: "Int.xor",
+        eval: xor,
+    },
+    PrimOp {
+        name: "Int.shiftLeft",
+        eval: shift_left,
+    },
+    PrimOp {
+        name: "Int.shiftRight",
+        eval: shift_right,
     },
 ];
 
