@@ -266,11 +266,9 @@ Definitional equality also includes:
   negative shift count, matching Python; there is no `Int.pyPow`,
   since Python `**` with a negative exponent returns a `float`).
   Integer literal payloads are arbitrary precision, matching
-  Python `int`, so acceleration has no range fallback; only the
-  power and left-shift operations decline acceleration when the
-  result would exceed a bit-length cap (currently 2^20 bits, a
-  placeholder), falling back to the definition rather than
-  materializing an unbounded result. Evaluators return an
+  Python `int`, so acceleration has no range fallback, and the
+  power and left-shift operations have no result-size cap: a
+  huge result is materialized as computed. Evaluators return an
   expression, not only a literal, so `Result`-returning operations
   accelerate too.
   Literal typing, peeling, iota, unification, and acceleration all

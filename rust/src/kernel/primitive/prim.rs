@@ -12,10 +12,10 @@
 //!   bundle), the constant has no universe levels, and the leading
 //!   arguments reduce to literals. The name passed to the
 //!   dispatcher is only a lookup key; the mark is the soundness basis.
-//! - An evaluator returning `None` (for example a `pow` or
-//!   left-shift result above the acceleration bit-length cap)
-//!   falls back to ordinary reduction, so definitional equality
-//!   is never changed by acceleration.
+//! - An evaluator returning `None` falls back to ordinary
+//!   reduction, so definitional equality is never changed by
+//!   acceleration. There is no result-size cap on `pow` or
+//!   left shift: a huge result is materialized as computed.
 //! - Evaluators are deterministic, side-effect free, and terminating.
 
 use std::sync::Arc;
@@ -27,16 +27,6 @@ use crate::environment::environment::Environment;
 use crate::state::goal::LocalDecl;
 
 use super::{float, int, nat, string};
-
-/// Bit-length cap on the result of an accelerated `pow` /
-/// left-shift evaluation. The payload is arbitrary precision, so
-/// these operations could otherwise materialize an unbounded
-/// result from small inputs; above the cap the evaluator
-/// declines and ordinary reduction through the definition takes
-/// over, as it did when the result exceeded the old fixed-width
-/// payload. The value is a placeholder pending a decision on
-/// whether and where such a cap belongs.
-pub(crate) const RESULT_BIT_CAP: u64 = 1 << 20;
 
 /// One accelerated operation in the closed primitive set.
 pub(crate) struct PrimOp {

@@ -5,11 +5,9 @@
 //! `Int.div a 0 = 0` and `Int.mod a 0 = 0`; `Int.pyDiv` /
 //! `Int.pyMod` return a `Result`, with a zero denominator producing
 //! `PyException.zeroDivisionError`. The payload is arbitrary
-//! precision, so no operation declines for range reasons;
-//! `Int.pow`, `Int.shiftLeft`, and `Int.pyShiftLeft` decline only
-//! when the result would exceed the acceleration bit-length cap
-//! (`super::prim::RESULT_BIT_CAP`), falling back to the
-//! definition.
+//! precision, so no operation declines for range reasons, and
+//! `Int.pow` / `Int.shiftLeft` / `Int.pyShiftLeft` have no
+//! result-size cap.
 
 use std::sync::Arc;
 
@@ -21,7 +19,7 @@ use crate::kernel::equality::is_def_eq_arc_ref;
 use crate::kernel::primitive::prim::is_prim_decl;
 use crate::state::goal::LocalDecl;
 
-use super::prim::{PrimOp, RESULT_BIT_CAP};
+use super::prim::PrimOp;
 
 fn lit_expr(value: IntValue) -> Arc<Expr> {
     Arc::new(Expr::lit(Literal::Int(value)))
@@ -137,7 +135,7 @@ fn py_mod(values: &[Literal]) -> Option<Arc<Expr>> {
 
 fn pow(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Int(a), Literal::Nat(n)] => a.pow(n, RESULT_BIT_CAP).map(lit_expr),
+        [Literal::Int(a), Literal::Nat(n)] => Some(lit_expr(a.pow(n))),
         _ => None,
     }
 }
@@ -182,7 +180,7 @@ fn xor(values: &[Literal]) -> Option<Arc<Expr>> {
 
 fn shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Int(a), Literal::Nat(n)] => a.shift_left(n, RESULT_BIT_CAP).map(lit_expr),
+        [Literal::Int(a), Literal::Nat(n)] => a.shift_left(n).map(lit_expr),
         _ => None,
     }
 }
@@ -210,7 +208,7 @@ fn py_shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
         [Literal::Int(a), Literal::Int(b)] => match py_shift_amount(b) {
             Err(error) => Some(error),
-            Ok(amount) => a.shift_left(&amount, RESULT_BIT_CAP).map(result_ok),
+            Ok(amount) => a.shift_left(&amount).map(result_ok),
         },
         _ => None,
     }

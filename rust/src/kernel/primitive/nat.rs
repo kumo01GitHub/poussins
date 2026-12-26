@@ -4,10 +4,8 @@
 //! including the edge semantics read from those definitions:
 //! subtraction is truncated, `Nat.mod n 0 = 0`, and `Nat.div n 0 = n`.
 //! The payload is arbitrary precision, so no operation declines
-//! for range reasons; `Nat.pow` and `Nat.shiftLeft` decline only
-//! when the result would exceed the acceleration bit-length cap
-//! (`super::prim::RESULT_BIT_CAP`), falling back to the
-//! definition.
+//! for range reasons, and `Nat.pow` / `Nat.shiftLeft` have no
+//! result-size cap.
 
 use std::sync::Arc;
 
@@ -18,7 +16,7 @@ use crate::kernel::equality::is_def_eq_arc_ref;
 use crate::kernel::primitive::prim::is_prim_decl;
 use crate::state::goal::LocalDecl;
 
-use super::prim::{PrimOp, RESULT_BIT_CAP};
+use super::prim::PrimOp;
 
 fn binary(values: &[Literal], f: impl Fn(&NatValue, &NatValue) -> NatValue) -> Option<Arc<Expr>> {
     match values {
@@ -51,9 +49,7 @@ fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
 
 fn pow(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Nat(a), Literal::Nat(b)] => a
-            .pow(b, RESULT_BIT_CAP)
-            .map(|value| Arc::new(Expr::lit(Literal::Nat(value)))),
+        [Literal::Nat(a), Literal::Nat(b)] => Some(Arc::new(Expr::lit(Literal::Nat(a.pow(b))))),
         _ => None,
     }
 }
@@ -99,7 +95,7 @@ fn xor(values: &[Literal]) -> Option<Arc<Expr>> {
 fn shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
         [Literal::Nat(a), Literal::Nat(b)] => a
-            .shift_left(b, RESULT_BIT_CAP)
+            .shift_left(b)
             .map(|value| Arc::new(Expr::lit(Literal::Nat(value)))),
         _ => None,
     }

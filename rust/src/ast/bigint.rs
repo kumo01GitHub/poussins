@@ -206,18 +206,14 @@ impl NatValue {
     }
 
     /// `self ^ exp`, matching the `Nat.pow` definition (`0 ^ 0`
-    /// is `1`). `None` when the result would exceed
-    /// `result_bit_cap` bits: the caller declines acceleration
-    /// and falls back to the definition instead of materializing
-    /// an unbounded result. Every intermediate of the squaring
-    /// loop is at most the final result, so checking each
-    /// product bounds the work as well as the result.
-    pub fn pow(&self, exp: &Self, result_bit_cap: u64) -> Option<Self> {
+    /// is `1`). There is no result-size cap: a huge result is
+    /// materialized as computed, as in other proof assistants.
+    pub fn pow(&self, exp: &Self) -> Self {
         if exp.is_zero() {
-            return Some(Self::from(1u64));
+            return Self::from(1u64);
         }
         if self.is_zero() {
-            return Some(Self::zero());
+            return Self::zero();
         }
         let mut result = Self::from(1u64);
         let mut base = self.clone();
@@ -226,19 +222,13 @@ impl NatValue {
         while !remaining.is_zero() {
             if !remaining.rem(&two).is_zero() {
                 result = result.mul(&base);
-                if result.bits() > result_bit_cap {
-                    return None;
-                }
             }
             remaining = remaining.div(&two);
             if !remaining.is_zero() {
                 base = base.mul(&base);
-                if base.bits() > result_bit_cap {
-                    return None;
-                }
             }
         }
-        Some(result)
+        result
     }
 
     pub fn land(&self, other: &Self) -> Self {
@@ -254,19 +244,15 @@ impl NatValue {
     }
 
     /// `self * 2 ^ amount`, matching the `Nat.shiftLeft`
-    /// definition. `None` when the result would exceed
-    /// `result_bit_cap` bits, as in `pow`.
-    pub fn shift_left(&self, amount: &Self, result_bit_cap: u64) -> Option<Self> {
+    /// definition, with no result-size cap as in `pow`. `None`
+    /// only when the shift amount itself does not fit in a
+    /// `u64`, so the result could not be materialized at all.
+    pub fn shift_left(&self, amount: &Self) -> Option<Self> {
         if self.is_zero() {
             return Some(Self::zero());
         }
-        let amount_bits = amount.to_u64()?;
-        if self.bits().checked_add(amount_bits)? > result_bit_cap {
-            return None;
-        }
-        // The power of two has `amount_bits + 1` bits, within the
-        // cap because `self` has at least one bit.
-        let factor = Self::from(2u64).pow(amount, result_bit_cap)?;
+        amount.to_u64()?;
+        let factor = Self::from(2u64).pow(amount);
         Some(self.mul(&factor))
     }
 
@@ -278,9 +264,7 @@ impl NatValue {
         }
         // The amount is below the bit length of `self`, so the
         // power of two is no larger than `self` itself.
-        let factor = Self::from(2u64)
-            .pow(amount, u64::MAX)
-            .expect("power of two within the operand size");
+        let factor = Self::from(2u64).pow(amount);
         self.div(&factor)
     }
 
@@ -398,25 +382,24 @@ impl IntValue {
     }
 
     /// `self ^ exp` for a `Nat` exponent, matching the `Int.pow`
-    /// definition (`0 ^ 0` is `1`). `None` when the result
-    /// magnitude would exceed `result_bit_cap` bits, as in
-    /// `NatValue::pow`.
-    pub fn pow(&self, exp: &NatValue, result_bit_cap: u64) -> Option<Self> {
+    /// definition (`0 ^ 0` is `1`), with no result-size cap as
+    /// in `NatValue::pow`.
+    pub fn pow(&self, exp: &NatValue) -> Self {
         if exp.is_zero() {
-            return Some(Self::from(1i64));
+            return Self::from(1i64);
         }
         if self.is_zero() {
-            return Some(Self::zero());
+            return Self::zero();
         }
         if self.magnitude_bits() == 1 {
             // `1 ^ exp` is `1`; `(-1) ^ exp` is `1` or `-1` by
             // the parity of the exponent.
             let odd = !exp.rem(&NatValue::from(2u64)).is_zero();
-            return Some(Self::from(if self.is_negative() && odd {
+            return Self::from(if self.is_negative() && odd {
                 -1i64
             } else {
                 1i64
-            }));
+            });
         }
         let mut result = Self::from(1i64);
         let mut base = self.clone();
@@ -425,19 +408,13 @@ impl IntValue {
         while !remaining.is_zero() {
             if !remaining.rem(&two).is_zero() {
                 result = result.mul(&base);
-                if result.magnitude_bits() > result_bit_cap {
-                    return None;
-                }
             }
             remaining = remaining.div(&two);
             if !remaining.is_zero() {
                 base = base.mul(&base);
-                if base.magnitude_bits() > result_bit_cap {
-                    return None;
-                }
             }
         }
-        Some(result)
+        result
     }
 
     /// Bitwise operations follow the infinite two's-complement
@@ -456,18 +433,15 @@ impl IntValue {
     }
 
     /// `self * 2 ^ amount` for a `Nat` amount, matching the
-    /// `Int.shiftLeft` definition. `None` when the result
-    /// magnitude would exceed `result_bit_cap` bits, as in
-    /// `NatValue::pow`.
-    pub fn shift_left(&self, amount: &NatValue, result_bit_cap: u64) -> Option<Self> {
+    /// `Int.shiftLeft` definition, with no result-size cap as
+    /// in `NatValue::pow`. `None` only when the shift amount
+    /// itself does not fit in a `u64`.
+    pub fn shift_left(&self, amount: &NatValue) -> Option<Self> {
         if self.is_zero() {
             return Some(Self::zero());
         }
-        let amount_bits = amount.to_u64()?;
-        if self.magnitude_bits().checked_add(amount_bits)? > result_bit_cap {
-            return None;
-        }
-        let factor = NatValue::from(2u64).pow(amount, result_bit_cap)?;
+        amount.to_u64()?;
+        let factor = NatValue::from(2u64).pow(amount);
         Some(self.mul(&Self::from_nat(&factor)))
     }
 
@@ -482,9 +456,7 @@ impl IntValue {
                 Self::zero()
             };
         }
-        let factor = NatValue::from(2u64)
-            .pow(amount, u64::MAX)
-            .expect("power of two within the operand size");
+        let factor = NatValue::from(2u64).pow(amount);
         self.div_floor(&Self::from_nat(&factor))
     }
 
