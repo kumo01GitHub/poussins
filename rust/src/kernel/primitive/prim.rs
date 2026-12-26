@@ -19,7 +19,9 @@
 
 use std::sync::Arc;
 
+use crate::ast::bigint::BACKEND_NAME;
 use crate::ast::expr::{Expr, Literal};
+use crate::diagnostics::logging::emit_event;
 use crate::environment::environment::Environment;
 use crate::state::goal::LocalDecl;
 
@@ -65,7 +67,24 @@ pub(crate) fn dispatch(name: &str, values: &[Literal]) -> Option<Arc<Expr>> {
         .chain(float::OPS.iter())
         .chain(string::OPS.iter())
         .find(|op| op.name == name)?;
-    (op.eval)(values)
+    let result = (op.eval)(values);
+    emit_event(
+        "DEBUG",
+        "prim.accelerate",
+        &[
+            ("op", name.to_string()),
+            ("backend", BACKEND_NAME.to_string()),
+            (
+                "outcome",
+                if result.is_some() {
+                    "accelerated".to_string()
+                } else {
+                    "declined".to_string()
+                },
+            ),
+        ],
+    );
+    result
 }
 
 /// Whether two literals are definitionally equal: the root

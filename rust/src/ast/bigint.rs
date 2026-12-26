@@ -35,6 +35,13 @@ type IntInner = num_bigint::BigInt;
 #[cfg(feature = "gmp")]
 type IntInner = rug::Integer;
 
+/// Name of the arbitrary-precision backend this build uses, for
+/// debug logging. The choice is fixed at build time.
+#[cfg(not(feature = "gmp"))]
+pub(crate) const BACKEND_NAME: &str = "num-bigint";
+#[cfg(feature = "gmp")]
+pub(crate) const BACKEND_NAME: &str = "gmp";
+
 /// Magnitude bytes (big-endian, no sign) of a natural value.
 fn nat_to_bytes(value: &NatInner) -> Vec<u8> {
     #[cfg(not(feature = "gmp"))]
