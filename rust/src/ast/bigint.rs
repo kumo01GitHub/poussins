@@ -8,17 +8,20 @@
 //!
 //! Callers use only this wrapper surface, so the backend choice
 //! stays inside this module. Conversion to and from Python `int`
-//! goes through the decimal string form, which both backends and
-//! Python handle at any size.
+//! goes through the magnitude byte form, which both backends and
+//! Python handle at any size. The decimal string form is not used
+//! at that boundary: Python caps int/string conversion at 4300
+//! digits by default, which would reintroduce a size limit.
 
 use std::fmt::{self, Display};
 
 use pyo3::prelude::*;
-use pyo3::types::PyInt;
+use pyo3::types::{PyBytes, PyInt};
 
-fn py_int_from_decimal<'py>(py: Python<'py>, text: &str) -> PyResult<Bound<'py, PyAny>> {
-    py.get_type::<PyInt>().call1((text,))
-}
+#[cfg(not(any(feature = "gmp", feature = "num-bigint-backend")))]
+compile_error!(
+    "no arbitrary-precision backend selected: enable the default      features (num-bigint) or the `gmp` feature"
+);
 
 #[cfg(not(feature = "gmp"))]
 type NatInner = num_bigint::BigUint;
@@ -32,27 +35,91 @@ type IntInner = num_bigint::BigInt;
 #[cfg(feature = "gmp")]
 type IntInner = rug::Integer;
 
-/// Parse a non-negative decimal string digit by digit. The input
-/// comes from Python `int` formatting or from our own `Display`,
-/// so it is always well-formed.
-fn nat_from_decimal(text: &str) -> NatInner {
-    let mut value = NatInner::from(0u32);
-    for digit in text.bytes() {
-        value = value * NatInner::from(10u32) + NatInner::from(u32::from(digit - b'0'));
+/// Magnitude bytes (big-endian, no sign) of a natural value.
+fn nat_to_bytes(value: &NatInner) -> Vec<u8> {
+    #[cfg(not(feature = "gmp"))]
+    {
+        value.to_bytes_be()
     }
-    value
+    #[cfg(feature = "gmp")]
+    {
+        value.to_digits::<u8>(rug::integer::Order::Msf)
+    }
 }
 
-fn int_from_decimal(text: &str) -> IntInner {
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text),
-    };
-    let mut value = IntInner::from(0i32);
-    for digit in digits.bytes() {
-        value = value * IntInner::from(10i32) + IntInner::from(i32::from(digit - b'0'));
+fn nat_from_bytes(bytes: &[u8]) -> NatInner {
+    #[cfg(not(feature = "gmp"))]
+    {
+        num_bigint::BigUint::from_bytes_be(bytes)
     }
-    if negative { -value } else { value }
+    #[cfg(feature = "gmp")]
+    {
+        rug::Integer::from_digits(bytes, rug::integer::Order::Msf)
+    }
+}
+
+/// Sign and magnitude bytes (big-endian) of an integer value.
+/// Zero is reported as non-negative with empty magnitude.
+fn int_to_sign_bytes(value: &IntInner) -> (bool, Vec<u8>) {
+    #[cfg(not(feature = "gmp"))]
+    {
+        let (sign, bytes) = value.to_bytes_be();
+        (sign == num_bigint::Sign::Minus, bytes)
+    }
+    #[cfg(feature = "gmp")]
+    {
+        let negative = *value < 0;
+        let magnitude = if negative {
+            (-value.clone()).to_digits::<u8>(rug::integer::Order::Msf)
+        } else {
+            value.to_digits::<u8>(rug::integer::Order::Msf)
+        };
+        (negative, magnitude)
+    }
+}
+
+fn int_from_sign_bytes(negative: bool, bytes: &[u8]) -> IntInner {
+    #[cfg(not(feature = "gmp"))]
+    {
+        let sign = if negative {
+            num_bigint::Sign::Minus
+        } else {
+            num_bigint::Sign::Plus
+        };
+        num_bigint::BigInt::from_bytes_be(sign, bytes)
+    }
+    #[cfg(feature = "gmp")]
+    {
+        let magnitude = rug::Integer::from_digits(bytes, rug::integer::Order::Msf);
+        if negative { -magnitude } else { magnitude }
+    }
+}
+
+/// Sign and magnitude bytes of a Python `int`.
+fn py_int_to_sign_bytes(value: &Bound<'_, PyAny>) -> PyResult<(bool, Vec<u8>)> {
+    let negative: bool = value.call_method1("__lt__", (0,))?.extract()?;
+    let magnitude = value.call_method0("__abs__")?;
+    let bit_length: usize = magnitude.call_method0("bit_length")?.extract()?;
+    let byte_length = bit_length.div_ceil(8);
+    let bytes: Vec<u8> = magnitude
+        .call_method1("to_bytes", (byte_length, "big"))?
+        .extract()?;
+    Ok((negative, bytes))
+}
+
+fn py_int_from_sign_bytes<'py>(
+    py: Python<'py>,
+    negative: bool,
+    bytes: &[u8],
+) -> PyResult<Bound<'py, PyAny>> {
+    let magnitude = py
+        .get_type::<PyInt>()
+        .call_method1("from_bytes", (PyBytes::new(py, bytes), "big"))?;
+    if negative {
+        magnitude.call_method0("__neg__")
+    } else {
+        Ok(magnitude)
+    }
 }
 
 /// The payload of a `Nat` literal: an arbitrary-precision natural.
@@ -119,35 +186,39 @@ impl NatValue {
     /// The value as `u64` when it fits, for fields whose range is
     /// fixed by their own specification.
     pub fn to_u64(&self) -> Option<u64> {
-        self.0.to_string().parse().ok()
+        let bytes = nat_to_bytes(&self.0);
+        if bytes.len() > 8 {
+            return None;
+        }
+        Some(bytes.iter().fold(0u64, |acc, &b| (acc << 8) | u64::from(b)))
     }
 
     /// Read a Python `int`. The caller has checked the type; a
     /// negative value is an error.
     pub fn from_py(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let text = value.str()?.to_str()?.to_owned();
-        if text.starts_with('-') {
+        let (negative, bytes) = py_int_to_sign_bytes(value)?;
+        if negative {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "Natural number literal must be a non-negative integer.",
             ));
         }
-        Ok(Self(nat_from_decimal(&text)))
+        Ok(Self(nat_from_bytes(&bytes)))
     }
 
     pub fn to_py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        py_int_from_decimal(py, &self.0.to_string())
+        py_int_from_sign_bytes(py, false, &nat_to_bytes(&self.0))
     }
 }
 
 impl From<u64> for NatValue {
     fn from(value: u64) -> Self {
-        Self(nat_from_decimal(&value.to_string()))
+        Self(NatInner::from(value))
     }
 }
 
 impl From<usize> for NatValue {
     fn from(value: usize) -> Self {
-        Self(nat_from_decimal(&value.to_string()))
+        Self(NatInner::from(value as u64))
     }
 }
 
@@ -226,36 +297,39 @@ impl IntValue {
     pub fn constructor_magnitude(&self) -> NatValue {
         if self.is_negative() {
             let magnitude = -(self.0.clone() + IntInner::from(1i32));
-            NatValue(nat_from_decimal(&magnitude.to_string()))
+            let (_, bytes) = int_to_sign_bytes(&magnitude);
+            NatValue(nat_from_bytes(&bytes))
         } else {
-            NatValue(nat_from_decimal(&self.0.to_string()))
+            let (_, bytes) = int_to_sign_bytes(&self.0);
+            NatValue(nat_from_bytes(&bytes))
         }
     }
 
     /// `Int.ofNat n` as a literal value.
     pub fn from_nat(value: &NatValue) -> Self {
-        Self(int_from_decimal(&value.0.to_string()))
+        Self(int_from_sign_bytes(false, &nat_to_bytes(&value.0)))
     }
 
     /// `Int.negSucc n`, meaning `-(n + 1)`, as a literal value.
     pub fn neg_succ_from_nat(value: &NatValue) -> Self {
-        Self(-(int_from_decimal(&value.0.to_string()) + IntInner::from(1i32)))
+        Self(-(int_from_sign_bytes(false, &nat_to_bytes(&value.0)) + IntInner::from(1i32)))
     }
 
     /// Read a Python `int`. The caller has checked the type.
     pub fn from_py(value: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let text = value.str()?.to_str()?.to_owned();
-        Ok(Self(int_from_decimal(&text)))
+        let (negative, bytes) = py_int_to_sign_bytes(value)?;
+        Ok(Self(int_from_sign_bytes(negative, &bytes)))
     }
 
     pub fn to_py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        py_int_from_decimal(py, &self.0.to_string())
+        let (negative, bytes) = int_to_sign_bytes(&self.0);
+        py_int_from_sign_bytes(py, negative, &bytes)
     }
 }
 
 impl From<i64> for IntValue {
     fn from(value: i64) -> Self {
-        Self(int_from_decimal(&value.to_string()))
+        Self(IntInner::from(value))
     }
 }
 
