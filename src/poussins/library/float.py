@@ -5,8 +5,9 @@ specification carries no primitive information: registering one
 through the ordinary declare path creates a non-primitive
 declaration. Only naming the bundle separately,
 ``environment(primitives=[FLOAT_PRIMITIVE])``, marks ``Float`` and
-its operations primitive. The bundle is not part of the standard
-environment.
+its operations primitive. The bundle is part of the standard
+environment; the framework wrappers are ``Float`` and
+``PyFloat`` in ``poussins.framework.inductive_types``.
 
 ``Float`` follows Python ``float`` semantics: arithmetic rounds
 to nearest even, and ``Float.div`` returns

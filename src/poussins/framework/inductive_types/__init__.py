@@ -2,6 +2,8 @@
 from .bool import Bool
 from .empty import Empty
 from .fin import Fin
+from .float import Float, PyFloat
+from .int import Int, PyInt
 from .list import List
 from .nat import Nat
 from .option import Option
@@ -17,6 +19,10 @@ __all__ = [
     "Unit",
     "Bool",
     "Nat",
+    "Int",
+    "PyInt",
+    "Float",
+    "PyFloat",
     "List",
     "Vector",
     "Fin",

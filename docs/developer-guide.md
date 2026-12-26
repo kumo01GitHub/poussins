@@ -310,12 +310,16 @@ declaration is an error. The String bundle depends on the Nat
 bundle: naming `STRING_PRIMITIVE` also brings the whole Nat bundle
 in as primitive. `List` and `UnicodeCodePoint` accompany the
 String bundle without being primitive; `String` itself, a definition,
-is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) is not
-part of the standard environment; it also brings the `Nat` / `String`
-declarations it depends on, with `Result` and `PyException`
-accompanying as ordinary declarations. The `Float` bundle
-(`FLOAT_PRIMITIVE`) is likewise not part of the standard
-environment. `Float` follows Python `float` semantics: its preset
+is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) and the
+`Float` bundle (`FLOAT_PRIMITIVE`) are part of the standard
+environment, alongside the `Nat` and `String` bundles; they also
+bring the `Nat` / `String` declarations they depend on, with
+`Result` and `PyException` accompanying as ordinary declarations.
+The framework wrappers `Int` / `PyInt` and `Float` / `PyFloat`
+(`src/poussins/framework/inductive_types/int.py` and `float.py`)
+share the one `Int` / `Float` type and specification each; the
+`Py` classes differ only in which operation definitions they call
+where the Python reading differs from the mathematical one. `Float` follows Python `float` semantics: its preset
 specifications are the reference model (the binary64 fields as an
 inductive type, arithmetic computed exactly and rounded to nearest
 even, a NaN result canonicalized to a quiet NaN with the sign of the

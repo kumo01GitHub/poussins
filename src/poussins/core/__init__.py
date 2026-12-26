@@ -214,8 +214,9 @@ __all__ = [
     "Environment",
     "environment",
     # Primitive bundle names, passed separately from specs as
-    # environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE]).
-    # INT_PRIMITIVE and FLOAT_PRIMITIVE are not part of the standard environment.
+    # environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE,
+    # INT_PRIMITIVE, FLOAT_PRIMITIVE]). All four bundles are part
+    # of the standard environment.
     "NAT_PRIMITIVE",
     "STRING_PRIMITIVE",
     "INT_PRIMITIVE",

@@ -12,13 +12,23 @@ from ...core import Expr, app, const_, lit
 from ...library import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
+    NAT_EQB_SPEC,
+    NAT_LAND_SPEC,
+    NAT_LEB_SPEC,
+    NAT_LOR_SPEC,
+    NAT_LTB_SPEC,
     NAT_MOD_SPEC,
     NAT_MUL_SPEC,
+    NAT_POW_SPEC,
+    NAT_SHIFT_LEFT_SPEC,
+    NAT_SHIFT_RIGHT_SPEC,
     NAT_SPEC,
     NAT_SUB_SPEC,
+    NAT_XOR_SPEC,
 )
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
+from .bool import Bool
 
 
 @dataclass(frozen=True, init=False)
@@ -51,6 +61,11 @@ class Nat(Inductive):
         ``Nat(value)`` for ordinary constructor-form construction.
         """
         return cls(lit(value, as_="Nat"))
+
+    @classmethod
+    def literal(cls, value: int) -> Nat:
+        """Write a Nat literal; alias of ``lit``."""
+        return cls.lit(value)
 
     # ``declare`` is inherited from ``Inductive``: it registers the
     # ordinary, non-primitive ``Nat`` from ``NAT_SPEC``. Primitive
@@ -158,6 +173,60 @@ class Nat(Inductive):
             )
         )
 
+    @classmethod
+    def _binary(cls, name: str, n: Nat | Expr, m: Nat | Expr) -> Expr:
+        env = cls.env()
+        return app(
+            const_(name, env=env if env is not None else STANDARD_ENV),
+            cls.to_expr(n),
+            cls.to_expr(m),
+        )
+
+    @classmethod
+    def pow(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
+        """Construct Nat.pow n m."""
+        return cls(cls._binary(NAT_POW_SPEC.name, n, m))
+
+    @classmethod
+    def eqb(cls, n: Nat | Expr, m: Nat | Expr) -> Bool:
+        """Construct Nat.eqb n m."""
+        return Bool(cls._binary(NAT_EQB_SPEC.name, n, m))
+
+    @classmethod
+    def leb(cls, n: Nat | Expr, m: Nat | Expr) -> Bool:
+        """Construct Nat.leb n m."""
+        return Bool(cls._binary(NAT_LEB_SPEC.name, n, m))
+
+    @classmethod
+    def ltb(cls, n: Nat | Expr, m: Nat | Expr) -> Bool:
+        """Construct Nat.ltb n m."""
+        return Bool(cls._binary(NAT_LTB_SPEC.name, n, m))
+
+    @classmethod
+    def land(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
+        """Construct Nat.land n m."""
+        return cls(cls._binary(NAT_LAND_SPEC.name, n, m))
+
+    @classmethod
+    def lor(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
+        """Construct Nat.lor n m."""
+        return cls(cls._binary(NAT_LOR_SPEC.name, n, m))
+
+    @classmethod
+    def xor(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
+        """Construct Nat.xor n m."""
+        return cls(cls._binary(NAT_XOR_SPEC.name, n, m))
+
+    @classmethod
+    def shiftLeft(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:  # noqa: N802 - named after the definition
+        """Construct Nat.shiftLeft n m."""
+        return cls(cls._binary(NAT_SHIFT_LEFT_SPEC.name, n, m))
+
+    @classmethod
+    def shiftRight(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:  # noqa: N802 - named after the definition
+        """Construct Nat.shiftRight n m."""
+        return cls(cls._binary(NAT_SHIFT_RIGHT_SPEC.name, n, m))
+
     def __add__(self, other: Nat | Expr) -> Nat:
         """Allow `n + m` syntax in Python DSL."""
         return Nat.add(self, other)
@@ -181,3 +250,27 @@ class Nat(Inductive):
     def __mod__(self, other: Nat | Expr) -> Nat:
         """Allow `n % m` syntax in Python DSL."""
         return Nat.mod(self, other)
+
+    def __pow__(self, other: Nat | Expr) -> Nat:
+        """Allow `n ** m` syntax in Python DSL."""
+        return Nat.pow(self, other)
+
+    def __and__(self, other: Nat | Expr) -> Nat:
+        """Allow `n & m` syntax (Nat.land) in Python DSL."""
+        return Nat.land(self, other)
+
+    def __or__(self, other: Nat | Expr) -> Nat:
+        """Allow `n | m` syntax (Nat.lor) in Python DSL."""
+        return Nat.lor(self, other)
+
+    def __xor__(self, other: Nat | Expr) -> Nat:
+        """Allow `n ^ m` syntax (Nat.xor) in Python DSL."""
+        return Nat.xor(self, other)
+
+    def __lshift__(self, other: Nat | Expr) -> Nat:
+        """Allow `n << m` syntax in Python DSL."""
+        return Nat.shiftLeft(self, other)
+
+    def __rshift__(self, other: Nat | Expr) -> Nat:
+        """Allow `n >> m` syntax in Python DSL."""
+        return Nat.shiftRight(self, other)
