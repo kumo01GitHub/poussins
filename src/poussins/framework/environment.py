@@ -2,7 +2,6 @@
 from ..core import NAT_PRIMITIVE, STRING_PRIMITIVE, Environment, environment
 from ..library import (
     AND_SPEC,
-    BOOL_SPEC,
     EMPTY_SPEC,
     EQ_SYMM_SPEC,
     EQ_TRANS_SPEC,
@@ -33,7 +32,7 @@ def create_standard_environment() -> Environment:
 
     ``Nat`` and ``String`` enter as primitive bundles, named
     separately from the ordinary specifications. The bundles also
-    provide ``Eq``, ``Exists``, and ``List``.
+    provide ``Eq``, ``Exists``, ``Bool``, and ``List``.
     """
     return environment(
         primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE],
@@ -51,8 +50,6 @@ def create_standard_environment() -> Environment:
             EMPTY_SPEC,
             # Unit
             UNIT_SPEC,
-            # Boolean
-            BOOL_SPEC,
             # Vector
             VECTOR_SPEC,
             # Finite

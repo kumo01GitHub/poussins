@@ -3,14 +3,17 @@
 //! The definitions are the specification for the accelerated
 //! operations in `kernel::primitive::nat`; in particular the
 //! definitions give `Nat.mod n 0 = 0` and `Nat.div n 0 = n`.
+//! Boolean comparisons carry a `b` suffix (`Nat.eqb` / `Nat.leb` /
+//! `Nat.ltb`) to distinguish them from `Prop`-valued relations such
+//! as `Nat.le`; the same naming is used on the other numeric types.
 
 use std::sync::LazyLock;
 
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
 use crate::builders::expr::spec_expr::{
-    app, const_, const_at, fvar, lam, nat_binary_ty, nat_cases_on, nat_rec, nat_succ, nat_ty, pi,
-    sort_prop, sort_type, type_level,
+    app, bool_cases_on_to, bool_ty, const_, const_at, fvar, lam, nat_binary_ty, nat_cases_on,
+    nat_cases_on_to, nat_rec, nat_rec_to, nat_succ, nat_ty, pi, sort_prop, sort_type, type_level,
 };
 
 pub(crate) static NAT_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| InductiveSpec {
@@ -149,4 +152,222 @@ pub(crate) static NAT_LE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| Defin
         ),
     ),
     is_opaque: false,
+});
+
+fn bool_lit(value: bool) -> crate::ast::expr::Expr {
+    const_(if value { "Bool.true" } else { "Bool.false" })
+}
+
+fn nat_op(
+    name: &str,
+    a: crate::ast::expr::Expr,
+    b: crate::ast::expr::Expr,
+) -> crate::ast::expr::Expr {
+    app(const_(name), vec![a, b])
+}
+
+fn nat_binary_bool_ty() -> crate::ast::expr::Expr {
+    pi(vec![("n", nat_ty()), ("m", nat_ty())], bool_ty())
+}
+
+fn def_spec(
+    name: &str,
+    ty: crate::ast::expr::Expr,
+    value: crate::ast::expr::Expr,
+) -> DefinitionSpec {
+    DefinitionSpec {
+        name: name.to_string(),
+        ty,
+        value,
+        is_opaque: false,
+    }
+}
+
+/// `n ^ m`, recursing on the exponent.
+pub(crate) static NAT_POW_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.pow",
+        nat_binary_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            nat_rec_to(
+                lam(vec![("_", nat_ty())], nat_ty()),
+                nat_succ(const_("Nat.zero")),
+                lam(
+                    vec![("_", nat_ty()), ("ih", nat_ty())],
+                    nat_op("Nat.mul", fvar("ih"), fvar("n")),
+                ),
+                fvar("m"),
+            ),
+        ),
+    )
+});
+
+/// `n <= m` as a `Bool`, through `Nat.sub`: the truncated
+/// difference is zero exactly when `n <= m`.
+pub(crate) static NAT_LEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.leb",
+        nat_binary_bool_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            nat_cases_on_to(
+                bool_ty(),
+                nat_op("Nat.sub", fvar("n"), fvar("m")),
+                bool_lit(true),
+                lam(vec![("_", nat_ty())], bool_lit(false)),
+            ),
+        ),
+    )
+});
+
+/// Equality as a `Bool`.
+pub(crate) static NAT_EQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.eqb",
+        nat_binary_bool_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            bool_cases_on_to(
+                bool_ty(),
+                nat_op("Nat.leb", fvar("n"), fvar("m")),
+                nat_op("Nat.leb", fvar("m"), fvar("n")),
+                bool_lit(false),
+            ),
+        ),
+    )
+});
+
+/// `n < m` as a `Bool`.
+pub(crate) static NAT_LTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.ltb",
+        nat_binary_bool_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            nat_op("Nat.leb", nat_succ(fvar("n")), fvar("m")),
+        ),
+    )
+});
+
+/// Bitwise operations, recursing on a fuel bound of `n` (at
+/// least the bit length of `n`, and zero only when `n` is zero)
+/// and halving both
+/// operands at each step. `bit` combines the two lowest bits
+/// (each `0` or `1`) into the lowest result bit. When the fuel
+/// runs out both operands are zero; `zero_is_identity` selects
+/// returning the remaining second operand instead, which is the
+/// same value then and keeps the recursion short when the first
+/// operand is zero.
+fn bitwise_spec(
+    name: &str,
+    zero_is_identity: bool,
+    bit: fn(crate::ast::expr::Expr, crate::ast::expr::Expr) -> crate::ast::expr::Expr,
+) -> DefinitionSpec {
+    let two = || nat_succ(nat_succ(const_("Nat.zero")));
+    let pair_ty = || pi(vec![("_", nat_ty()), ("_", nat_ty())], nat_ty());
+    def_spec(
+        name,
+        nat_binary_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            app(
+                nat_rec_to(
+                    lam(vec![("_", nat_ty())], pair_ty()),
+                    if zero_is_identity {
+                        lam(vec![("_", nat_ty()), ("m", nat_ty())], fvar("m"))
+                    } else {
+                        lam(vec![("_", nat_ty()), ("_", nat_ty())], const_("Nat.zero"))
+                    },
+                    lam(
+                        vec![
+                            ("_", nat_ty()),
+                            ("ih", pair_ty()),
+                            ("n", nat_ty()),
+                            ("m", nat_ty()),
+                        ],
+                        nat_op(
+                            "Nat.add",
+                            bit(
+                                nat_op("Nat.mod", fvar("n"), two()),
+                                nat_op("Nat.mod", fvar("m"), two()),
+                            ),
+                            nat_op(
+                                "Nat.mul",
+                                two(),
+                                app(
+                                    fvar("ih"),
+                                    vec![
+                                        nat_op("Nat.div", fvar("n"), two()),
+                                        nat_op("Nat.div", fvar("m"), two()),
+                                    ],
+                                ),
+                            ),
+                        ),
+                    ),
+                    fvar("n"),
+                ),
+                vec![fvar("n"), fvar("m")],
+            ),
+        ),
+    )
+}
+
+pub(crate) static NAT_LAND_SPEC: LazyLock<DefinitionSpec> =
+    LazyLock::new(|| bitwise_spec("Nat.land", false, |a, b| nat_op("Nat.mul", a, b)));
+
+pub(crate) static NAT_LOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    bitwise_spec("Nat.lor", true, |a, b| {
+        nat_op(
+            "Nat.sub",
+            nat_op("Nat.add", a.clone(), b.clone()),
+            nat_op("Nat.mul", a, b),
+        )
+    })
+});
+
+pub(crate) static NAT_XOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    bitwise_spec("Nat.xor", true, |a, b| {
+        nat_op(
+            "Nat.sub",
+            nat_op("Nat.add", a.clone(), b.clone()),
+            nat_op(
+                "Nat.mul",
+                nat_succ(nat_succ(const_("Nat.zero"))),
+                nat_op("Nat.mul", a, b),
+            ),
+        )
+    })
+});
+
+/// `n * 2 ^ m`.
+pub(crate) static NAT_SHIFT_LEFT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.shiftLeft",
+        nat_binary_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            nat_op(
+                "Nat.mul",
+                fvar("n"),
+                nat_op("Nat.pow", nat_succ(nat_succ(const_("Nat.zero"))), fvar("m")),
+            ),
+        ),
+    )
+});
+
+/// `n / 2 ^ m` (floor division, as `Nat.div`).
+pub(crate) static NAT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.shiftRight",
+        nat_binary_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            nat_op(
+                "Nat.div",
+                fvar("n"),
+                nat_op("Nat.pow", nat_succ(nat_succ(const_("Nat.zero"))), fvar("m")),
+            ),
+        ),
+    )
 });

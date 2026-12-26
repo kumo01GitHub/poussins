@@ -11,11 +11,20 @@ operations primitive.
 from .._core import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
+    NAT_EQB_SPEC,
+    NAT_LAND_SPEC,
     NAT_LE_SPEC,
+    NAT_LEB_SPEC,
+    NAT_LOR_SPEC,
+    NAT_LTB_SPEC,
     NAT_MOD_SPEC,
     NAT_MUL_SPEC,
+    NAT_POW_SPEC,
+    NAT_SHIFT_LEFT_SPEC,
+    NAT_SHIFT_RIGHT_SPEC,
     NAT_SPEC,
     NAT_SUB_SPEC,
+    NAT_XOR_SPEC,
 )
 
 __all__ = [
@@ -26,4 +35,13 @@ __all__ = [
     "NAT_MOD_SPEC",
     "NAT_DIV_SPEC",
     "NAT_LE_SPEC",
+    "NAT_POW_SPEC",
+    "NAT_EQB_SPEC",
+    "NAT_LEB_SPEC",
+    "NAT_LTB_SPEC",
+    "NAT_LAND_SPEC",
+    "NAT_LOR_SPEC",
+    "NAT_XOR_SPEC",
+    "NAT_SHIFT_LEFT_SPEC",
+    "NAT_SHIFT_RIGHT_SPEC",
 ]

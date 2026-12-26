@@ -11,13 +11,18 @@ environment.
 ``Float`` follows Python ``float`` semantics: arithmetic rounds
 to nearest even, and ``Float.div`` returns
 ``Result Float PyException`` because Python raises
-``ZeroDivisionError`` for a zero denominator. There are no public
-comparison operations yet.
+``ZeroDivisionError`` for a zero denominator. Comparisons
+(``Float.eqb`` / ``Float.leb`` / ``Float.ltb``) follow Python:
+every comparison with a NaN operand is false, and ``-0.0``
+compares equal to ``0.0``.
 """
 
 from .._core import (
     FLOAT_ADD_SPEC,
     FLOAT_DIV_SPEC,
+    FLOAT_EQB_SPEC,
+    FLOAT_LEB_SPEC,
+    FLOAT_LTB_SPEC,
     FLOAT_MUL_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
@@ -29,4 +34,7 @@ __all__ = [
     "FLOAT_SUB_SPEC",
     "FLOAT_MUL_SPEC",
     "FLOAT_DIV_SPEC",
+    "FLOAT_EQB_SPEC",
+    "FLOAT_LEB_SPEC",
+    "FLOAT_LTB_SPEC",
 ]

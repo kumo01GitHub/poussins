@@ -129,6 +129,16 @@ fn py_int_from_sign_bytes<'py>(
     }
 }
 
+/// Bit length of a big-endian magnitude byte form; zero (empty or
+/// all-zero bytes) has bit length zero.
+fn magnitude_bit_length(bytes: &[u8]) -> u64 {
+    let Some(first) = bytes.iter().position(|&b| b != 0) else {
+        return 0;
+    };
+    let rest = (bytes.len() - first - 1) as u64;
+    rest * 8 + u64::from(8 - bytes[first].leading_zeros())
+}
+
 /// The payload of a `Nat` literal: an arbitrary-precision natural.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NatValue(NatInner);
@@ -188,6 +198,90 @@ impl NatValue {
         } else {
             Self(self.0.clone() % other.0.clone())
         }
+    }
+
+    /// Bit length of the value; zero has bit length zero.
+    pub fn bits(&self) -> u64 {
+        magnitude_bit_length(&nat_to_bytes(&self.0))
+    }
+
+    /// `self ^ exp`, matching the `Nat.pow` definition (`0 ^ 0`
+    /// is `1`). `None` when the result would exceed
+    /// `result_bit_cap` bits: the caller declines acceleration
+    /// and falls back to the definition instead of materializing
+    /// an unbounded result. Every intermediate of the squaring
+    /// loop is at most the final result, so checking each
+    /// product bounds the work as well as the result.
+    pub fn pow(&self, exp: &Self, result_bit_cap: u64) -> Option<Self> {
+        if exp.is_zero() {
+            return Some(Self::from(1u64));
+        }
+        if self.is_zero() {
+            return Some(Self::zero());
+        }
+        let mut result = Self::from(1u64);
+        let mut base = self.clone();
+        let mut remaining = exp.clone();
+        let two = Self::from(2u64);
+        while !remaining.is_zero() {
+            if !remaining.rem(&two).is_zero() {
+                result = result.mul(&base);
+                if result.bits() > result_bit_cap {
+                    return None;
+                }
+            }
+            remaining = remaining.div(&two);
+            if !remaining.is_zero() {
+                base = base.mul(&base);
+                if base.bits() > result_bit_cap {
+                    return None;
+                }
+            }
+        }
+        Some(result)
+    }
+
+    pub fn land(&self, other: &Self) -> Self {
+        Self(self.0.clone() & other.0.clone())
+    }
+
+    pub fn lor(&self, other: &Self) -> Self {
+        Self(self.0.clone() | other.0.clone())
+    }
+
+    pub fn xor(&self, other: &Self) -> Self {
+        Self(self.0.clone() ^ other.0.clone())
+    }
+
+    /// `self * 2 ^ amount`, matching the `Nat.shiftLeft`
+    /// definition. `None` when the result would exceed
+    /// `result_bit_cap` bits, as in `pow`.
+    pub fn shift_left(&self, amount: &Self, result_bit_cap: u64) -> Option<Self> {
+        if self.is_zero() {
+            return Some(Self::zero());
+        }
+        let amount_bits = amount.to_u64()?;
+        if self.bits().checked_add(amount_bits)? > result_bit_cap {
+            return None;
+        }
+        // The power of two has `amount_bits + 1` bits, within the
+        // cap because `self` has at least one bit.
+        let factor = Self::from(2u64).pow(amount, result_bit_cap)?;
+        Some(self.mul(&factor))
+    }
+
+    /// `self / 2 ^ amount` (floor division), matching the
+    /// `Nat.shiftRight` definition.
+    pub fn shift_right(&self, amount: &Self) -> Self {
+        if amount >= &Self::from(self.bits()) {
+            return Self::zero();
+        }
+        // The amount is below the bit length of `self`, so the
+        // power of two is no larger than `self` itself.
+        let factor = Self::from(2u64)
+            .pow(amount, u64::MAX)
+            .expect("power of two within the operand size");
+        self.div(&factor)
     }
 
     /// The value as `u64` when it fits, for fields whose range is
@@ -296,6 +390,102 @@ impl IntValue {
         {
             Self(self.0.clone().div_rem_floor(other.0.clone()).1)
         }
+    }
+
+    /// Bit length of the magnitude; zero has bit length zero.
+    fn magnitude_bits(&self) -> u64 {
+        magnitude_bit_length(&int_to_sign_bytes(&self.0).1)
+    }
+
+    /// `self ^ exp` for a `Nat` exponent, matching the `Int.pow`
+    /// definition (`0 ^ 0` is `1`). `None` when the result
+    /// magnitude would exceed `result_bit_cap` bits, as in
+    /// `NatValue::pow`.
+    pub fn pow(&self, exp: &NatValue, result_bit_cap: u64) -> Option<Self> {
+        if exp.is_zero() {
+            return Some(Self::from(1i64));
+        }
+        if self.is_zero() {
+            return Some(Self::zero());
+        }
+        if self.magnitude_bits() == 1 {
+            // `1 ^ exp` is `1`; `(-1) ^ exp` is `1` or `-1` by
+            // the parity of the exponent.
+            let odd = !exp.rem(&NatValue::from(2u64)).is_zero();
+            return Some(Self::from(if self.is_negative() && odd {
+                -1i64
+            } else {
+                1i64
+            }));
+        }
+        let mut result = Self::from(1i64);
+        let mut base = self.clone();
+        let mut remaining = exp.clone();
+        let two = NatValue::from(2u64);
+        while !remaining.is_zero() {
+            if !remaining.rem(&two).is_zero() {
+                result = result.mul(&base);
+                if result.magnitude_bits() > result_bit_cap {
+                    return None;
+                }
+            }
+            remaining = remaining.div(&two);
+            if !remaining.is_zero() {
+                base = base.mul(&base);
+                if base.magnitude_bits() > result_bit_cap {
+                    return None;
+                }
+            }
+        }
+        Some(result)
+    }
+
+    /// Bitwise operations follow the infinite two's-complement
+    /// convention, matching the `Int.land` / `Int.lor` /
+    /// `Int.xor` definitions and Python.
+    pub fn land(&self, other: &Self) -> Self {
+        Self(self.0.clone() & other.0.clone())
+    }
+
+    pub fn lor(&self, other: &Self) -> Self {
+        Self(self.0.clone() | other.0.clone())
+    }
+
+    pub fn xor(&self, other: &Self) -> Self {
+        Self(self.0.clone() ^ other.0.clone())
+    }
+
+    /// `self * 2 ^ amount` for a `Nat` amount, matching the
+    /// `Int.shiftLeft` definition. `None` when the result
+    /// magnitude would exceed `result_bit_cap` bits, as in
+    /// `NatValue::pow`.
+    pub fn shift_left(&self, amount: &NatValue, result_bit_cap: u64) -> Option<Self> {
+        if self.is_zero() {
+            return Some(Self::zero());
+        }
+        let amount_bits = amount.to_u64()?;
+        if self.magnitude_bits().checked_add(amount_bits)? > result_bit_cap {
+            return None;
+        }
+        let factor = NatValue::from(2u64).pow(amount, result_bit_cap)?;
+        Some(self.mul(&Self::from_nat(&factor)))
+    }
+
+    /// Floor division by `2 ^ amount` for a `Nat` amount (the
+    /// arithmetic right shift), matching the `Int.shiftRight`
+    /// definition and Python for non-negative amounts.
+    pub fn shift_right(&self, amount: &NatValue) -> Self {
+        if amount >= &NatValue::from(self.magnitude_bits()) {
+            return if self.is_negative() {
+                Self::from(-1i64)
+            } else {
+                Self::zero()
+            };
+        }
+        let factor = NatValue::from(2u64)
+            .pow(amount, u64::MAX)
+            .expect("power of two within the operand size");
+        self.div_floor(&Self::from_nat(&factor))
     }
 
     /// The magnitude stored by the constructor form: the value

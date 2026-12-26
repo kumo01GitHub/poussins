@@ -14,9 +14,13 @@
 //! of an infinity or NaN, matching Python.
 //!
 //! The `Float.natEqb`-style helpers are internal parts of the
-//! reference model, not public operations. There are no public
-//! comparison operations yet; they will be added together with the
-//! corresponding operations on the other numeric types.
+//! reference model, not public operations. Public comparisons
+//! (`Float.eqb` / `Float.leb` / `Float.ltb`, with the `b` suffix
+//! used on the other numeric types) follow Python: every
+//! comparison with a NaN operand is `Bool.false`, and `-0.0`
+//! compares equal to `0.0`. Definitional equality of literals
+//! stays bit equality; the NaN and signed-zero conditions live
+//! in these comparison definitions, not in definitional equality.
 //!
 //! Inside the model, a finite value is a significand times a power
 //! of two. Exponents are carried as `Nat` values offset by 2148
@@ -1030,6 +1034,115 @@ pub(crate) static FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                     vec![("sb", bool_ty()), ("eb", nat_ty()), ("fb", nat_ty())],
                     decode_binary(false, let_("sign", bool_ty(), sign, body)),
                 ),
+            ),
+        ),
+    )
+});
+
+/// A comparison definition: destructure both operands, then
+/// evaluate `body` with the decoded bindings in scope.
+fn compare_op(name: &str, body: Expr) -> DefinitionSpec {
+    let destructure = |major: &str, binders: Vec<(&'static str, Expr)>, inner: Expr| {
+        float_cases_on_to(bool_ty(), v(major), lam(binders, inner))
+    };
+    def_spec(
+        name,
+        pi(vec![("a", float_ty()), ("b", float_ty())], bool_ty()),
+        lam(
+            vec![("a", float_ty()), ("b", float_ty())],
+            destructure(
+                "a",
+                vec![("sa", bool_ty()), ("ea", nat_ty()), ("fa", nat_ty())],
+                destructure(
+                    "b",
+                    vec![("sb", bool_ty()), ("eb", nat_ty()), ("fb", nat_ty())],
+                    decode_binary(false, body),
+                ),
+            ),
+        ),
+    )
+}
+
+/// Magnitude comparison of the exponent/fraction fields, which
+/// orders finite values and infinities alike.
+fn magnitude_ltb() -> Expr {
+    bool_or(
+        nat_ltb(v("ea"), v("eb")),
+        bool_and(nat_eqb(v("ea"), v("eb")), nat_ltb(v("fa"), v("fb"))),
+    )
+}
+
+fn magnitude_eqb() -> Expr {
+    bool_and(nat_eqb(v("ea"), v("eb")), nat_eqb(v("fa"), v("fb")))
+}
+
+fn any_nan() -> Expr {
+    bool_or(v("nanA"), v("nanB"))
+}
+
+fn both_zero() -> Expr {
+    bool_and(v("zeroA"), v("zeroB"))
+}
+
+/// Python `a == b`: false when either operand is NaN, and
+/// `-0.0 == 0.0` is true.
+pub(crate) static FLOAT_EQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    compare_op(
+        "Float.eqb",
+        if_bool(
+            bool_ty(),
+            any_nan(),
+            bool_lit(false),
+            bool_or(
+                both_zero(),
+                bool_and(bool_eqb(v("sa"), v("sb")), magnitude_eqb()),
+            ),
+        ),
+    )
+});
+
+/// Python `a < b`: false when either operand is NaN or both are
+/// zero (either sign).
+pub(crate) static FLOAT_LTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let same_sign = if_bool(
+        bool_ty(),
+        v("sa"),
+        // Both negative: the larger magnitude is smaller.
+        bool_or(
+            nat_ltb(v("eb"), v("ea")),
+            bool_and(nat_eqb(v("ea"), v("eb")), nat_ltb(v("fb"), v("fa"))),
+        ),
+        magnitude_ltb(),
+    );
+    compare_op(
+        "Float.ltb",
+        if_bool(
+            bool_ty(),
+            bool_or(any_nan(), both_zero()),
+            bool_lit(false),
+            if_bool(
+                bool_ty(),
+                bool_eqb(v("sa"), v("sb")),
+                same_sign,
+                // Signs differ and the values are not both zero:
+                // the negative operand is smaller.
+                v("sa"),
+            ),
+        ),
+    )
+});
+
+/// Python `a <= b`: `a < b` or `a == b`, so false when either
+/// operand is NaN.
+pub(crate) static FLOAT_LEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.leb",
+        pi(vec![("a", float_ty()), ("b", float_ty())], bool_ty()),
+        lam(
+            vec![("a", float_ty()), ("b", float_ty())],
+            bool_or(
+                call("Float.ltb", vec![v("a"), v("b")]),
+                call("Float.eqb", vec![v("a"), v("b")]),
             ),
         ),
     )
