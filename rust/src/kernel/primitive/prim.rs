@@ -92,8 +92,8 @@ pub(crate) fn is_literal_equivalent(
         return false;
     }
     match lit {
-        Literal::Nat(n) => nat::is_literal_equivalent(*n, expr, env, local_context),
-        Literal::Int(value) => int::is_literal_equivalent(*value, expr, env, local_context),
+        Literal::Nat(n) => nat::is_literal_equivalent(n, expr, env, local_context),
+        Literal::Int(value) => int::is_literal_equivalent(value, expr, env, local_context),
         Literal::Float(bits) => float::is_literal_equivalent(*bits, expr, env, local_context),
         Literal::String(code_points) => {
             string::is_literal_equivalent(code_points, expr, env, local_context)
@@ -109,8 +109,8 @@ pub(crate) fn literal_constructor(env: &Environment, lit: &Literal) -> Option<Ar
         return None;
     }
     Some(match lit {
-        Literal::Nat(n) => nat::nat_literal_constructor(*n),
-        Literal::Int(value) => int::int_literal_constructor(*value),
+        Literal::Nat(n) => nat::nat_literal_constructor(n),
+        Literal::Int(value) => int::int_literal_constructor(value),
         Literal::Float(bits) => float::float_literal_constructor(*bits),
         Literal::String(code_points) => string::string_literal_constructor(code_points),
     })

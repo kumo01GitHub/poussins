@@ -251,8 +251,9 @@ Definitional equality also includes:
   `Int.div` / `Int.mod` with a zero denominator giving `0`, and
   `Int.pyDiv` / `Int.pyMod` and `Float.div` returning
   `Result.error (PyException.zeroDivisionError message)` for a zero
-  denominator, matching Python); overflow of the `u64` / `i64` payload declines
-  acceleration and falls back to the definition. Evaluators return an
+  denominator, matching Python). Integer literal payloads are
+  arbitrary precision, matching Python `int`, so acceleration has
+  no range fallback. Evaluators return an
   expression, not only a literal, so `Result`-returning operations
   accelerate too.
   Literal typing, peeling, iota, unification, and acceleration all
@@ -315,6 +316,7 @@ the other numeric types.
 | Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
+| Arbitrary-precision integer payload values | `rust/src/ast/bigint.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
 | Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/primitive/` (per-kind logic), called from `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` without knowing literal kinds |
 | Data serialization (literal tags, `is_prim`) | `rust/src/builders/data/` |
@@ -322,6 +324,14 @@ the other numeric types.
 Environment data records `is_prim`, so a restored environment keeps
 its primitive declarations. Directly editing environment data to
 forge `is_prim` is outside the supported use.
+
+The integer payload backend is `num-bigint` by default, so the
+distributed build is self-contained. Building with the `gmp` Cargo
+feature (`uv run maturin develop --no-default-features --features gmp`) switches the
+backend to GMP through `rug`, for builders who prefer that
+implementation as the arithmetic substrate. The switch is
+build-time only; the distributed build does not enable it and does
+not bundle GMP, and no user-side GMP installation is required.
 
 ### Python Library Specs
 

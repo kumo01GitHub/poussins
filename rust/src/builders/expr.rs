@@ -4,6 +4,7 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyFloat, PyInt, PyString};
 
+use crate::ast::bigint::{IntValue, NatValue};
 use crate::ast::expr::{Expr, ExprInput, Literal};
 use crate::ast::ops::{abstract_lam_telescope, abstract_pi_telescope, bind, build_app};
 use crate::ast::univ_level::UnivLevel;
@@ -41,12 +42,7 @@ pub fn lit(value: &Bound<'_, PyAny>, as_: String) -> PyResult<Expr> {
                     "Expected int for a Nat literal, got a non-int value",
                 ));
             }
-            let value = value.extract::<u64>().map_err(|_| {
-                PyValueError::new_err(
-                    "Natural number literal must be a non-negative integer within u64 range.",
-                )
-            })?;
-            Literal::Nat(value)
+            Literal::Nat(NatValue::from_py(value)?)
         }
         "Int" => {
             if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyInt>() {
@@ -54,10 +50,7 @@ pub fn lit(value: &Bound<'_, PyAny>, as_: String) -> PyResult<Expr> {
                     "Expected int for an Int literal, got a non-int value",
                 ));
             }
-            let value = value.extract::<i64>().map_err(|_| {
-                PyValueError::new_err("Int literal must be an integer within i64 range.")
-            })?;
-            Literal::Int(value)
+            Literal::Int(IntValue::from_py(value)?)
         }
         "Float" => {
             // Strictly a Python `float`: an `int` is a different

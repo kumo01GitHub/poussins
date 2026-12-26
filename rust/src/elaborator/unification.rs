@@ -90,7 +90,7 @@ pub(crate) fn unify_arc(
             && is_prim_decl(env, "Int")
             && !matches!(&**other, Expr::Lit(_))
         {
-            let constructor = int_literal_constructor(*value);
+            let constructor = int_literal_constructor(value);
             return unify_arc(&constructor, other, env, snapshot);
         }
     }

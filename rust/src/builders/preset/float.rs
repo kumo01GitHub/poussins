@@ -63,7 +63,7 @@ fn call(name: &str, args: Vec<Expr>) -> Expr {
 }
 
 fn nat_lit(value: u64) -> Expr {
-    Expr::lit(Literal::Nat(value))
+    Expr::lit(Literal::Nat((value).into()))
 }
 
 fn bool_lit(value: bool) -> Expr {
