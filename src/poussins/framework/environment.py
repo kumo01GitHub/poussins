@@ -50,8 +50,7 @@ def create_standard_environment() -> Environment:
             EMPTY_SPEC,
             # Unit
             UNIT_SPEC,
-            # Boolean
-                    # Vector
+            # Vector
             VECTOR_SPEC,
             # Finite
             FIN_SPEC,

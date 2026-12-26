@@ -3,54 +3,59 @@
 //! Each evaluator mirrors the bundle definition of the same name,
 //! including the edge semantics read from those definitions:
 //! subtraction is truncated, `Nat.mod n 0 = 0`, and `Nat.div n 0 = n`.
-//! Addition and multiplication decline on `u64` overflow so reduction
-//! falls back to the definition.
+//! The payload is arbitrary precision, so no operation declines
+//! for range reasons; `Nat.pow` and `Nat.shiftLeft` decline only
+//! when the result would exceed the acceleration bit-length cap
+//! (`super::prim::RESULT_BIT_CAP`), falling back to the
+//! definition.
 
 use std::sync::Arc;
 
+use crate::ast::bigint::NatValue;
 use crate::ast::expr::{Expr, Literal};
 use crate::environment::environment::Environment;
 use crate::kernel::equality::is_def_eq_arc_ref;
 use crate::kernel::primitive::prim::is_prim_decl;
 use crate::state::goal::LocalDecl;
 
-use super::prim::PrimOp;
+use super::prim::{PrimOp, RESULT_BIT_CAP};
 
-fn binary(values: &[Literal], f: impl Fn(u64, u64) -> Option<u64>) -> Option<Arc<Expr>> {
+fn binary(values: &[Literal], f: impl Fn(&NatValue, &NatValue) -> NatValue) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Nat(a), Literal::Nat(b)] => {
-            f(*a, *b).map(|value| Arc::new(Expr::lit(Literal::Nat(value))))
-        }
+        [Literal::Nat(a), Literal::Nat(b)] => Some(Arc::new(Expr::lit(Literal::Nat(f(a, b))))),
         _ => None,
     }
 }
 
 fn add(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, u64::checked_add)
+    binary(values, NatValue::add)
 }
 
 fn sub(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| Some(a.saturating_sub(b)))
+    binary(values, NatValue::sub)
 }
 
 fn mul(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, u64::checked_mul)
+    binary(values, NatValue::mul)
 }
 
 fn div(values: &[Literal]) -> Option<Arc<Expr>> {
     // The definition counts how many times the divisor fits; with a
     // zero divisor every step counts, giving `Nat.div n 0 = n`.
-    binary(values, |a, b| Some(a.checked_div(b).unwrap_or(a)))
+    binary(values, NatValue::div)
 }
 
 fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| Some(a.checked_rem(b).unwrap_or(0)))
+    binary(values, NatValue::rem)
 }
 
 fn pow(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| {
-        u32::try_from(b).ok().and_then(|b| a.checked_pow(b))
-    })
+    match values {
+        [Literal::Nat(a), Literal::Nat(b)] => a
+            .pow(b, RESULT_BIT_CAP)
+            .map(|value| Arc::new(Expr::lit(Literal::Nat(value)))),
+        _ => None,
+    }
 }
 
 fn bool_expr(value: bool) -> Arc<Expr> {
@@ -60,9 +65,9 @@ fn bool_expr(value: bool) -> Arc<Expr> {
     ))
 }
 
-fn binary_bool(values: &[Literal], f: impl Fn(u64, u64) -> bool) -> Option<Arc<Expr>> {
+fn binary_bool(values: &[Literal], f: impl Fn(&NatValue, &NatValue) -> bool) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Nat(a), Literal::Nat(b)] => Some(bool_expr(f(*a, *b))),
+        [Literal::Nat(a), Literal::Nat(b)] => Some(bool_expr(f(a, b))),
         _ => None,
     }
 }
@@ -80,32 +85,28 @@ fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
 }
 
 fn land(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| Some(a & b))
+    binary(values, NatValue::land)
 }
 
 fn lor(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| Some(a | b))
+    binary(values, NatValue::lor)
 }
 
 fn xor(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| Some(a ^ b))
+    binary(values, NatValue::xor)
 }
 
 fn shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| {
-        if a == 0 {
-            Some(0)
-        } else {
-            u32::try_from(b)
-                .ok()
-                .and_then(|b| a.checked_shl(b))
-                .filter(|value| value >> b == a)
-        }
-    })
+    match values {
+        [Literal::Nat(a), Literal::Nat(b)] => a
+            .shift_left(b, RESULT_BIT_CAP)
+            .map(|value| Arc::new(Expr::lit(Literal::Nat(value)))),
+        _ => None,
+    }
 }
 
 fn shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
-    binary(values, |a, b| Some(if b >= 64 { 0 } else { a >> b }))
+    binary(values, NatValue::shift_right)
 }
 
 pub(crate) const OPS: &[PrimOp] = &[
@@ -178,7 +179,7 @@ pub(crate) const OPS: &[PrimOp] = &[
 /// environment, which is what binds `Nat.zero` / `Nat.succ` to the
 /// bundle constructors.
 pub(super) fn is_literal_equivalent(
-    n: u64,
+    n: &NatValue,
     expr: &Expr,
     env: &Environment,
     local_context: &[LocalDecl],
@@ -187,13 +188,13 @@ pub(super) fn is_literal_equivalent(
         matches!(expr, Expr::Const(c) if c.name == name && c.levels.is_empty())
     }
 
-    if n == 0 {
+    let Some(pred) = n.pred() else {
         return is_nat_ctor(expr, "Nat.zero");
-    }
+    };
     match expr {
         Expr::App(app) if is_nat_ctor(&app.f, "Nat.succ") => is_def_eq_arc_ref(
             &app.arg,
-            &Arc::new(Expr::lit(Literal::Nat(n - 1))),
+            &Arc::new(Expr::lit(Literal::Nat(pred))),
             env,
             local_context,
         ),
@@ -204,14 +205,13 @@ pub(super) fn is_literal_equivalent(
 /// One-step constructor form of a `Nat` literal: `Nat.zero` for
 /// zero, otherwise `Nat.succ` of the predecessor literal. Callers
 /// gate this on `Nat` being primitive in the environment.
-pub(super) fn nat_literal_constructor(n: u64) -> Arc<Expr> {
-    if n == 0 {
-        Arc::new(Expr::const_("Nat.zero", vec![]))
-    } else {
-        Arc::new(Expr::app(
+pub(super) fn nat_literal_constructor(n: &NatValue) -> Arc<Expr> {
+    match n.pred() {
+        None => Arc::new(Expr::const_("Nat.zero", vec![])),
+        Some(pred) => Arc::new(Expr::app(
             Arc::new(Expr::const_("Nat.succ", vec![])),
-            Arc::new(Expr::lit(Literal::Nat(n - 1))),
-        ))
+            Arc::new(Expr::lit(Literal::Nat(pred))),
+        )),
     }
 }
 
@@ -221,24 +221,25 @@ pub(super) fn is_fold_target(env: &Environment, name: &str) -> bool {
     is_prim_decl(env, "Nat") && matches!(name, "Nat.zero" | "Nat.succ")
 }
 
-/// Fold `Nat.zero` / `Nat.succ` to a literal. Overflow at
-/// `u64::MAX` leaves the constructor form untouched. The argument
-/// is reduced only for `Nat.succ`.
+/// Fold `Nat.zero` / `Nat.succ` to a literal. The argument is
+/// reduced only for `Nat.succ`.
 pub(super) fn fold_constructor<E>(
     name: &str,
     args_whnf: impl FnOnce(usize) -> Result<Vec<Option<Arc<Expr>>>, E>,
 ) -> Result<Option<(Arc<Expr>, usize)>, E> {
     if name == "Nat.zero" {
-        return Ok(Some((Arc::new(Expr::lit(Literal::Nat(0))), 0)));
+        return Ok(Some((
+            Arc::new(Expr::lit(Literal::Nat(NatValue::zero()))),
+            0,
+        )));
     }
     let Some(Some(arg_whnf)) = args_whnf(1)?.into_iter().next() else {
         return Ok(None);
     };
     if let Expr::Lit(lit) = &*arg_whnf
-        && let Literal::Nat(n) = lit.lit
-        && let Some(next) = n.checked_add(1)
+        && let Literal::Nat(n) = &lit.lit
     {
-        return Ok(Some((Arc::new(Expr::lit(Literal::Nat(next))), 1)));
+        return Ok(Some((Arc::new(Expr::lit(Literal::Nat(n.succ()))), 1)));
     }
     Ok(None)
 }

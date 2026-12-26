@@ -12,18 +12,31 @@
 //!   bundle), the constant has no universe levels, and the leading
 //!   arguments reduce to literals. The name passed to the
 //!   dispatcher is only a lookup key; the mark is the soundness basis.
-//! - An evaluator returning `None` (for example a result outside the
-//!   payload range) falls back to ordinary reduction, so definitional
-//!   equality is never changed by acceleration.
+//! - An evaluator returning `None` (for example a `pow` or
+//!   left-shift result above the acceleration bit-length cap)
+//!   falls back to ordinary reduction, so definitional equality
+//!   is never changed by acceleration.
 //! - Evaluators are deterministic, side-effect free, and terminating.
 
 use std::sync::Arc;
 
+use crate::ast::bigint::BACKEND_NAME;
 use crate::ast::expr::{Expr, Literal};
+use crate::diagnostics::logging::emit_event;
 use crate::environment::environment::Environment;
 use crate::state::goal::LocalDecl;
 
 use super::{float, int, nat, string};
+
+/// Bit-length cap on the result of an accelerated `pow` /
+/// left-shift evaluation. The payload is arbitrary precision, so
+/// these operations could otherwise materialize an unbounded
+/// result from small inputs; above the cap the evaluator
+/// declines and ordinary reduction through the definition takes
+/// over, as it did when the result exceeded the old fixed-width
+/// payload. The value is a placeholder pending a decision on
+/// whether and where such a cap belongs.
+pub(crate) const RESULT_BIT_CAP: u64 = 1 << 20;
 
 /// One accelerated operation in the closed primitive set.
 pub(crate) struct PrimOp {
@@ -65,7 +78,24 @@ pub(crate) fn dispatch(name: &str, values: &[Literal]) -> Option<Arc<Expr>> {
         .chain(float::OPS.iter())
         .chain(string::OPS.iter())
         .find(|op| op.name == name)?;
-    (op.eval)(values)
+    let result = (op.eval)(values);
+    emit_event(
+        "DEBUG",
+        "prim.accelerate",
+        &[
+            ("op", name.to_string()),
+            ("backend", BACKEND_NAME.to_string()),
+            (
+                "outcome",
+                if result.is_some() {
+                    "accelerated".to_string()
+                } else {
+                    "declined".to_string()
+                },
+            ),
+        ],
+    );
+    result
 }
 
 /// Whether two literals are definitionally equal: the root
@@ -92,8 +122,8 @@ pub(crate) fn is_literal_equivalent(
         return false;
     }
     match lit {
-        Literal::Nat(n) => nat::is_literal_equivalent(*n, expr, env, local_context),
-        Literal::Int(value) => int::is_literal_equivalent(*value, expr, env, local_context),
+        Literal::Nat(n) => nat::is_literal_equivalent(n, expr, env, local_context),
+        Literal::Int(value) => int::is_literal_equivalent(value, expr, env, local_context),
         Literal::Float(bits) => float::is_literal_equivalent(*bits, expr, env, local_context),
         Literal::String(code_points) => {
             string::is_literal_equivalent(code_points, expr, env, local_context)
@@ -109,8 +139,8 @@ pub(crate) fn literal_constructor(env: &Environment, lit: &Literal) -> Option<Ar
         return None;
     }
     Some(match lit {
-        Literal::Nat(n) => nat::nat_literal_constructor(*n),
-        Literal::Int(value) => int::int_literal_constructor(*value),
+        Literal::Nat(n) => nat::nat_literal_constructor(n),
+        Literal::Int(value) => int::int_literal_constructor(value),
         Literal::Float(bits) => float::float_literal_constructor(*bits),
         Literal::String(code_points) => string::string_literal_constructor(code_points),
     })

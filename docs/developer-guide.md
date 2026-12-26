@@ -246,9 +246,9 @@ Definitional equality also includes:
   separate type. Recursor computation on a string literal peels one
   code point at a time. The accelerated operations (the `Nat` and
   `Int` arithmetic, power, bitwise, shift, and Boolean comparison
-  operations, `Int.pyDiv/pyMod`, `String.append/length`, and the
-  `Float` arithmetic and Boolean comparison operations) compute
-  directly on literals, agreeing with their bundle definitions on every input
+  operations, `Int.pyDiv/pyMod/pyShiftLeft/pyShiftRight`,
+  `String.append/length`, and the `Float` arithmetic and Boolean
+  comparison operations) compute directly on literals, agreeing with their bundle definitions on every input
   (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`, floor division for
   `Int.div` / `Int.mod` with a zero denominator giving `0`, and
   `Int.pyDiv` / `Int.pyMod` and `Float.div` returning
@@ -264,8 +264,13 @@ Definitional equality also includes:
   `Int.pyShiftLeft` / `Int.pyShiftRight` take an `Int` shift amount
   and return `Result.error (PyException.valueError message)` for a
   negative shift count, matching Python; there is no `Int.pyPow`,
-  since Python `**` with a negative exponent returns a `float`); overflow of the `u64` / `i64` payload declines
-  acceleration and falls back to the definition. Evaluators return an
+  since Python `**` with a negative exponent returns a `float`).
+  Integer literal payloads are arbitrary precision, matching
+  Python `int`, so acceleration has no range fallback; only the
+  power and left-shift operations decline acceleration when the
+  result would exceed a bit-length cap (currently 2^20 bits, a
+  placeholder), falling back to the definition rather than
+  materializing an unbounded result. Evaluators return an
   expression, not only a literal, so `Result`-returning operations
   accelerate too.
   Literal typing, peeling, iota, unification, and acceleration all
@@ -326,6 +331,7 @@ definitions.
 | Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
+| Arbitrary-precision integer payload values | `rust/src/ast/bigint.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
 | Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/primitive/` (per-kind logic), called from `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` without knowing literal kinds |
 | Data serialization (literal tags, `is_prim`) | `rust/src/builders/data/` |
@@ -333,6 +339,32 @@ definitions.
 Environment data records `is_prim`, so a restored environment keeps
 its primitive declarations. Directly editing environment data to
 forge `is_prim` is outside the supported use.
+
+#### Integer payload backend: optional GMP build
+
+The integer payload backend is `num-bigint` by default, so the
+distributed build is self-contained and no user-side GMP
+installation is required. A proof author who wants GMP as the
+arithmetic substrate can instead build from source with the `gmp`
+Cargo feature, which switches the backend to GMP through `rug`.
+The switch is build-time only; the distributed build does not
+enable it and does not bundle GMP.
+
+Building with the `gmp` feature requires, on top of the usual
+source-build tools (Python, `uv`, the Rust toolchain, and a C
+toolchain):
+
+- `m4`, used by the GMP/MPFR source build that `gmp-mpfr-sys`
+  runs as part of the Cargo build
+- a C compiler and the standard build tools for that source
+  build (the same C toolchain as the native extension build)
+
+No system GMP or MPFR installation is needed: the build compiles
+GMP and MPFR from source. The build command is:
+
+```bash
+uv run maturin develop --no-default-features --features gmp
+```
 
 ### Python Library Specs
 

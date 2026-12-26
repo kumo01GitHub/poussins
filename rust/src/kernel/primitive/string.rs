@@ -31,7 +31,7 @@ fn length(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
         [Literal::String(code_points)] => u64::try_from(code_points.len())
             .ok()
-            .map(|value| Arc::new(Expr::lit(Literal::Nat(value)))),
+            .map(|value| Arc::new(Expr::lit(Literal::Nat((value).into())))),
         _ => None,
     }
 }
@@ -65,7 +65,7 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
         ));
     };
     let max = u64::from(UNICODE_CODE_POINT_MAX);
-    let code_nat = Arc::new(Expr::lit(Literal::Nat(u64::from(code))));
+    let code_nat = Arc::new(Expr::lit(Literal::Nat((u64::from(code)).into())));
     let predicate = Arc::new(Expr::lam(
         "k",
         Arc::new(Expr::const_("Nat", vec![])),
@@ -83,7 +83,7 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
                     Arc::new(Expr::bvar(0)),
                 )),
             )),
-            Arc::new(Expr::lit(Literal::Nat(max))),
+            Arc::new(Expr::lit(Literal::Nat((max).into()))),
         )),
     ));
     let proof = Arc::new(Expr::app(
@@ -95,14 +95,14 @@ pub(crate) fn string_literal_constructor(code_points: &[u32]) -> Arc<Expr> {
                 )),
                 predicate,
             )),
-            Arc::new(Expr::lit(Literal::Nat(max - u64::from(code)))),
+            Arc::new(Expr::lit(Literal::Nat((max - u64::from(code)).into()))),
         )),
         Arc::new(Expr::app(
             Arc::new(Expr::app(
                 Arc::new(Expr::const_("Eq.refl", type_level())),
                 Arc::new(Expr::const_("Nat", vec![])),
             )),
-            Arc::new(Expr::lit(Literal::Nat(max))),
+            Arc::new(Expr::lit(Literal::Nat((max).into()))),
         )),
     ));
     let head = Arc::new(Expr::app(
@@ -181,7 +181,7 @@ pub(super) fn is_literal_equivalent(
         if !is_const(&mk_head, "UnicodeCodePoint.mk") || mk_args.len() != 2 {
             return false;
         }
-        let code_lit = Arc::new(Expr::lit(Literal::Nat(u64::from(remaining[0]))));
+        let code_lit = Arc::new(Expr::lit(Literal::Nat((u64::from(remaining[0])).into())));
         if !is_def_eq_arc_ref(&mk_args[0], &code_lit, env, local_context) {
             return false;
         }

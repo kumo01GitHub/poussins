@@ -3,10 +3,24 @@ name = "poussins-core"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# Switch the arbitrary-precision literal payload backend from
+# num-bigint to rug (GMP). Build-time only; the distributed build
+# does not enable it and does not bundle GMP.
+default = ["num-bigint-backend"]
+num-bigint-backend = ["dep:num-bigint", "dep:num-integer"]
+# Enabling `gmp` selects the rug backend even if the default
+# features stay on (Cargo features are additive); the documented
+# build passes --no-default-features to skip num-bigint entirely.
+gmp = ["dep:rug"]
+
 [dependencies]
 pyo3 = { version = "0.30.1", features = ["extension-module"] }
 uuid = { version = "1.29.2", features = ["v4"] }
 indexmap = "2"
+num-bigint = { version = "0.4", optional = true }
+num-integer = { version = "0.1", optional = true }
+rug = { version = "1", optional = true, default-features = false, features = ["integer", "std"] }
 
 [lib]
 crate-type = ["cdylib"]

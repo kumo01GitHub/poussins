@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use pyo3::prelude::*;
 
-use crate::ast::expr::{Expr, Literal};
+use crate::ast::expr::Expr;
 use crate::ast::ops::{bind, instantiate_bvar, shift};
 use crate::ast::univ_level::{UnivLevelInput, try_build_univ_level};
 use crate::elaborator::manager::ProofManager;
@@ -179,11 +179,7 @@ fn instantiate_mvars_inner(
                 Ok(Arc::new(Expr::let_(let_expr.var.clone(), t, value, body)))
             }
         }
-        Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::Int(_) | Literal::Float(_) | Literal::String(_) => {
-                Ok(Arc::clone(expr))
-            }
-        },
+        Expr::Lit(_) => Ok(Arc::clone(expr)),
     }
 }
 
@@ -607,11 +603,7 @@ fn rewrite_def_eq_arc(
         Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) | Expr::MVar(_) => {
             Ok((cur, false))
         }
-        Expr::Lit(lit) => match &lit.lit {
-            Literal::Nat(_) | Literal::Int(_) | Literal::Float(_) | Literal::String(_) => {
-                Ok((cur, false))
-            }
-        },
+        Expr::Lit(_) => Ok((cur, false)),
         Expr::App(app) => {
             let (new_f, f_changed) = rewrite_def_eq_arc(Arc::clone(&app.f), ctx)?;
             let (new_arg, arg_changed) = rewrite_def_eq_arc(Arc::clone(&app.arg), ctx)?;
