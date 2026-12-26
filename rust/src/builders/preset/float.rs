@@ -11,12 +11,22 @@
 //! sign of the first NaN operand (negative for an invalid operation
 //! with no NaN operand), and division by zero returns
 //! `Result.error (PyException.zeroDivisionError message)` instead
-//! of an infinity or NaN, matching Python.
+//! of an infinity or NaN, matching Python. `Float.floorDiv` and
+//! `Float.mod` are Python `//` and `%`: the remainder is exact
+//! with the sign of the second operand, and floor division
+//! follows the Python computation step by step (truncated
+//! remainder, rounded quotient, sign adjustment, floor stage),
+//! which can differ from the exact floor rounded when the
+//! quotient exceeds `2 ^ 53`.
 //!
 //! The `Float.natEqb`-style helpers are internal parts of the
-//! reference model, not public operations. There are no public
-//! comparison operations yet; they will be added together with the
-//! corresponding operations on the other numeric types.
+//! reference model, not public operations. Public comparisons
+//! (`Float.eqb` / `Float.leb` / `Float.ltb`, with the `b` suffix
+//! used on the other numeric types) follow Python: every
+//! comparison with a NaN operand is `Bool.false`, and `-0.0`
+//! compares equal to `0.0`. Definitional equality of literals
+//! stays bit equality; the NaN and signed-zero conditions live
+//! in these comparison definitions, not in definitional equality.
 //!
 //! Inside the model, a finite value is a significand times a power
 //! of two. Exponents are carried as `Nat` values offset by 2148
@@ -940,19 +950,22 @@ pub(crate) static FLOAT_MUL_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     binary_op("Float.mul", false, let_("sign", bool_ty(), sign, body))
 });
 
-pub(crate) static FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
-    let sign = bool_xor(v("sa"), v("sb"));
-    let result_ty = app(
+fn result_ty() -> Expr {
+    app(
         const_at("Result", vec![type_level(), type_level()]),
         vec![float_ty(), const_("PyException")],
-    );
-    let ok = |value: Expr| {
-        app(
-            const_at("Result.ok", vec![type_level(), type_level()]),
-            vec![float_ty(), const_("PyException"), value],
-        )
-    };
-    let error = app(
+    )
+}
+
+fn result_ok(value: Expr) -> Expr {
+    app(
+        const_at("Result.ok", vec![type_level(), type_level()]),
+        vec![float_ty(), const_("PyException"), value],
+    )
+}
+
+fn result_zero_division_error(message: &str) -> Expr {
+    app(
         const_at("Result.error", vec![type_level(), type_level()]),
         vec![
             float_ty(),
@@ -960,12 +973,225 @@ pub(crate) static FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             call(
                 "PyException.zeroDivisionError",
                 vec![Expr::lit(Literal::String(
-                    "float division by zero".chars().map(|c| c as u32).collect(),
+                    message.chars().map(|c| c as u32).collect(),
                 ))],
             ),
         ],
+    )
+}
+
+/// A `Result`-returning binary operation definition: destructure
+/// both operands, return the zero-division error for a zero
+/// denominator (either sign, any numerator, matching Python),
+/// and otherwise evaluate `body` (a `Float` value) with the
+/// decoded bindings and the operands `a` / `b` in scope.
+fn result_op(name: &str, message: &str, body: Expr) -> DefinitionSpec {
+    let destructure = |major: &str, binders: Vec<(&'static str, Expr)>, inner: Expr| {
+        float_cases_on_to(result_ty(), v(major), lam(binders, inner))
+    };
+    def_spec(
+        name,
+        pi(vec![("a", float_ty()), ("b", float_ty())], result_ty()),
+        lam(
+            vec![("a", float_ty()), ("b", float_ty())],
+            destructure(
+                "a",
+                vec![("sa", bool_ty()), ("ea", nat_ty()), ("fa", nat_ty())],
+                destructure(
+                    "b",
+                    vec![("sb", bool_ty()), ("eb", nat_ty()), ("fb", nat_ty())],
+                    decode_binary(
+                        false,
+                        if_bool(
+                            result_ty(),
+                            v("zeroB"),
+                            result_zero_division_error(message),
+                            result_ok(body),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+}
+
+/// Remainder stage: `alignedA` / `alignedB` are the operand
+/// magnitudes aligned to the smaller exponent offset `minOff`,
+/// so the exact remainder magnitude is
+/// `Nat.mod alignedA alignedB` at that offset. With `adjust`
+/// false this is the truncated remainder (sign of the first
+/// operand); with `adjust` true the sign follows the second
+/// operand, as Python `%` requires. The result is exactly
+/// representable, so the rounding in `Float.roundRational` does
+/// not change it. Internal to the reference model.
+pub(crate) static FLOAT_REMAINDER_ALIGNED_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let r = nat_op("Nat.mod", v("alignedA"), v("alignedB"));
+    let adjust_magnitude = bool_and(
+        v("adjust"),
+        bool_and(
+            bool_not(bool_eqb(v("sa"), v("sb"))),
+            bool_not(nat_eqb(v("r"), nat_lit(0))),
+        ),
     );
-    let finite = ok(call(
+    let magnitude = if_bool(
+        nat_ty(),
+        adjust_magnitude,
+        nat_op("Nat.sub", v("alignedB"), v("r")),
+        v("r"),
+    );
+    let sign = if_bool(bool_ty(), v("adjust"), v("sb"), v("sa"));
+    def_spec(
+        "Float.remainderAligned",
+        pi(
+            vec![
+                ("sa", bool_ty()),
+                ("sb", bool_ty()),
+                ("alignedA", nat_ty()),
+                ("alignedB", nat_ty()),
+                ("minOff", nat_ty()),
+                ("adjust", bool_ty()),
+            ],
+            float_ty(),
+        ),
+        lam(
+            vec![
+                ("sa", bool_ty()),
+                ("sb", bool_ty()),
+                ("alignedA", nat_ty()),
+                ("alignedB", nat_ty()),
+                ("minOff", nat_ty()),
+                ("adjust", bool_ty()),
+            ],
+            let_(
+                "r",
+                nat_ty(),
+                r,
+                call(
+                    "Float.roundRational",
+                    vec![sign, magnitude, nat_lit(1), v("minOff")],
+                ),
+            ),
+        ),
+    )
+});
+
+/// Remainder of two finite operands: align the significands to
+/// the smaller exponent offset and take the exact remainder.
+/// The second operand must be non-zero. Internal to the
+/// reference model.
+pub(crate) static FLOAT_REMAINDER_FINITE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let min_off = call("Float.natMin", vec![v("xaOff"), v("xbOff")]);
+    let aligned_a = nat_op(
+        "Nat.mul",
+        v("ma"),
+        call(
+            "Float.pow2",
+            vec![nat_op("Nat.sub", v("xaOff"), v("minOff"))],
+        ),
+    );
+    let aligned_b = nat_op(
+        "Nat.mul",
+        v("mb"),
+        call(
+            "Float.pow2",
+            vec![nat_op("Nat.sub", v("xbOff"), v("minOff"))],
+        ),
+    );
+    def_spec(
+        "Float.remainderFinite",
+        pi(
+            vec![
+                ("sa", bool_ty()),
+                ("sb", bool_ty()),
+                ("ma", nat_ty()),
+                ("mb", nat_ty()),
+                ("xaOff", nat_ty()),
+                ("xbOff", nat_ty()),
+                ("adjust", bool_ty()),
+            ],
+            float_ty(),
+        ),
+        lam(
+            vec![
+                ("sa", bool_ty()),
+                ("sb", bool_ty()),
+                ("ma", nat_ty()),
+                ("mb", nat_ty()),
+                ("xaOff", nat_ty()),
+                ("xbOff", nat_ty()),
+                ("adjust", bool_ty()),
+            ],
+            let_(
+                "minOff",
+                nat_ty(),
+                min_off,
+                call(
+                    "Float.remainderAligned",
+                    vec![
+                        v("sa"),
+                        v("sb"),
+                        aligned_a,
+                        aligned_b,
+                        v("minOff"),
+                        v("adjust"),
+                    ],
+                ),
+            ),
+        ),
+    )
+});
+
+fn remainder_finite(adjust: bool) -> Expr {
+    call(
+        "Float.remainderFinite",
+        vec![
+            v("sa"),
+            v("sb"),
+            v("ma"),
+            v("mb"),
+            v("xaOff"),
+            v("xbOff"),
+            bool_lit(adjust),
+        ],
+    )
+}
+
+/// The truncated remainder: exact, with the sign of the first
+/// operand. A zero denominator gives the canonical NaN; the
+/// public operations reject a zero denominator before reaching
+/// this. Internal to the reference model.
+pub(crate) static FLOAT_FMOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let body = if_bool(
+        float_ty(),
+        v("nanA"),
+        canonical_nan(v("sa")),
+        if_bool(
+            float_ty(),
+            v("nanB"),
+            canonical_nan(v("sb")),
+            if_bool(
+                float_ty(),
+                bool_or(v("infA"), v("zeroB")),
+                canonical_nan(bool_lit(true)),
+                if_bool(
+                    float_ty(),
+                    v("infB"),
+                    mk(v("sa"), v("ea"), v("fa")),
+                    remainder_finite(false),
+                ),
+            ),
+        ),
+    );
+    binary_op("Float.fmod", false, body)
+});
+
+/// The quotient value of `Float.div` without the zero-denominator
+/// check: a zero denominator gives the canonical NaN here, and
+/// `Float.div` / `Float.floorDiv` reject it before reaching this
+/// with a zero denominator. Internal to the reference model.
+pub(crate) static FLOAT_DIV_VALUE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let sign = bool_xor(v("sa"), v("sb"));
+    let finite = call(
         "Float.roundRational",
         vec![
             v("sign"),
@@ -977,49 +1203,238 @@ pub(crate) static FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                 v("xbOff"),
             ),
         ],
-    ));
+    );
     let body = if_bool(
-        result_ty.clone(),
+        float_ty(),
         v("zeroB"),
-        error,
+        canonical_nan(bool_lit(true)),
         if_bool(
-            result_ty.clone(),
+            float_ty(),
             v("nanA"),
-            ok(canonical_nan(v("sa"))),
+            canonical_nan(v("sa")),
             if_bool(
-                result_ty.clone(),
+                float_ty(),
                 v("nanB"),
-                ok(canonical_nan(v("sb"))),
+                canonical_nan(v("sb")),
                 if_bool(
-                    result_ty.clone(),
+                    float_ty(),
                     v("infA"),
                     if_bool(
-                        result_ty.clone(),
+                        float_ty(),
                         v("infB"),
-                        ok(canonical_nan(bool_lit(true))),
-                        ok(mk(v("sign"), nat_lit(EXPONENT_MAX), nat_lit(0))),
+                        canonical_nan(bool_lit(true)),
+                        mk(v("sign"), nat_lit(EXPONENT_MAX), nat_lit(0)),
                     ),
                     if_bool(
-                        result_ty.clone(),
+                        float_ty(),
                         v("infB"),
-                        ok(mk(v("sign"), nat_lit(0), nat_lit(0))),
+                        mk(v("sign"), nat_lit(0), nat_lit(0)),
                         finite,
                     ),
                 ),
             ),
         ),
     );
-    // `Float.div` returns `Result Float PyException`, so it cannot
-    // reuse `binary_op`'s result type; build it directly.
+    binary_op("Float.divValue", false, let_("sign", bool_ty(), sign, body))
+});
+
+fn float_const(sign: bool, exponent: u64, fraction: u64) -> Expr {
+    mk(bool_lit(sign), nat_lit(exponent), nat_lit(fraction))
+}
+
+/// The last stage of floor division, following the Python
+/// computation: the floor of `x`, plus one when the fractional
+/// part exceeds one half. A zero `x` takes the sign `signZero`
+/// (the sign of the exact quotient); NaN and infinities pass
+/// through. Internal to the reference model.
+pub(crate) static FLOAT_FLOOR_ADJUST_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    // The floor of a finite non-zero `x`, from its fields:
+    // below one in magnitude the floor is `0` or `-1`; at or
+    // above `2 ^ 52` the value is already an integer; between,
+    // truncate the fraction bits below the integer place,
+    // rounding the magnitude up for a negative value with a
+    // dropped part.
+    let unit = call(
+        "Float.pow2",
+        vec![nat_op("Nat.sub", nat_lit(1075), v("ex"))],
+    );
+    let kept = nat_op("Nat.mul", nat_op("Nat.div", v("fx"), v("unit")), v("unit"));
+    let dropped = nat_op("Nat.sub", v("fx"), v("kept"));
+    let ceil_fraction = nat_op("Nat.add", v("kept"), v("unit"));
+    let truncated = if_bool(
+        float_ty(),
+        bool_and(v("sx"), bool_not(nat_eqb(v("dropped"), nat_lit(0)))),
+        if_bool(
+            float_ty(),
+            nat_eqb(v("ceilFraction"), nat_lit(HIDDEN_BIT)),
+            mk(v("sx"), nat_succ(v("ex")), nat_lit(0)),
+            mk(v("sx"), v("ex"), v("ceilFraction")),
+        ),
+        mk(v("sx"), v("ex"), v("kept")),
+    );
+    let floor_value = if_bool(
+        float_ty(),
+        nat_ltb(v("ex"), nat_lit(1023)),
+        if_bool(
+            float_ty(),
+            v("sx"),
+            float_const(true, 1023, 0),
+            float_const(false, 0, 0),
+        ),
+        if_bool(
+            float_ty(),
+            nat_leb(nat_lit(1075), v("ex")),
+            mk(v("sx"), v("ex"), v("fx")),
+            let_(
+                "unit",
+                nat_ty(),
+                unit,
+                let_(
+                    "kept",
+                    nat_ty(),
+                    kept,
+                    let_(
+                        "dropped",
+                        nat_ty(),
+                        dropped,
+                        let_("ceilFraction", nat_ty(), ceil_fraction, truncated),
+                    ),
+                ),
+            ),
+        ),
+    );
+    let body = if_bool(
+        float_ty(),
+        nat_eqb(v("ex"), nat_lit(EXPONENT_MAX)),
+        mk(v("sx"), v("ex"), v("fx")),
+        if_bool(
+            float_ty(),
+            is_zero("ex", "fx"),
+            mk(v("signZero"), nat_lit(0), nat_lit(0)),
+            let_(
+                "q",
+                float_ty(),
+                floor_value,
+                if_bool(
+                    float_ty(),
+                    call(
+                        "Float.ltb",
+                        vec![
+                            float_const(false, 1022, 0),
+                            call("Float.sub", vec![mk(v("sx"), v("ex"), v("fx")), v("q")]),
+                        ],
+                    ),
+                    call("Float.add", vec![v("q"), float_const(false, 1023, 0)]),
+                    v("q"),
+                ),
+            ),
+        ),
+    );
+    def_spec(
+        "Float.floorAdjust",
+        pi(vec![("signZero", bool_ty()), ("x", float_ty())], float_ty()),
+        lam(
+            vec![("signZero", bool_ty()), ("x", float_ty())],
+            float_cases_on_to(
+                float_ty(),
+                v("x"),
+                lam(
+                    vec![("sx", bool_ty()), ("ex", nat_ty()), ("fx", nat_ty())],
+                    body,
+                ),
+            ),
+        ),
+    )
+});
+
+pub(crate) static FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    result_op(
+        "Float.div",
+        "float division by zero",
+        call("Float.divValue", vec![v("a"), v("b")]),
+    )
+});
+
+/// Python `a // b`: the truncated remainder, the rounded
+/// quotient `(a - remainder) / b`, a step down when the
+/// remainder is non-zero and the signs differ, then the floor
+/// stage. This is the Python computation itself, not the exact
+/// floor rounded: for a quotient beyond `2 ^ 53` the two can
+/// differ, and Python's result is the specification.
+pub(crate) static FLOAT_FLOOR_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let adjust = bool_and(
+        bool_not(call("Float.eqb", vec![v("mod0"), float_const(false, 0, 0)])),
+        bool_not(bool_eqb(v("sa"), v("sb"))),
+    );
+    let div = if_bool(
+        float_ty(),
+        adjust,
+        call("Float.sub", vec![v("div0"), float_const(false, 1023, 0)]),
+        v("div0"),
+    );
+    let body = let_(
+        "mod0",
+        float_ty(),
+        call("Float.fmod", vec![v("a"), v("b")]),
+        let_(
+            "div0",
+            float_ty(),
+            call(
+                "Float.divValue",
+                vec![call("Float.sub", vec![v("a"), v("mod0")]), v("b")],
+            ),
+            call("Float.floorAdjust", vec![bool_xor(v("sa"), v("sb")), div]),
+        ),
+    );
+    result_op("Float.floorDiv", "float floor division by zero", body)
+});
+
+/// Python `a % b`: the exact remainder, with the sign of the
+/// second operand (a zero result takes that sign too).
+pub(crate) static FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let body = if_bool(
+        float_ty(),
+        v("nanA"),
+        canonical_nan(v("sa")),
+        if_bool(
+            float_ty(),
+            v("nanB"),
+            canonical_nan(v("sb")),
+            if_bool(
+                float_ty(),
+                v("infA"),
+                canonical_nan(bool_lit(true)),
+                if_bool(
+                    float_ty(),
+                    v("infB"),
+                    if_bool(
+                        float_ty(),
+                        v("zeroA"),
+                        mk(v("sb"), nat_lit(0), nat_lit(0)),
+                        if_bool(
+                            float_ty(),
+                            bool_eqb(v("sa"), v("sb")),
+                            mk(v("sa"), v("ea"), v("fa")),
+                            mk(v("sb"), nat_lit(EXPONENT_MAX), nat_lit(0)),
+                        ),
+                    ),
+                    remainder_finite(true),
+                ),
+            ),
+        ),
+    );
+    result_op("Float.mod", "float modulo", body)
+});
+
+/// A comparison definition: destructure both operands, then
+/// evaluate `body` with the decoded bindings in scope.
+fn compare_op(name: &str, body: Expr) -> DefinitionSpec {
     let destructure = |major: &str, binders: Vec<(&'static str, Expr)>, inner: Expr| {
-        float_cases_on_to(result_ty.clone(), v(major), lam(binders, inner))
+        float_cases_on_to(bool_ty(), v(major), lam(binders, inner))
     };
     def_spec(
-        "Float.div",
-        pi(
-            vec![("a", float_ty()), ("b", float_ty())],
-            result_ty.clone(),
-        ),
+        name,
+        pi(vec![("a", float_ty()), ("b", float_ty())], bool_ty()),
         lam(
             vec![("a", float_ty()), ("b", float_ty())],
             destructure(
@@ -1028,9 +1443,168 @@ pub(crate) static FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                 destructure(
                     "b",
                     vec![("sb", bool_ty()), ("eb", nat_ty()), ("fb", nat_ty())],
-                    decode_binary(false, let_("sign", bool_ty(), sign, body)),
+                    decode_binary(false, body),
                 ),
             ),
         ),
     )
+}
+
+/// Magnitude comparison of the exponent/fraction fields, which
+/// orders finite values and infinities alike.
+fn magnitude_ltb() -> Expr {
+    bool_or(
+        nat_ltb(v("ea"), v("eb")),
+        bool_and(nat_eqb(v("ea"), v("eb")), nat_ltb(v("fa"), v("fb"))),
+    )
+}
+
+fn magnitude_eqb() -> Expr {
+    bool_and(nat_eqb(v("ea"), v("eb")), nat_eqb(v("fa"), v("fb")))
+}
+
+fn any_nan() -> Expr {
+    bool_or(v("nanA"), v("nanB"))
+}
+
+fn both_zero() -> Expr {
+    bool_and(v("zeroA"), v("zeroB"))
+}
+
+/// Python `a == b`: false when either operand is NaN, and
+/// `-0.0 == 0.0` is true.
+pub(crate) static FLOAT_EQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    compare_op(
+        "Float.eqb",
+        if_bool(
+            bool_ty(),
+            any_nan(),
+            bool_lit(false),
+            bool_or(
+                both_zero(),
+                bool_and(bool_eqb(v("sa"), v("sb")), magnitude_eqb()),
+            ),
+        ),
+    )
 });
+
+/// Python `a < b`: false when either operand is NaN or both are
+/// zero (either sign).
+pub(crate) static FLOAT_LTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let same_sign = if_bool(
+        bool_ty(),
+        v("sa"),
+        // Both negative: the larger magnitude is smaller.
+        bool_or(
+            nat_ltb(v("eb"), v("ea")),
+            bool_and(nat_eqb(v("ea"), v("eb")), nat_ltb(v("fb"), v("fa"))),
+        ),
+        magnitude_ltb(),
+    );
+    compare_op(
+        "Float.ltb",
+        if_bool(
+            bool_ty(),
+            bool_or(any_nan(), both_zero()),
+            bool_lit(false),
+            if_bool(
+                bool_ty(),
+                bool_eqb(v("sa"), v("sb")),
+                same_sign,
+                // Signs differ and the values are not both zero:
+                // the negative operand is smaller.
+                v("sa"),
+            ),
+        ),
+    )
+});
+
+/// Python `a <= b`: `a < b` or `a == b`, so false when either
+/// operand is NaN.
+pub(crate) static FLOAT_LEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.leb",
+        pi(vec![("a", float_ty()), ("b", float_ty())], bool_ty()),
+        lam(
+            vec![("a", float_ty()), ("b", float_ty())],
+            bool_or(
+                call("Float.ltb", vec![v("a"), v("b")]),
+                call("Float.eqb", vec![v("a"), v("b")]),
+            ),
+        ),
+    )
+});
+
+/// Python `a >= b`: `Float.leb` with the operands swapped, so
+/// false when either operand is NaN and `-0.0 >= 0.0` is true.
+pub(crate) static FLOAT_GEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.geb",
+        pi(vec![("a", float_ty()), ("b", float_ty())], bool_ty()),
+        lam(
+            vec![("a", float_ty()), ("b", float_ty())],
+            call("Float.leb", vec![v("b"), v("a")]),
+        ),
+    )
+});
+
+/// Python `a > b`: `Float.ltb` with the operands swapped, so
+/// false when either operand is NaN and `-0.0 > 0.0` is false.
+pub(crate) static FLOAT_GTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.gtb",
+        pi(vec![("a", float_ty()), ("b", float_ty())], bool_ty()),
+        lam(
+            vec![("a", float_ty()), ("b", float_ty())],
+            call("Float.ltb", vec![v("b"), v("a")]),
+        ),
+    )
+});
+
+/// Python `a != b`: the negation of `Float.eqb`, so true when
+/// either operand is NaN and `-0.0 != 0.0` is false.
+pub(crate) static FLOAT_NEQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.neqb",
+        pi(vec![("a", float_ty()), ("b", float_ty())], bool_ty()),
+        lam(
+            vec![("a", float_ty()), ("b", float_ty())],
+            if_bool(
+                bool_ty(),
+                call("Float.eqb", vec![v("a"), v("b")]),
+                bool_lit(false),
+                bool_lit(true),
+            ),
+        ),
+    )
+});
+
+/// A unary operation definition: destructure the operand, then
+/// evaluate `body` with the fields `sa` / `ea` / `fa` in scope.
+fn unary_op(name: &str, body: Expr) -> DefinitionSpec {
+    def_spec(
+        name,
+        pi(vec![("a", float_ty())], float_ty()),
+        lam(
+            vec![("a", float_ty())],
+            float_cases_on_to(
+                float_ty(),
+                v("a"),
+                lam(
+                    vec![("sa", bool_ty()), ("ea", nat_ty()), ("fa", nat_ty())],
+                    body,
+                ),
+            ),
+        ),
+    )
+}
+
+/// Python `-a`: the sign bit flipped, including for NaN and
+/// zero, with the exponent and fraction fields unchanged.
+pub(crate) static FLOAT_NEG_SPEC: LazyLock<DefinitionSpec> =
+    LazyLock::new(|| unary_op("Float.neg", mk(bool_not(v("sa")), v("ea"), v("fa"))));
+
+/// Python `abs(a)`: the sign bit cleared, including for NaN,
+/// with the exponent and fraction fields unchanged.
+pub(crate) static FLOAT_ABS_SPEC: LazyLock<DefinitionSpec> =
+    LazyLock::new(|| unary_op("Float.abs", mk(bool_lit(false), v("ea"), v("fa"))));

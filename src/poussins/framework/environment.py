@@ -1,8 +1,14 @@
 """Environment factories."""
-from ..core import NAT_PRIMITIVE, STRING_PRIMITIVE, Environment, environment
+from ..core import (
+    FLOAT_PRIMITIVE,
+    INT_PRIMITIVE,
+    NAT_PRIMITIVE,
+    STRING_PRIMITIVE,
+    Environment,
+    environment,
+)
 from ..library import (
     AND_SPEC,
-    BOOL_SPEC,
     EMPTY_SPEC,
     EQ_SYMM_SPEC,
     EQ_TRANS_SPEC,
@@ -31,12 +37,18 @@ def create_environment() -> Environment:
 def create_standard_environment() -> Environment:
     """Create a standard environment with common declarations.
 
-    ``Nat`` and ``String`` enter as primitive bundles, named
-    separately from the ordinary specifications. The bundles also
-    provide ``Eq``, ``Exists``, and ``List``.
+    ``Nat``, ``String``, ``Int``, and ``Float`` enter as primitive
+    bundles, named separately from the ordinary specifications.
+    The bundles also provide ``Eq``, ``Exists``, ``Bool``,
+    ``List``, ``Result``, and ``PyException``.
     """
     return environment(
-        primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE],
+        primitives=[
+            NAT_PRIMITIVE,
+            STRING_PRIMITIVE,
+            INT_PRIMITIVE,
+            FLOAT_PRIMITIVE,
+        ],
         specs=[
             # Equality (Eq itself comes from the primitive bundles)
             EQ_SYMM_SPEC,
@@ -51,8 +63,6 @@ def create_standard_environment() -> Environment:
             EMPTY_SPEC,
             # Unit
             UNIT_SPEC,
-            # Boolean
-            BOOL_SPEC,
             # Vector
             VECTOR_SPEC,
             # Finite

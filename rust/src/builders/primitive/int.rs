@@ -1,6 +1,6 @@
 //! The Int primitive bundle.
 
-use crate::builders::preset::{eq, exists, int, list, nat, py_exception, result, string};
+use crate::builders::preset::{bool_, eq, exists, int, list, nat, py_exception, result, string};
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
 
@@ -10,8 +10,7 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// primitive marks as in their own bundles: `Int` constructors carry
 /// `Nat` magnitudes, and the zero-division error carries a `String`
 /// literal message. `Result` and `PyException` accompany as ordinary
-/// declarations. This bundle is not part of the standard
-/// environment; it is enabled only by naming it.
+/// declarations.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
@@ -22,6 +21,25 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(nat::NAT_MUL_SPEC.clone(), true),
         definition(nat::NAT_MOD_SPEC.clone(), true),
         definition(nat::NAT_DIV_SPEC.clone(), true),
+        definition(nat::NAT_POW_SPEC.clone(), true),
+        inductive(bool_::BOOL_SPEC.clone(), false),
+        definition(bool_::BOOL_AND_SPEC.clone(), false),
+        definition(bool_::BOOL_OR_SPEC.clone(), false),
+        definition(bool_::BOOL_NOT_SPEC.clone(), false),
+        definition(bool_::BOOL_XOR_SPEC.clone(), false),
+        definition(nat::NAT_LEB_SPEC.clone(), true),
+        definition(nat::NAT_EQB_SPEC.clone(), true),
+        definition(nat::NAT_LTB_SPEC.clone(), true),
+        definition(nat::NAT_GEB_SPEC.clone(), true),
+        definition(nat::NAT_GTB_SPEC.clone(), true),
+        definition(nat::NAT_NEQB_SPEC.clone(), true),
+        definition(nat::NAT_PRED_SPEC.clone(), true),
+        definition(nat::NAT_GCD_SPEC.clone(), true),
+        definition(nat::NAT_LAND_SPEC.clone(), true),
+        definition(nat::NAT_LOR_SPEC.clone(), true),
+        definition(nat::NAT_XOR_SPEC.clone(), true),
+        definition(nat::NAT_SHIFT_LEFT_SPEC.clone(), true),
+        definition(nat::NAT_SHIFT_RIGHT_SPEC.clone(), true),
         definition(nat::NAT_LE_SPEC.clone(), false),
         inductive(list::LIST_SPEC.clone(), false),
         inductive(string::UNICODE_CODE_POINT_SPEC.clone(), false),
@@ -38,5 +56,22 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(int::INT_DIV_SPEC.clone(), true),
         definition(int::INT_PY_DIV_SPEC.clone(), true),
         definition(int::INT_PY_MOD_SPEC.clone(), true),
+        definition(int::INT_POW_SPEC.clone(), true),
+        definition(int::INT_EQB_SPEC.clone(), true),
+        definition(int::INT_LEB_SPEC.clone(), true),
+        definition(int::INT_LTB_SPEC.clone(), true),
+        definition(int::INT_GEB_SPEC.clone(), true),
+        definition(int::INT_GTB_SPEC.clone(), true),
+        definition(int::INT_NEQB_SPEC.clone(), true),
+        definition(int::INT_NEG_SPEC.clone(), true),
+        definition(int::INT_ABS_SPEC.clone(), true),
+        definition(int::INT_GCD_SPEC.clone(), true),
+        definition(int::INT_LAND_SPEC.clone(), true),
+        definition(int::INT_LOR_SPEC.clone(), true),
+        definition(int::INT_XOR_SPEC.clone(), true),
+        definition(int::INT_SHIFT_LEFT_SPEC.clone(), true),
+        definition(int::INT_SHIFT_RIGHT_SPEC.clone(), true),
+        definition(int::INT_PY_SHIFT_LEFT_SPEC.clone(), true),
+        definition(int::INT_PY_SHIFT_RIGHT_SPEC.clone(), true),
     ]
 }

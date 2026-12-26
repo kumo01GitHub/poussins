@@ -11,13 +11,30 @@
 //! convention for a non-zero denominator, but return
 //! `Result.error (PyException.zeroDivisionError message)` for a zero
 //! denominator instead of a junk value.
+//!
+//! Boolean comparisons carry a `b` suffix (`Int.eqb` / `Int.leb` /
+//! `Int.ltb` / `Int.geb` / `Int.gtb` / `Int.neqb`), as on the
+//! other numeric types. `Int.gcd` is the `Nat.gcd` of the
+//! magnitudes, read back as a non-negative `Int`. Bitwise operations
+//! follow the infinite two's-complement convention, which the
+//! mathematical and Python readings share, so they are not split.
+//! `Int.pow`, `Int.shiftLeft`, and `Int.shiftRight` take a `Nat`
+//! exponent / shift amount. Where the Python reading differs, the
+//! Python-semantics definition carries a `py` prefix, as with
+//! `Int.pyDiv` / `Int.pyMod`: `Int.pyShiftLeft` /
+//! `Int.pyShiftRight` take an `Int` shift amount and return
+//! `Result.error (PyException.valueError message)` for a negative
+//! shift count, matching Python. There is no `Int.pyPow`: Python
+//! `**` with a negative exponent returns a `float`, so it does
+//! not stay inside `Int`.
 
 use std::sync::LazyLock;
 
 use crate::ast::expr::{Expr, Literal};
 use crate::builders::expr::spec_expr::{
-    app, const_, const_at, fvar, int_binary_ty, int_cases_on, int_cases_on_to, int_ty, lam,
-    nat_cases_on_to, nat_succ, nat_ty, pi, sort_type, type_level,
+    app, bool_cases_on_to, bool_ty, const_, const_at, fvar, int_binary_ty, int_cases_on,
+    int_cases_on_to, int_ty, lam, nat_cases_on_to, nat_rec_to, nat_succ, nat_ty, pi, sort_type,
+    type_level,
 };
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
@@ -351,4 +368,377 @@ pub(crate) static INT_PY_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| D
     ),
     value: py_div_mod_body("Int.mod", "integer modulo by zero"),
     is_opaque: false,
+});
+
+fn bool_lit(value: bool) -> Expr {
+    const_(if value { "Bool.true" } else { "Bool.false" })
+}
+
+fn int_binary_bool_ty() -> Expr {
+    pi(vec![("a", int_ty()), ("b", int_ty())], bool_ty())
+}
+
+fn def_spec(name: &str, ty: Expr, value: Expr) -> DefinitionSpec {
+    DefinitionSpec {
+        name: name.to_string(),
+        ty,
+        value,
+        is_opaque: false,
+    }
+}
+
+/// `a ^ n` for a `Nat` exponent, recursing on the exponent.
+pub(crate) static INT_POW_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.pow",
+        pi(vec![("a", int_ty()), ("n", nat_ty())], int_ty()),
+        lam(
+            vec![("a", int_ty()), ("n", nat_ty())],
+            nat_rec_to(
+                lam(vec![("_", nat_ty())], int_ty()),
+                of_nat(nat_succ(nat_zero())),
+                lam(
+                    vec![("_", nat_ty()), ("ih", int_ty())],
+                    app(const_("Int.mul"), vec![fvar("ih"), fvar("a")]),
+                ),
+                fvar("n"),
+            ),
+        ),
+    )
+});
+
+/// Sign-case comparison: `nat_cmp` compares magnitudes when both
+/// operands share a sign (with the order reversed for two
+/// negatives when `reverse_negative` is set), and `mixed` is the
+/// result when the first operand is non-negative and the second
+/// negative.
+fn compare_spec(
+    name: &str,
+    nat_cmp: &str,
+    reverse_negative: bool,
+    mixed: bool,
+    mixed_reverse: bool,
+) -> DefinitionSpec {
+    let cmp = |a: &str, b: &str| nat_op(nat_cmp, fvar(a), fvar(b));
+    def_spec(
+        name,
+        int_binary_bool_ty(),
+        lam(
+            vec![("a", int_ty()), ("b", int_ty())],
+            int_cases_on_to(
+                bool_ty(),
+                fvar("a"),
+                lam(
+                    vec![("n", nat_ty())],
+                    int_cases_on_to(
+                        bool_ty(),
+                        fvar("b"),
+                        lam(vec![("m", nat_ty())], cmp("n", "m")),
+                        lam(vec![("_", nat_ty())], bool_lit(mixed)),
+                    ),
+                ),
+                lam(
+                    vec![("n", nat_ty())],
+                    int_cases_on_to(
+                        bool_ty(),
+                        fvar("b"),
+                        lam(vec![("_", nat_ty())], bool_lit(mixed_reverse)),
+                        lam(
+                            vec![("m", nat_ty())],
+                            if reverse_negative {
+                                cmp("m", "n")
+                            } else {
+                                cmp("n", "m")
+                            },
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+}
+
+pub(crate) static INT_EQB_SPEC: LazyLock<DefinitionSpec> =
+    LazyLock::new(|| compare_spec("Int.eqb", "Nat.eqb", false, false, false));
+
+pub(crate) static INT_LEB_SPEC: LazyLock<DefinitionSpec> =
+    LazyLock::new(|| compare_spec("Int.leb", "Nat.leb", true, false, true));
+
+pub(crate) static INT_LTB_SPEC: LazyLock<DefinitionSpec> =
+    LazyLock::new(|| compare_spec("Int.ltb", "Nat.ltb", true, false, true));
+
+/// `a >= b` as a `Bool`: `Int.leb` with the operands swapped.
+pub(crate) static INT_GEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.geb",
+        int_binary_bool_ty(),
+        lam(
+            vec![("a", int_ty()), ("b", int_ty())],
+            app(const_("Int.leb"), vec![fvar("b"), fvar("a")]),
+        ),
+    )
+});
+
+/// `a > b` as a `Bool`: `Int.ltb` with the operands swapped.
+pub(crate) static INT_GTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.gtb",
+        int_binary_bool_ty(),
+        lam(
+            vec![("a", int_ty()), ("b", int_ty())],
+            app(const_("Int.ltb"), vec![fvar("b"), fvar("a")]),
+        ),
+    )
+});
+
+/// `a != b` as a `Bool`: the negation of `Int.eqb`.
+pub(crate) static INT_NEQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.neqb",
+        int_binary_bool_ty(),
+        lam(
+            vec![("a", int_ty()), ("b", int_ty())],
+            bool_cases_on_to(
+                bool_ty(),
+                app(const_("Int.eqb"), vec![fvar("a"), fvar("b")]),
+                bool_lit(false),
+                bool_lit(true),
+            ),
+        ),
+    )
+});
+
+/// Negation by sign cases.
+pub(crate) static INT_NEG_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.neg",
+        pi(vec![("a", int_ty())], int_ty()),
+        lam(
+            vec![("a", int_ty())],
+            int_cases_on(
+                fvar("a"),
+                lam(vec![("n", nat_ty())], neg_of_nat(fvar("n"))),
+                lam(vec![("n", nat_ty())], of_nat(nat_succ(fvar("n")))),
+            ),
+        ),
+    )
+});
+
+/// The absolute value, as a non-negative `Int`.
+pub(crate) static INT_ABS_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.abs",
+        pi(vec![("a", int_ty())], int_ty()),
+        lam(
+            vec![("a", int_ty())],
+            int_cases_on(
+                fvar("a"),
+                lam(vec![("n", nat_ty())], of_nat(fvar("n"))),
+                lam(vec![("n", nat_ty())], of_nat(nat_succ(fvar("n")))),
+            ),
+        ),
+    )
+});
+
+/// The magnitude of an `Int` as a `Nat`.
+fn magnitude(a: Expr) -> Expr {
+    int_cases_on_to(
+        nat_ty(),
+        a,
+        lam(vec![("n", nat_ty())], fvar("n")),
+        lam(vec![("n", nat_ty())], nat_succ(fvar("n"))),
+    )
+}
+
+/// The greatest common divisor: the `Nat.gcd` of the magnitudes,
+/// read back as a non-negative `Int`, so `Int.gcd 0 0 = 0`.
+pub(crate) static INT_GCD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.gcd",
+        int_binary_ty(),
+        lam(
+            vec![("a", int_ty()), ("b", int_ty())],
+            of_nat(nat_op(
+                "Nat.gcd",
+                magnitude(fvar("a")),
+                magnitude(fvar("b")),
+            )),
+        ),
+    )
+});
+
+/// Bitwise operation by sign cases on magnitudes. Writing a
+/// negative operand as `-(n + 1)`, its two's-complement bits are
+/// the complement of `n`, which gives the four cases below; each
+/// case is built from the corresponding `Nat` bitwise operation.
+fn bitwise_spec(
+    name: &str,
+    pos_pos: fn(Expr, Expr) -> Expr,
+    pos_neg: fn(Expr, Expr) -> Expr,
+    neg_pos: fn(Expr, Expr) -> Expr,
+    neg_neg: fn(Expr, Expr) -> Expr,
+) -> DefinitionSpec {
+    def_spec(
+        name,
+        int_binary_ty(),
+        lam(
+            vec![("a", int_ty()), ("b", int_ty())],
+            int_cases_on(
+                fvar("a"),
+                lam(
+                    vec![("n", nat_ty())],
+                    int_cases_on(
+                        fvar("b"),
+                        lam(vec![("m", nat_ty())], pos_pos(fvar("n"), fvar("m"))),
+                        lam(vec![("m", nat_ty())], pos_neg(fvar("n"), fvar("m"))),
+                    ),
+                ),
+                lam(
+                    vec![("n", nat_ty())],
+                    int_cases_on(
+                        fvar("b"),
+                        lam(vec![("m", nat_ty())], neg_pos(fvar("n"), fvar("m"))),
+                        lam(vec![("m", nat_ty())], neg_neg(fvar("n"), fvar("m"))),
+                    ),
+                ),
+            ),
+        ),
+    )
+}
+
+pub(crate) static INT_LAND_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    bitwise_spec(
+        "Int.land",
+        |n, m| of_nat(nat_op("Nat.land", n, m)),
+        |n, m| of_nat(nat_op("Nat.sub", n.clone(), nat_op("Nat.land", n, m))),
+        |n, m| of_nat(nat_op("Nat.sub", m.clone(), nat_op("Nat.land", m, n))),
+        |n, m| neg_succ(nat_op("Nat.lor", n, m)),
+    )
+});
+
+pub(crate) static INT_LOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    bitwise_spec(
+        "Int.lor",
+        |n, m| of_nat(nat_op("Nat.lor", n, m)),
+        |n, m| neg_succ(nat_op("Nat.sub", m.clone(), nat_op("Nat.land", m, n))),
+        |n, m| neg_succ(nat_op("Nat.sub", n.clone(), nat_op("Nat.land", n, m))),
+        |n, m| neg_succ(nat_op("Nat.land", n, m)),
+    )
+});
+
+pub(crate) static INT_XOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    bitwise_spec(
+        "Int.xor",
+        |n, m| of_nat(nat_op("Nat.xor", n, m)),
+        |n, m| neg_succ(nat_op("Nat.xor", n, m)),
+        |n, m| neg_succ(nat_op("Nat.xor", n, m)),
+        |n, m| of_nat(nat_op("Nat.xor", n, m)),
+    )
+});
+
+/// `a * 2 ^ n` for a `Nat` shift amount.
+pub(crate) static INT_SHIFT_LEFT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.shiftLeft",
+        pi(vec![("a", int_ty()), ("n", nat_ty())], int_ty()),
+        lam(
+            vec![("a", int_ty()), ("n", nat_ty())],
+            int_cases_on(
+                fvar("a"),
+                lam(
+                    vec![("m", nat_ty())],
+                    of_nat(nat_op("Nat.shiftLeft", fvar("m"), fvar("n"))),
+                ),
+                lam(
+                    vec![("m", nat_ty())],
+                    neg_succ(nat_op(
+                        "Nat.sub",
+                        nat_op("Nat.shiftLeft", nat_succ(fvar("m")), fvar("n")),
+                        nat_succ(nat_zero()),
+                    )),
+                ),
+            ),
+        ),
+    )
+});
+
+/// Floor division by `2 ^ n` for a `Nat` shift amount, matching
+/// the arithmetic right shift.
+pub(crate) static INT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.shiftRight",
+        pi(vec![("a", int_ty()), ("n", nat_ty())], int_ty()),
+        lam(
+            vec![("a", int_ty()), ("n", nat_ty())],
+            int_cases_on(
+                fvar("a"),
+                lam(
+                    vec![("m", nat_ty())],
+                    of_nat(nat_op("Nat.shiftRight", fvar("m"), fvar("n"))),
+                ),
+                lam(
+                    vec![("m", nat_ty())],
+                    neg_succ(nat_op("Nat.shiftRight", fvar("m"), fvar("n"))),
+                ),
+            ),
+        ),
+    )
+});
+
+fn result_value_error(message: &str) -> Expr {
+    app(
+        const_at("Result.error", vec![type_level(), type_level()]),
+        vec![
+            int_ty(),
+            const_("PyException"),
+            app(
+                const_("PyException.valueError"),
+                vec![Expr::lit(Literal::String(
+                    message.chars().map(|ch| ch as u32).collect(),
+                ))],
+            ),
+        ],
+    )
+}
+
+fn py_shift_body(math_op: &str) -> Expr {
+    lam(
+        vec![("a", int_ty()), ("b", int_ty())],
+        int_cases_on_to(
+            result_int_exception_ty(),
+            fvar("b"),
+            lam(
+                vec![("n", nat_ty())],
+                result_ok(app(const_(math_op), vec![fvar("a"), fvar("n")])),
+            ),
+            lam(
+                vec![("_", nat_ty())],
+                result_value_error("negative shift count"),
+            ),
+        ),
+    )
+}
+
+/// Python `a << b`: a negative shift count raises `ValueError`.
+pub(crate) static INT_PY_SHIFT_LEFT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.pyShiftLeft",
+        pi(
+            vec![("a", int_ty()), ("b", int_ty())],
+            result_int_exception_ty(),
+        ),
+        py_shift_body("Int.shiftLeft"),
+    )
+});
+
+/// Python `a >> b`: a negative shift count raises `ValueError`.
+pub(crate) static INT_PY_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.pyShiftRight",
+        pi(
+            vec![("a", int_ty()), ("b", int_ty())],
+            result_int_exception_ty(),
+        ),
+        py_shift_body("Int.shiftRight"),
+    )
 });

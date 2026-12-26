@@ -29,6 +29,10 @@ use pyo3::prelude::*;
 /// creates a non-primitive declaration.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("BOOL_SPEC", bool_::BOOL_SPEC.clone())?;
+    m.add("BOOL_AND_SPEC", bool_::BOOL_AND_SPEC.clone())?;
+    m.add("BOOL_OR_SPEC", bool_::BOOL_OR_SPEC.clone())?;
+    m.add("BOOL_NOT_SPEC", bool_::BOOL_NOT_SPEC.clone())?;
+    m.add("BOOL_XOR_SPEC", bool_::BOOL_XOR_SPEC.clone())?;
     m.add("EQ_SPEC", eq::EQ_SPEC.clone())?;
     m.add("EXISTS_SPEC", exists::EXISTS_SPEC.clone())?;
     m.add("LIST_SPEC", list::LIST_SPEC.clone())?;
@@ -39,6 +43,20 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NAT_MOD_SPEC", nat::NAT_MOD_SPEC.clone())?;
     m.add("NAT_DIV_SPEC", nat::NAT_DIV_SPEC.clone())?;
     m.add("NAT_LE_SPEC", nat::NAT_LE_SPEC.clone())?;
+    m.add("NAT_POW_SPEC", nat::NAT_POW_SPEC.clone())?;
+    m.add("NAT_EQB_SPEC", nat::NAT_EQB_SPEC.clone())?;
+    m.add("NAT_LEB_SPEC", nat::NAT_LEB_SPEC.clone())?;
+    m.add("NAT_LTB_SPEC", nat::NAT_LTB_SPEC.clone())?;
+    m.add("NAT_GEB_SPEC", nat::NAT_GEB_SPEC.clone())?;
+    m.add("NAT_GTB_SPEC", nat::NAT_GTB_SPEC.clone())?;
+    m.add("NAT_NEQB_SPEC", nat::NAT_NEQB_SPEC.clone())?;
+    m.add("NAT_PRED_SPEC", nat::NAT_PRED_SPEC.clone())?;
+    m.add("NAT_GCD_SPEC", nat::NAT_GCD_SPEC.clone())?;
+    m.add("NAT_LAND_SPEC", nat::NAT_LAND_SPEC.clone())?;
+    m.add("NAT_LOR_SPEC", nat::NAT_LOR_SPEC.clone())?;
+    m.add("NAT_XOR_SPEC", nat::NAT_XOR_SPEC.clone())?;
+    m.add("NAT_SHIFT_LEFT_SPEC", nat::NAT_SHIFT_LEFT_SPEC.clone())?;
+    m.add("NAT_SHIFT_RIGHT_SPEC", nat::NAT_SHIFT_RIGHT_SPEC.clone())?;
     m.add(
         "UNICODE_CODE_POINT_SPEC",
         string::UNICODE_CODE_POINT_SPEC.clone(),
@@ -56,10 +74,43 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("INT_DIV_SPEC", int::INT_DIV_SPEC.clone())?;
     m.add("INT_PY_DIV_SPEC", int::INT_PY_DIV_SPEC.clone())?;
     m.add("INT_PY_MOD_SPEC", int::INT_PY_MOD_SPEC.clone())?;
+    m.add("INT_POW_SPEC", int::INT_POW_SPEC.clone())?;
+    m.add("INT_EQB_SPEC", int::INT_EQB_SPEC.clone())?;
+    m.add("INT_LEB_SPEC", int::INT_LEB_SPEC.clone())?;
+    m.add("INT_LTB_SPEC", int::INT_LTB_SPEC.clone())?;
+    m.add("INT_GEB_SPEC", int::INT_GEB_SPEC.clone())?;
+    m.add("INT_GTB_SPEC", int::INT_GTB_SPEC.clone())?;
+    m.add("INT_NEQB_SPEC", int::INT_NEQB_SPEC.clone())?;
+    m.add("INT_NEG_SPEC", int::INT_NEG_SPEC.clone())?;
+    m.add("INT_ABS_SPEC", int::INT_ABS_SPEC.clone())?;
+    m.add("INT_GCD_SPEC", int::INT_GCD_SPEC.clone())?;
+    m.add("INT_LAND_SPEC", int::INT_LAND_SPEC.clone())?;
+    m.add("INT_LOR_SPEC", int::INT_LOR_SPEC.clone())?;
+    m.add("INT_XOR_SPEC", int::INT_XOR_SPEC.clone())?;
+    m.add("INT_SHIFT_LEFT_SPEC", int::INT_SHIFT_LEFT_SPEC.clone())?;
+    m.add("INT_SHIFT_RIGHT_SPEC", int::INT_SHIFT_RIGHT_SPEC.clone())?;
+    m.add(
+        "INT_PY_SHIFT_LEFT_SPEC",
+        int::INT_PY_SHIFT_LEFT_SPEC.clone(),
+    )?;
+    m.add(
+        "INT_PY_SHIFT_RIGHT_SPEC",
+        int::INT_PY_SHIFT_RIGHT_SPEC.clone(),
+    )?;
     m.add("FLOAT_SPEC", float::FLOAT_SPEC.clone())?;
     m.add("FLOAT_ADD_SPEC", float::FLOAT_ADD_SPEC.clone())?;
     m.add("FLOAT_SUB_SPEC", float::FLOAT_SUB_SPEC.clone())?;
     m.add("FLOAT_MUL_SPEC", float::FLOAT_MUL_SPEC.clone())?;
     m.add("FLOAT_DIV_SPEC", float::FLOAT_DIV_SPEC.clone())?;
+    m.add("FLOAT_FLOOR_DIV_SPEC", float::FLOAT_FLOOR_DIV_SPEC.clone())?;
+    m.add("FLOAT_MOD_SPEC", float::FLOAT_MOD_SPEC.clone())?;
+    m.add("FLOAT_EQB_SPEC", float::FLOAT_EQB_SPEC.clone())?;
+    m.add("FLOAT_LEB_SPEC", float::FLOAT_LEB_SPEC.clone())?;
+    m.add("FLOAT_LTB_SPEC", float::FLOAT_LTB_SPEC.clone())?;
+    m.add("FLOAT_GEB_SPEC", float::FLOAT_GEB_SPEC.clone())?;
+    m.add("FLOAT_GTB_SPEC", float::FLOAT_GTB_SPEC.clone())?;
+    m.add("FLOAT_NEQB_SPEC", float::FLOAT_NEQB_SPEC.clone())?;
+    m.add("FLOAT_NEG_SPEC", float::FLOAT_NEG_SPEC.clone())?;
+    m.add("FLOAT_ABS_SPEC", float::FLOAT_ABS_SPEC.clone())?;
     Ok(())
 }

@@ -3,7 +3,10 @@
 //! `Float` follows Python `float` semantics: the payload is the
 //! binary64 bit pattern, arithmetic rounds to nearest even, and
 //! division by zero is a `Result` error rather than an infinity or
-//! NaN. Each evaluator mirrors the bundle definition of the same
+//! NaN. Floor division and modulo follow the Python computation
+//! (truncated remainder, rounded quotient, sign adjustment,
+//! floor stage), not the exact floor rounded. Each evaluator
+//! mirrors the bundle definition of the same
 //! name. A NaN result is canonicalized to the quiet NaN with the
 //! sign of the first NaN operand (negative for an invalid
 //! operation with no NaN operand), matching the bundle definition;
@@ -92,7 +95,7 @@ fn result_ok(bits: u64) -> Arc<Expr> {
     ))
 }
 
-fn result_zero_division_error() -> Arc<Expr> {
+fn result_zero_division_error(message: &str) -> Arc<Expr> {
     let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
     Arc::new(Expr::app(
         Arc::new(Expr::app(
@@ -108,10 +111,7 @@ fn result_zero_division_error() -> Arc<Expr> {
         Arc::new(Expr::app(
             Arc::new(Expr::const_("PyException.zeroDivisionError", vec![])),
             Arc::new(Expr::lit(Literal::String(
-                "float division by zero"
-                    .chars()
-                    .map(|ch| ch as u32)
-                    .collect(),
+                message.chars().map(|ch| ch as u32).collect(),
             ))),
         )),
     ))
@@ -123,13 +123,135 @@ fn result_zero_division_error() -> Arc<Expr> {
 fn div(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
         [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
-            Some(result_zero_division_error())
+            Some(result_zero_division_error("float division by zero"))
         }
         [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
             *a,
             *b,
             f64::from_bits(*a) / f64::from_bits(*b),
         ))),
+        _ => None,
+    }
+}
+
+/// The Python floor-division and modulo computation on finite
+/// or infinite operands with a non-zero denominator: the
+/// truncated remainder (`%` on `f64` is exactly that, not the
+/// Python reading), the rounded quotient `(a - remainder) / b`,
+/// a step down and a sign adjustment when the remainder is
+/// non-zero and the signs differ, then the floor stage. This
+/// mirrors the bundle definitions step by step; the exact floor
+/// rounded can differ for a quotient beyond `2 ^ 53`.
+fn floor_div_mod(a: f64, b: f64) -> (f64, f64) {
+    let remainder = a % b;
+    let mut div = (a - remainder) / b;
+    let modulo = if remainder != 0.0 {
+        if (b < 0.0) != (remainder < 0.0) {
+            div -= 1.0;
+            remainder + b
+        } else {
+            remainder
+        }
+    } else {
+        0.0_f64.copysign(b)
+    };
+    let floor_div = if div != 0.0 {
+        let floored = div.floor();
+        if div - floored > 0.5 {
+            floored + 1.0
+        } else {
+            floored
+        }
+    } else {
+        0.0_f64.copysign(a / b)
+    };
+    (floor_div, modulo)
+}
+
+fn floor_div(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
+            Some(result_zero_division_error("float floor division by zero"))
+        }
+        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
+            *a,
+            *b,
+            floor_div_mod(f64::from_bits(*a), f64::from_bits(*b)).0,
+        ))),
+        _ => None,
+    }
+}
+
+fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
+            Some(result_zero_division_error("float modulo"))
+        }
+        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
+            *a,
+            *b,
+            floor_div_mod(f64::from_bits(*a), f64::from_bits(*b)).1,
+        ))),
+        _ => None,
+    }
+}
+
+fn bool_expr(value: bool) -> Arc<Expr> {
+    Arc::new(Expr::const_(
+        if value { "Bool.true" } else { "Bool.false" },
+        vec![],
+    ))
+}
+
+/// Python comparison semantics: every comparison with a NaN
+/// operand is false, and `-0.0` compares equal to `0.0`. The
+/// `f64` comparisons already give exactly that.
+fn compare(values: &[Literal], f: impl Fn(f64, f64) -> bool) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Float(a), Literal::Float(b)] => {
+            Some(bool_expr(f(f64::from_bits(*a), f64::from_bits(*b))))
+        }
+        _ => None,
+    }
+}
+
+fn eqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a == b)
+}
+
+fn leb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a <= b)
+}
+
+fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a < b)
+}
+
+fn geb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a >= b)
+}
+
+fn gtb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a > b)
+}
+
+fn neqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    compare(values, |a, b| a != b)
+}
+
+/// Sign-bit flip, exactly as the definition: NaN payloads and
+/// the exponent/fraction fields are unchanged.
+fn neg(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Float(a)] => Some(lit_expr(a ^ (1u64 << 63))),
+        _ => None,
+    }
+}
+
+/// Sign-bit clear, exactly as the definition.
+fn abs(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Float(a)] => Some(lit_expr(a & !(1u64 << 63))),
         _ => None,
     }
 }
@@ -150,6 +272,46 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Float.div",
         eval: div,
+    },
+    PrimOp {
+        name: "Float.floorDiv",
+        eval: floor_div,
+    },
+    PrimOp {
+        name: "Float.mod",
+        eval: modulo,
+    },
+    PrimOp {
+        name: "Float.eqb",
+        eval: eqb,
+    },
+    PrimOp {
+        name: "Float.leb",
+        eval: leb,
+    },
+    PrimOp {
+        name: "Float.ltb",
+        eval: ltb,
+    },
+    PrimOp {
+        name: "Float.geb",
+        eval: geb,
+    },
+    PrimOp {
+        name: "Float.gtb",
+        eval: gtb,
+    },
+    PrimOp {
+        name: "Float.neqb",
+        eval: neqb,
+    },
+    PrimOp {
+        name: "Float.neg",
+        eval: neg,
+    },
+    PrimOp {
+        name: "Float.abs",
+        eval: abs,
     },
 ];
 

@@ -244,16 +244,40 @@ Definitional equality also includes:
   and lone surrogates are ordinary code points, so Python `str` values
   round-trip losslessly. Encodability is a predicate on `String`, not a
   separate type. Recursor computation on a string literal peels one
-  code point at a time. The accelerated operations (`Nat.add/sub/mul/
-  div/mod`, `Int.add/sub/mul/div/mod`, `Int.pyDiv/pyMod`,
-  `String.append/length`) compute directly on literals, agreeing with their bundle definitions on every input
+  code point at a time. The accelerated operations (the `Nat` and
+  `Int` arithmetic, power, bitwise, shift, and Boolean comparison
+  operations, `Int.pyDiv/pyMod/pyShiftLeft/pyShiftRight`,
+  `String.append/length`, and the `Float` arithmetic and Boolean
+  comparison operations) compute directly on literals, agreeing with their bundle definitions on every input
   (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`, floor division for
   `Int.div` / `Int.mod` with a zero denominator giving `0`, and
-  `Int.pyDiv` / `Int.pyMod` and `Float.div` returning
+  `Int.pyDiv` / `Int.pyMod` and `Float.div` / `Float.floorDiv` /
+  `Float.mod` returning
   `Result.error (PyException.zeroDivisionError message)` for a zero
-  denominator, matching Python). Integer literal payloads are
-  arbitrary precision, matching Python `int`, so acceleration has
-  no range fallback. Evaluators return an
+  denominator, matching Python; Boolean comparisons on the numeric
+  types carry a `b` suffix (`eqb` / `leb` / `ltb` / `geb` / `gtb` /
+  `neqb`), with `Float`
+  comparisons following Python, so every comparison with a NaN
+  operand is false and `-0.0` compares equal to `0.0`, while
+  definitional equality of literals stays bit equality; `Int`
+  bitwise operations follow the infinite two's-complement
+  convention, and `Int.pow` / `Int.shiftLeft` / `Int.shiftRight`
+  take a `Nat` exponent / shift amount, and the Python-semantics
+  `Int.pyShiftLeft` / `Int.pyShiftRight` take an `Int` shift amount
+  and return `Result.error (PyException.valueError message)` for a
+  negative shift count, matching Python; there is no `Int.pyPow`,
+  since Python `**` with a negative exponent returns a `float`;
+  `Nat.pred`, `Nat.gcd` / `Int.gcd` (non-negative, `gcd 0 0 = 0`),
+  and `Int.neg` / `Int.abs` / `Float.neg` / `Float.abs` are
+  accelerated likewise). `Bool.and` / `Bool.or` / `Bool.not` /
+  `Bool.xor` are ordinary definitions accompanying the `Nat`
+  bundle, not primitive, computing by iota reduction on the
+  constructors; they are the mathematical boolean operations,
+  not the Python short-circuit reading.
+  Integer literal payloads are arbitrary precision, matching
+  Python `int`, so acceleration has no range fallback, and the
+  power and left-shift operations have no result-size cap: a
+  huge result is materialized as computed. Evaluators return an
   expression, not only a literal, so `Result`-returning operations
   accelerate too.
   Literal typing, peeling, iota, unification, and acceleration all
@@ -295,19 +319,21 @@ declaration is an error. The String bundle depends on the Nat
 bundle: naming `STRING_PRIMITIVE` also brings the whole Nat bundle
 in as primitive. `List` and `UnicodeCodePoint` accompany the
 String bundle without being primitive; `String` itself, a definition,
-is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) is not
-part of the standard environment; it also brings the `Nat` / `String`
-declarations it depends on, with `Result` and `PyException`
-accompanying as ordinary declarations. The `Float` bundle
-(`FLOAT_PRIMITIVE`) is likewise not part of the standard
-environment. `Float` follows Python `float` semantics: its preset
+is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) and the
+`Float` bundle (`FLOAT_PRIMITIVE`) are part of the standard
+environment, alongside the `Nat` and `String` bundles; they also
+bring the `Nat` / `String` declarations they depend on, with
+`Result` and `PyException` accompanying as ordinary declarations.
+The framework wrappers `Int` / `PyInt` and `Float` / `PyFloat`
+(`src/poussins/framework/inductive_types/int.py` and `float.py`)
+share the one `Int` / `Float` type and specification each; the
+`Py` classes differ only in which operation definitions they call
+where the Python reading differs from the mathematical one. `Float` follows Python `float` semantics: its preset
 specifications are the reference model (the binary64 fields as an
 inductive type, arithmetic computed exactly and rounded to nearest
 even, a NaN result canonicalized to a quiet NaN with the sign of the
 first NaN operand), and the accelerated evaluators agree with those
-definitions. There are no public `Float` comparison operations yet;
-they will be added together with the corresponding operations on
-the other numeric types.
+definitions.
 
 | Concern | Location |
 |---|---|
