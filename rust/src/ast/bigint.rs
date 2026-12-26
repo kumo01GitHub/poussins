@@ -201,6 +201,20 @@ impl NatValue {
     }
 
     /// Bit length of the value; zero has bit length zero.
+    /// The greatest common divisor, matching the `Nat.gcd`
+    /// definition (`gcd 0 0 = 0`).
+    pub fn gcd(&self, other: &Self) -> Self {
+        #[cfg(not(feature = "gmp"))]
+        {
+            use num_integer::Integer as _;
+            Self(self.0.gcd(&other.0))
+        }
+        #[cfg(feature = "gmp")]
+        {
+            Self(self.0.clone().gcd(&other.0))
+        }
+    }
+
     pub fn bits(&self) -> u64 {
         magnitude_bit_length(&nat_to_bytes(&self.0))
     }
@@ -328,6 +342,32 @@ impl IntValue {
 
     pub fn is_negative(&self) -> bool {
         self.0 < IntInner::from(0i32)
+    }
+
+    /// Negation, matching the `Int.neg` definition.
+    pub fn neg(&self) -> Self {
+        Self(-self.0.clone())
+    }
+
+    /// The absolute value as a non-negative `Int`, matching the
+    /// `Int.abs` definition.
+    pub fn abs(&self) -> Self {
+        if self.is_negative() {
+            self.neg()
+        } else {
+            self.clone()
+        }
+    }
+
+    /// The greatest common divisor as a non-negative `Int`,
+    /// matching the `Int.gcd` definition (`gcd 0 0 = 0`).
+    pub fn gcd(&self, other: &Self) -> Self {
+        Self::from_nat(
+            &self
+                .abs()
+                .constructor_magnitude()
+                .gcd(&other.abs().constructor_magnitude()),
+        )
     }
 
     pub fn add(&self, other: &Self) -> Self {

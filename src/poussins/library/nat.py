@@ -12,6 +12,9 @@ from .._core import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
     NAT_EQB_SPEC,
+    NAT_GCD_SPEC,
+    NAT_GEB_SPEC,
+    NAT_GTB_SPEC,
     NAT_LAND_SPEC,
     NAT_LE_SPEC,
     NAT_LEB_SPEC,
@@ -19,7 +22,9 @@ from .._core import (
     NAT_LTB_SPEC,
     NAT_MOD_SPEC,
     NAT_MUL_SPEC,
+    NAT_NEQB_SPEC,
     NAT_POW_SPEC,
+    NAT_PRED_SPEC,
     NAT_SHIFT_LEFT_SPEC,
     NAT_SHIFT_RIGHT_SPEC,
     NAT_SPEC,
@@ -28,6 +33,11 @@ from .._core import (
 )
 
 __all__ = [
+    "NAT_GCD_SPEC",
+    "NAT_PRED_SPEC",
+    "NAT_NEQB_SPEC",
+    "NAT_GTB_SPEC",
+    "NAT_GEB_SPEC",
     "NAT_SPEC",
     "NAT_ADD_SPEC",
     "NAT_SUB_SPEC",

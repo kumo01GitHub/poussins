@@ -166,6 +166,36 @@ fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
     binary_bool(values, |a, b| a < b)
 }
 
+fn geb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a >= b)
+}
+
+fn gtb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a > b)
+}
+
+fn neqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a != b)
+}
+
+fn neg(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a)] => Some(lit_expr(a.neg())),
+        _ => None,
+    }
+}
+
+fn abs(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(a)] => Some(lit_expr(a.abs())),
+        _ => None,
+    }
+}
+
+fn gcd(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, IntValue::gcd)
+}
+
 fn land(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, IntValue::land)
 }
@@ -268,6 +298,30 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.ltb",
         eval: ltb,
+    },
+    PrimOp {
+        name: "Int.geb",
+        eval: geb,
+    },
+    PrimOp {
+        name: "Int.gtb",
+        eval: gtb,
+    },
+    PrimOp {
+        name: "Int.neqb",
+        eval: neqb,
+    },
+    PrimOp {
+        name: "Int.neg",
+        eval: neg,
+    },
+    PrimOp {
+        name: "Int.abs",
+        eval: abs,
+    },
+    PrimOp {
+        name: "Int.gcd",
+        eval: gcd,
     },
     PrimOp {
         name: "Int.land",

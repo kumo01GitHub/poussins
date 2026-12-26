@@ -23,10 +23,16 @@ from ...core import (
     lit,
     var,
 )
-from ...library import STRING_SPEC, UNICODE_CODE_POINT_SPEC
+from ...library import (
+    STRING_APPEND_SPEC,
+    STRING_LENGTH_SPEC,
+    STRING_SPEC,
+    UNICODE_CODE_POINT_SPEC,
+)
 from ...library.string import UNICODE_CODE_POINT_MAX
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
+from .nat import Nat
 
 
 def _le_max_proof(code: int) -> Expr:
@@ -214,4 +220,41 @@ class String(Inductive):
     def literal(cls, value: str) -> String:
         """Write a string literal; alias of ``lit``."""
         return cls.lit(value)
+
+    @classmethod
+    def append(cls, a: String | Expr, b: String | Expr) -> String:
+        """Construct String.append a b."""
+        env = cls.env()
+        return cls(
+            app(
+                const_(
+                    STRING_APPEND_SPEC.name,
+                    env=env if env is not None else STANDARD_ENV,
+                ),
+                cls.to_expr(a),
+                cls.to_expr(b),
+            )
+        )
+
+    @classmethod
+    def length(cls, s: String | Expr) -> Nat:
+        """Construct String.length s, a Nat.
+
+        There is no ``__len__``: Python ``len`` must return an
+        ``int``, so it cannot return this expression.
+        """
+        env = cls.env()
+        return Nat(
+            app(
+                const_(
+                    STRING_LENGTH_SPEC.name,
+                    env=env if env is not None else STANDARD_ENV,
+                ),
+                cls.to_expr(s),
+            )
+        )
+
+    def __add__(self, other: String | Expr) -> String:
+        """Allow `a + b` syntax (String.append) in Python DSL."""
+        return String.append(self, other)
 

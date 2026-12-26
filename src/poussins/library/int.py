@@ -16,15 +16,21 @@ returning ``Result Int PyException``.
 """
 
 from .._core import (
+    INT_ABS_SPEC,
     INT_ADD_SPEC,
     INT_DIV_SPEC,
     INT_EQB_SPEC,
+    INT_GCD_SPEC,
+    INT_GEB_SPEC,
+    INT_GTB_SPEC,
     INT_LAND_SPEC,
     INT_LEB_SPEC,
     INT_LOR_SPEC,
     INT_LTB_SPEC,
     INT_MOD_SPEC,
     INT_MUL_SPEC,
+    INT_NEG_SPEC,
+    INT_NEQB_SPEC,
     INT_POW_SPEC,
     INT_PY_DIV_SPEC,
     INT_PY_MOD_SPEC,
@@ -38,6 +44,12 @@ from .._core import (
 )
 
 __all__ = [
+    "INT_GCD_SPEC",
+    "INT_ABS_SPEC",
+    "INT_NEG_SPEC",
+    "INT_NEQB_SPEC",
+    "INT_GTB_SPEC",
+    "INT_GEB_SPEC",
     "INT_SPEC",
     "INT_ADD_SPEC",
     "INT_SUB_SPEC",

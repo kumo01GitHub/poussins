@@ -4,7 +4,8 @@
 //! operations in `kernel::primitive::nat`; in particular the
 //! definitions give `Nat.mod n 0 = 0` and `Nat.div n 0 = n`.
 //! Boolean comparisons carry a `b` suffix (`Nat.eqb` / `Nat.leb` /
-//! `Nat.ltb`) to distinguish them from `Prop`-valued relations such
+//! `Nat.ltb` / `Nat.geb` / `Nat.gtb` / `Nat.neqb`) to distinguish
+//! them from `Prop`-valued relations such
 //! as `Nat.le`; the same naming is used on the other numeric types.
 
 use std::sync::LazyLock;
@@ -246,6 +247,108 @@ pub(crate) static NAT_LTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         lam(
             vec![("n", nat_ty()), ("m", nat_ty())],
             nat_op("Nat.leb", nat_succ(fvar("n")), fvar("m")),
+        ),
+    )
+});
+
+/// `n >= m` as a `Bool`: `Nat.leb` with the operands swapped.
+pub(crate) static NAT_GEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.geb",
+        nat_binary_bool_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            nat_op("Nat.leb", fvar("m"), fvar("n")),
+        ),
+    )
+});
+
+/// `n > m` as a `Bool`: `Nat.ltb` with the operands swapped.
+pub(crate) static NAT_GTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.gtb",
+        nat_binary_bool_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            nat_op("Nat.ltb", fvar("m"), fvar("n")),
+        ),
+    )
+});
+
+/// `n != m` as a `Bool`: the negation of `Nat.eqb`.
+pub(crate) static NAT_NEQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.neqb",
+        nat_binary_bool_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            bool_cases_on_to(
+                bool_ty(),
+                nat_op("Nat.eqb", fvar("n"), fvar("m")),
+                bool_lit(false),
+                bool_lit(true),
+            ),
+        ),
+    )
+});
+
+/// The predecessor, with `Nat.pred 0 = 0`.
+pub(crate) static NAT_PRED_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Nat.pred",
+        pi(vec![("n", nat_ty())], nat_ty()),
+        lam(
+            vec![("n", nat_ty())],
+            nat_cases_on_to(
+                nat_ty(),
+                fvar("n"),
+                const_("Nat.zero"),
+                lam(vec![("k", nat_ty())], fvar("k")),
+            ),
+        ),
+    )
+});
+
+/// The greatest common divisor by Euclid's algorithm, recursing
+/// on a fuel bound of `n + m + 1`: each step replaces `(n, m)`
+/// with `(m, n % m)`, whose sum is smaller once the first
+/// operand is non-zero, and the first step from `(0, m)` reaches
+/// `(m, 0)`, so the fuel always suffices and `Nat.gcd 0 0 = 0`.
+pub(crate) static NAT_GCD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let pair_ty = || pi(vec![("n", nat_ty()), ("m", nat_ty())], nat_ty());
+    def_spec(
+        "Nat.gcd",
+        nat_binary_ty(),
+        lam(
+            vec![("n", nat_ty()), ("m", nat_ty())],
+            app(
+                nat_rec_to(
+                    lam(vec![("_", nat_ty())], pair_ty()),
+                    lam(vec![("n", nat_ty()), ("_m", nat_ty())], fvar("n")),
+                    lam(
+                        vec![
+                            ("_fuel", nat_ty()),
+                            ("ih", pair_ty()),
+                            ("n", nat_ty()),
+                            ("m", nat_ty()),
+                        ],
+                        nat_cases_on_to(
+                            nat_ty(),
+                            fvar("m"),
+                            fvar("n"),
+                            lam(
+                                vec![("_k", nat_ty())],
+                                app(
+                                    fvar("ih"),
+                                    vec![fvar("m"), nat_op("Nat.mod", fvar("n"), fvar("m"))],
+                                ),
+                            ),
+                        ),
+                    ),
+                    nat_succ(nat_op("Nat.add", fvar("n"), fvar("m"))),
+                ),
+                vec![fvar("n"), fvar("m")],
+            ),
         ),
     )
 });

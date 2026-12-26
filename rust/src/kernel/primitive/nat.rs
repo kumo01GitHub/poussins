@@ -80,6 +80,31 @@ fn ltb(values: &[Literal]) -> Option<Arc<Expr>> {
     binary_bool(values, |a, b| a < b)
 }
 
+fn geb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a >= b)
+}
+
+fn gtb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a > b)
+}
+
+fn neqb(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary_bool(values, |a, b| a != b)
+}
+
+fn pred(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Nat(a)] => Some(Arc::new(Expr::lit(Literal::Nat(
+            a.pred().unwrap_or_else(NatValue::zero),
+        )))),
+        _ => None,
+    }
+}
+
+fn gcd(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, NatValue::gcd)
+}
+
 fn land(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, NatValue::land)
 }
@@ -141,6 +166,26 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Nat.ltb",
         eval: ltb,
+    },
+    PrimOp {
+        name: "Nat.geb",
+        eval: geb,
+    },
+    PrimOp {
+        name: "Nat.gtb",
+        eval: gtb,
+    },
+    PrimOp {
+        name: "Nat.neqb",
+        eval: neqb,
+    },
+    PrimOp {
+        name: "Nat.pred",
+        eval: pred,
+    },
+    PrimOp {
+        name: "Nat.gcd",
+        eval: gcd,
     },
     PrimOp {
         name: "Nat.land",

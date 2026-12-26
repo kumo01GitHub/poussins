@@ -251,10 +251,12 @@ Definitional equality also includes:
   comparison operations) compute directly on literals, agreeing with their bundle definitions on every input
   (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`, floor division for
   `Int.div` / `Int.mod` with a zero denominator giving `0`, and
-  `Int.pyDiv` / `Int.pyMod` and `Float.div` returning
+  `Int.pyDiv` / `Int.pyMod` and `Float.div` / `Float.floorDiv` /
+  `Float.mod` returning
   `Result.error (PyException.zeroDivisionError message)` for a zero
   denominator, matching Python; Boolean comparisons on the numeric
-  types carry a `b` suffix (`eqb` / `leb` / `ltb`), with `Float`
+  types carry a `b` suffix (`eqb` / `leb` / `ltb` / `geb` / `gtb` /
+  `neqb`), with `Float`
   comparisons following Python, so every comparison with a NaN
   operand is false and `-0.0` compares equal to `0.0`, while
   definitional equality of literals stays bit equality; `Int`
@@ -264,7 +266,14 @@ Definitional equality also includes:
   `Int.pyShiftLeft` / `Int.pyShiftRight` take an `Int` shift amount
   and return `Result.error (PyException.valueError message)` for a
   negative shift count, matching Python; there is no `Int.pyPow`,
-  since Python `**` with a negative exponent returns a `float`).
+  since Python `**` with a negative exponent returns a `float`;
+  `Nat.pred`, `Nat.gcd` / `Int.gcd` (non-negative, `gcd 0 0 = 0`),
+  and `Int.neg` / `Int.abs` / `Float.neg` / `Float.abs` are
+  accelerated likewise). `Bool.and` / `Bool.or` / `Bool.not` /
+  `Bool.xor` are ordinary definitions accompanying the `Nat`
+  bundle, not primitive, computing by iota reduction on the
+  constructors; they are the mathematical boolean operations,
+  not the Python short-circuit reading.
   Integer literal payloads are arbitrary precision, matching
   Python `int`, so acceleration has no range fallback, and the
   power and left-shift operations have no result-size cap: a

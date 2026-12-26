@@ -18,15 +18,21 @@ from typing import ClassVar, Self
 
 from ...core import Expr, app, const_, lit
 from ...library import (
+    INT_ABS_SPEC,
     INT_ADD_SPEC,
     INT_DIV_SPEC,
     INT_EQB_SPEC,
+    INT_GCD_SPEC,
+    INT_GEB_SPEC,
+    INT_GTB_SPEC,
     INT_LAND_SPEC,
     INT_LEB_SPEC,
     INT_LOR_SPEC,
     INT_LTB_SPEC,
     INT_MOD_SPEC,
     INT_MUL_SPEC,
+    INT_NEG_SPEC,
+    INT_NEQB_SPEC,
     INT_POW_SPEC,
     INT_PY_DIV_SPEC,
     INT_PY_MOD_SPEC,
@@ -107,6 +113,14 @@ class Int(Inductive):
         )
 
     @classmethod
+    def _unary(cls, name: str, a: Inductive | Expr) -> Expr:
+        env = cls.env()
+        return app(
+            const_(name, env=env if env is not None else STANDARD_ENV),
+            cls.to_expr(a),
+        )
+
+    @classmethod
     def ofNat(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
         """Construct Int.ofNat n, the non-negative integer n."""
         env = cls.env()
@@ -180,6 +194,36 @@ class Int(Inductive):
         return Bool(cls._binary(INT_LTB_SPEC.name, a, b))
 
     @classmethod
+    def geb(cls, a: Int | Expr, b: Int | Expr) -> Bool:
+        """Construct Int.geb a b."""
+        return Bool(cls._binary(INT_GEB_SPEC.name, a, b))
+
+    @classmethod
+    def gtb(cls, a: Int | Expr, b: Int | Expr) -> Bool:
+        """Construct Int.gtb a b."""
+        return Bool(cls._binary(INT_GTB_SPEC.name, a, b))
+
+    @classmethod
+    def neqb(cls, a: Int | Expr, b: Int | Expr) -> Bool:
+        """Construct Int.neqb a b."""
+        return Bool(cls._binary(INT_NEQB_SPEC.name, a, b))
+
+    @classmethod
+    def neg(cls, a: Int | Expr) -> Self:
+        """Construct Int.neg a."""
+        return cls(cls._unary(INT_NEG_SPEC.name, a))
+
+    @classmethod
+    def abs(cls, a: Int | Expr) -> Self:
+        """Construct Int.abs a, a non-negative Int."""
+        return cls(cls._unary(INT_ABS_SPEC.name, a))
+
+    @classmethod
+    def gcd(cls, a: Int | Expr, b: Int | Expr) -> Self:
+        """Construct Int.gcd a b, a non-negative Int."""
+        return cls(cls._binary(INT_GCD_SPEC.name, a, b))
+
+    @classmethod
     def land(cls, a: Int | Expr, b: Int | Expr) -> Self:
         """Construct Int.land a b."""
         return cls(cls._binary(INT_LAND_SPEC.name, a, b))
@@ -227,6 +271,14 @@ class Int(Inductive):
     def __pow__(self, other: Nat | Expr) -> Self:
         """Allow `a ** n` syntax, with a Nat exponent."""
         return type(self).pow(self, other)
+
+    def __neg__(self) -> Self:
+        """Allow `-a` syntax (Int.neg) in Python DSL."""
+        return type(self).neg(self)
+
+    def __abs__(self) -> Self:
+        """Allow `abs(a)` syntax (Int.abs) in Python DSL."""
+        return type(self).abs(self)
 
     def __and__(self, other: Int | Expr) -> Self:
         """Allow `a & b` syntax (Int.land) in Python DSL."""

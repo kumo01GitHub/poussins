@@ -13,13 +13,18 @@ from ...library import (
     NAT_ADD_SPEC,
     NAT_DIV_SPEC,
     NAT_EQB_SPEC,
+    NAT_GCD_SPEC,
+    NAT_GEB_SPEC,
+    NAT_GTB_SPEC,
     NAT_LAND_SPEC,
     NAT_LEB_SPEC,
     NAT_LOR_SPEC,
     NAT_LTB_SPEC,
     NAT_MOD_SPEC,
     NAT_MUL_SPEC,
+    NAT_NEQB_SPEC,
     NAT_POW_SPEC,
+    NAT_PRED_SPEC,
     NAT_SHIFT_LEFT_SPEC,
     NAT_SHIFT_RIGHT_SPEC,
     NAT_SPEC,
@@ -201,6 +206,40 @@ class Nat(Inductive):
     def ltb(cls, n: Nat | Expr, m: Nat | Expr) -> Bool:
         """Construct Nat.ltb n m."""
         return Bool(cls._binary(NAT_LTB_SPEC.name, n, m))
+
+    @classmethod
+    def geb(cls, n: Nat | Expr, m: Nat | Expr) -> Bool:
+        """Construct Nat.geb n m."""
+        return Bool(cls._binary(NAT_GEB_SPEC.name, n, m))
+
+    @classmethod
+    def gtb(cls, n: Nat | Expr, m: Nat | Expr) -> Bool:
+        """Construct Nat.gtb n m."""
+        return Bool(cls._binary(NAT_GTB_SPEC.name, n, m))
+
+    @classmethod
+    def neqb(cls, n: Nat | Expr, m: Nat | Expr) -> Bool:
+        """Construct Nat.neqb n m."""
+        return Bool(cls._binary(NAT_NEQB_SPEC.name, n, m))
+
+    @classmethod
+    def pred(cls, n: Nat | Expr) -> Nat:
+        """Construct Nat.pred n (pred 0 = 0)."""
+        env = cls.env()
+        return cls(
+            app(
+                const_(
+                    NAT_PRED_SPEC.name,
+                    env=env if env is not None else STANDARD_ENV,
+                ),
+                cls.to_expr(n),
+            )
+        )
+
+    @classmethod
+    def gcd(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
+        """Construct Nat.gcd n m."""
+        return cls(cls._binary(NAT_GCD_SPEC.name, n, m))
 
     @classmethod
     def land(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
