@@ -1,0 +1,347 @@
+//! Arbitrary-precision payload values for `Nat` / `Int` literals.
+//!
+//! The default backend is `num-bigint`, so the distributed build is
+//! self-contained. Building with the `gmp` Cargo feature switches
+//! the backend to `rug` (GMP) for builders who prefer that
+//! implementation as the arithmetic substrate; the switch is a
+//! build-time choice and the distributed build does not bundle it.
+//!
+//! Callers use only this wrapper surface, so the backend choice
+//! stays inside this module. Conversion to and from Python `int`
+//! goes through the magnitude byte form, which both backends and
+//! Python handle at any size. The decimal string form is not used
+//! at that boundary: Python caps int/string conversion at 4300
+//! digits by default, which would reintroduce a size limit.
+
+use std::fmt::{self, Display};
+
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyInt};
+
+#[cfg(not(any(feature = "gmp", feature = "num-bigint-backend")))]
+compile_error!(
+    "no arbitrary-precision backend selected: enable the default      features (num-bigint) or the `gmp` feature"
+);
+
+#[cfg(not(feature = "gmp"))]
+type NatInner = num_bigint::BigUint;
+// GMP has no separate natural type in `rug`; naturals are
+// non-negative integers, which the wrapper operations maintain.
+#[cfg(feature = "gmp")]
+type NatInner = rug::Integer;
+
+#[cfg(not(feature = "gmp"))]
+type IntInner = num_bigint::BigInt;
+#[cfg(feature = "gmp")]
+type IntInner = rug::Integer;
+
+/// Name of the arbitrary-precision backend this build uses, for
+/// debug logging. The choice is fixed at build time.
+#[cfg(not(feature = "gmp"))]
+pub(crate) const BACKEND_NAME: &str = "num-bigint";
+#[cfg(feature = "gmp")]
+pub(crate) const BACKEND_NAME: &str = "gmp";
+
+/// Magnitude bytes (big-endian, no sign) of a natural value.
+fn nat_to_bytes(value: &NatInner) -> Vec<u8> {
+    #[cfg(not(feature = "gmp"))]
+    {
+        value.to_bytes_be()
+    }
+    #[cfg(feature = "gmp")]
+    {
+        value.to_digits::<u8>(rug::integer::Order::Msf)
+    }
+}
+
+fn nat_from_bytes(bytes: &[u8]) -> NatInner {
+    #[cfg(not(feature = "gmp"))]
+    {
+        num_bigint::BigUint::from_bytes_be(bytes)
+    }
+    #[cfg(feature = "gmp")]
+    {
+        rug::Integer::from_digits(bytes, rug::integer::Order::Msf)
+    }
+}
+
+/// Sign and magnitude bytes (big-endian) of an integer value.
+/// Zero is reported as non-negative with empty magnitude.
+fn int_to_sign_bytes(value: &IntInner) -> (bool, Vec<u8>) {
+    #[cfg(not(feature = "gmp"))]
+    {
+        let (sign, bytes) = value.to_bytes_be();
+        (sign == num_bigint::Sign::Minus, bytes)
+    }
+    #[cfg(feature = "gmp")]
+    {
+        let negative = *value < 0;
+        let magnitude = if negative {
+            (-value.clone()).to_digits::<u8>(rug::integer::Order::Msf)
+        } else {
+            value.to_digits::<u8>(rug::integer::Order::Msf)
+        };
+        (negative, magnitude)
+    }
+}
+
+fn int_from_sign_bytes(negative: bool, bytes: &[u8]) -> IntInner {
+    #[cfg(not(feature = "gmp"))]
+    {
+        let sign = if negative {
+            num_bigint::Sign::Minus
+        } else {
+            num_bigint::Sign::Plus
+        };
+        num_bigint::BigInt::from_bytes_be(sign, bytes)
+    }
+    #[cfg(feature = "gmp")]
+    {
+        let magnitude = rug::Integer::from_digits(bytes, rug::integer::Order::Msf);
+        if negative { -magnitude } else { magnitude }
+    }
+}
+
+/// Sign and magnitude bytes of a Python `int`.
+fn py_int_to_sign_bytes(value: &Bound<'_, PyAny>) -> PyResult<(bool, Vec<u8>)> {
+    let negative: bool = value.call_method1("__lt__", (0,))?.extract()?;
+    let magnitude = value.call_method0("__abs__")?;
+    let bit_length: usize = magnitude.call_method0("bit_length")?.extract()?;
+    let byte_length = bit_length.div_ceil(8);
+    let bytes: Vec<u8> = magnitude
+        .call_method1("to_bytes", (byte_length, "big"))?
+        .extract()?;
+    Ok((negative, bytes))
+}
+
+fn py_int_from_sign_bytes<'py>(
+    py: Python<'py>,
+    negative: bool,
+    bytes: &[u8],
+) -> PyResult<Bound<'py, PyAny>> {
+    let magnitude = py
+        .get_type::<PyInt>()
+        .call_method1("from_bytes", (PyBytes::new(py, bytes), "big"))?;
+    if negative {
+        magnitude.call_method0("__neg__")
+    } else {
+        Ok(magnitude)
+    }
+}
+
+/// The payload of a `Nat` literal: an arbitrary-precision natural.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NatValue(NatInner);
+
+impl NatValue {
+    pub fn zero() -> Self {
+        Self(NatInner::from(0u32))
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.0 == NatInner::from(0u32)
+    }
+
+    /// The predecessor, or `None` at zero.
+    pub fn pred(&self) -> Option<Self> {
+        if self.is_zero() {
+            None
+        } else {
+            Some(Self(self.0.clone() - NatInner::from(1u32)))
+        }
+    }
+
+    pub fn succ(&self) -> Self {
+        Self(self.0.clone() + NatInner::from(1u32))
+    }
+
+    pub fn add(&self, other: &Self) -> Self {
+        Self(self.0.clone() + other.0.clone())
+    }
+
+    /// Truncated subtraction, matching the `Nat.sub` definition.
+    pub fn sub(&self, other: &Self) -> Self {
+        if self.0 >= other.0 {
+            Self(self.0.clone() - other.0.clone())
+        } else {
+            Self::zero()
+        }
+    }
+
+    pub fn mul(&self, other: &Self) -> Self {
+        Self(self.0.clone() * other.0.clone())
+    }
+
+    /// Division matching the `Nat.div` definition: `n / 0 = n`.
+    pub fn div(&self, other: &Self) -> Self {
+        if other.is_zero() {
+            self.clone()
+        } else {
+            Self(self.0.clone() / other.0.clone())
+        }
+    }
+
+    /// Remainder matching the `Nat.mod` definition: `n % 0 = 0`.
+    pub fn rem(&self, other: &Self) -> Self {
+        if other.is_zero() {
+            Self::zero()
+        } else {
+            Self(self.0.clone() % other.0.clone())
+        }
+    }
+
+    /// The value as `u64` when it fits, for fields whose range is
+    /// fixed by their own specification.
+    pub fn to_u64(&self) -> Option<u64> {
+        let bytes = nat_to_bytes(&self.0);
+        if bytes.len() > 8 {
+            return None;
+        }
+        Some(bytes.iter().fold(0u64, |acc, &b| (acc << 8) | u64::from(b)))
+    }
+
+    /// Read a Python `int`. The caller has checked the type; a
+    /// negative value is an error.
+    pub fn from_py(value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let (negative, bytes) = py_int_to_sign_bytes(value)?;
+        if negative {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Natural number literal must be a non-negative integer.",
+            ));
+        }
+        Ok(Self(nat_from_bytes(&bytes)))
+    }
+
+    pub fn to_py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        py_int_from_sign_bytes(py, false, &nat_to_bytes(&self.0))
+    }
+}
+
+impl From<u64> for NatValue {
+    fn from(value: u64) -> Self {
+        Self(NatInner::from(value))
+    }
+}
+
+impl From<usize> for NatValue {
+    fn from(value: usize) -> Self {
+        Self(NatInner::from(value as u64))
+    }
+}
+
+impl Display for NatValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// The payload of an `Int` literal: an arbitrary-precision integer.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct IntValue(IntInner);
+
+impl IntValue {
+    pub fn zero() -> Self {
+        Self(IntInner::from(0i32))
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.0 == IntInner::from(0i32)
+    }
+
+    pub fn is_negative(&self) -> bool {
+        self.0 < IntInner::from(0i32)
+    }
+
+    pub fn add(&self, other: &Self) -> Self {
+        Self(self.0.clone() + other.0.clone())
+    }
+
+    pub fn sub(&self, other: &Self) -> Self {
+        Self(self.0.clone() - other.0.clone())
+    }
+
+    pub fn mul(&self, other: &Self) -> Self {
+        Self(self.0.clone() * other.0.clone())
+    }
+
+    /// Floor division matching the `Int.div` definition: the
+    /// quotient rounds toward negative infinity and `a / 0 = 0`.
+    pub fn div_floor(&self, other: &Self) -> Self {
+        if other.is_zero() {
+            return Self::zero();
+        }
+        #[cfg(not(feature = "gmp"))]
+        {
+            use num_integer::Integer as _;
+            Self(self.0.div_floor(&other.0))
+        }
+        #[cfg(feature = "gmp")]
+        {
+            Self(self.0.clone().div_rem_floor(other.0.clone()).0)
+        }
+    }
+
+    /// Floor-division remainder matching the `Int.mod` definition:
+    /// it takes the divisor's sign and `a % 0 = 0`.
+    pub fn mod_floor(&self, other: &Self) -> Self {
+        if other.is_zero() {
+            return Self::zero();
+        }
+        #[cfg(not(feature = "gmp"))]
+        {
+            use num_integer::Integer as _;
+            Self(self.0.mod_floor(&other.0))
+        }
+        #[cfg(feature = "gmp")]
+        {
+            Self(self.0.clone().div_rem_floor(other.0.clone()).1)
+        }
+    }
+
+    /// The magnitude stored by the constructor form: the value
+    /// itself for `Int.ofNat`, and `-(value + 1)` for
+    /// `Int.negSucc`.
+    pub fn constructor_magnitude(&self) -> NatValue {
+        if self.is_negative() {
+            let magnitude = -(self.0.clone() + IntInner::from(1i32));
+            let (_, bytes) = int_to_sign_bytes(&magnitude);
+            NatValue(nat_from_bytes(&bytes))
+        } else {
+            let (_, bytes) = int_to_sign_bytes(&self.0);
+            NatValue(nat_from_bytes(&bytes))
+        }
+    }
+
+    /// `Int.ofNat n` as a literal value.
+    pub fn from_nat(value: &NatValue) -> Self {
+        Self(int_from_sign_bytes(false, &nat_to_bytes(&value.0)))
+    }
+
+    /// `Int.negSucc n`, meaning `-(n + 1)`, as a literal value.
+    pub fn neg_succ_from_nat(value: &NatValue) -> Self {
+        Self(-(int_from_sign_bytes(false, &nat_to_bytes(&value.0)) + IntInner::from(1i32)))
+    }
+
+    /// Read a Python `int`. The caller has checked the type.
+    pub fn from_py(value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let (negative, bytes) = py_int_to_sign_bytes(value)?;
+        Ok(Self(int_from_sign_bytes(negative, &bytes)))
+    }
+
+    pub fn to_py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let (negative, bytes) = int_to_sign_bytes(&self.0);
+        py_int_from_sign_bytes(py, negative, &bytes)
+    }
+}
+
+impl From<i64> for IntValue {
+    fn from(value: i64) -> Self {
+        Self(IntInner::from(value))
+    }
+}
+
+impl Display for IntValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}

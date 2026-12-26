@@ -32,7 +32,7 @@ pub(crate) static UNICODE_CODE_POINT_SPEC: LazyLock<InductiveSpec> =
                             const_("Nat.le"),
                             vec![
                                 fvar("value"),
-                                Expr::lit(Literal::Nat(u64::from(UNICODE_CODE_POINT_MAX))),
+                                Expr::lit(Literal::Nat((u64::from(UNICODE_CODE_POINT_MAX)).into())),
                             ],
                         ),
                     ),

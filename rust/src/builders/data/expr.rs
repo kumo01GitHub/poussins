@@ -6,6 +6,7 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
+use crate::ast::bigint::{IntValue, NatValue};
 use crate::ast::expr::{Expr, Literal};
 
 pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny>> {
@@ -61,11 +62,11 @@ pub(crate) fn to_py_data<'py>(py: Python<'py>, expr: &Expr) -> PyResult<Py<PyAny
         Expr::Lit(lit) => match &lit.lit {
             Literal::Nat(value) => vec![
                 "lit_nat".into_pyobject(py)?.unbind().into_any(),
-                (*value).into_pyobject(py)?.unbind().into_any(),
+                value.to_py(py)?.unbind(),
             ],
             Literal::Int(value) => vec![
                 "lit_int".into_pyobject(py)?.unbind().into_any(),
-                (*value).into_pyobject(py)?.unbind().into_any(),
+                value.to_py(py)?.unbind(),
             ],
             Literal::Float(bits) => vec![
                 "lit_float".into_pyobject(py)?.unbind().into_any(),
@@ -134,12 +135,12 @@ pub(crate) fn from_py_data(data: &Bound<'_, PyAny>) -> PyResult<Expr> {
             Arc::new(child(3)?),
             Arc::new(child(4)?),
         )),
-        "lit_nat" if fields.len() == 2 => {
-            Ok(Expr::lit(Literal::Nat(fields[1].bind(py).extract()?)))
-        }
-        "lit_int" if fields.len() == 2 => {
-            Ok(Expr::lit(Literal::Int(fields[1].bind(py).extract()?)))
-        }
+        "lit_nat" if fields.len() == 2 => Ok(Expr::lit(Literal::Nat(NatValue::from_py(
+            fields[1].bind(py),
+        )?))),
+        "lit_int" if fields.len() == 2 => Ok(Expr::lit(Literal::Int(IntValue::from_py(
+            fields[1].bind(py),
+        )?))),
         "lit_float" if fields.len() == 2 => {
             Ok(Expr::lit(Literal::Float(fields[1].bind(py).extract()?)))
         }

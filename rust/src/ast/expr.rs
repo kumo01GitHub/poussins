@@ -1,10 +1,11 @@
 use std::sync::{Arc, LazyLock};
 use std::{fmt, fmt::Display};
 
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyBytes, PyFloat, PyInt, PyString};
 
+use super::bigint::{IntValue, NatValue};
 use super::univ_level;
 
 /// Largest Unicode code point. Lone surrogates (`0xD800..=0xDFFF`) are
@@ -23,8 +24,12 @@ pub const UNICODE_CODE_POINT_MAX: u32 = 0x10_FFFF;
 /// accelerating it.
 #[derive(Clone, Debug)]
 pub enum Literal {
-    Nat(u64),
-    Int(i64),
+    /// A `Nat` literal payload: arbitrary precision, matching the
+    /// unbounded mathematical type and Python `int`.
+    Nat(NatValue),
+    /// An `Int` literal payload: arbitrary precision, matching
+    /// Python `int`.
+    Int(IntValue),
     /// A `Float` literal payload: the binary64 bit pattern, held as
     /// bits so payload equality is bit equality (NaN payloads and
     /// the sign of zero are distinguished definitionally; the
@@ -122,8 +127,8 @@ impl<'py> IntoPyObject<'py> for Literal {
 
     fn into_pyobject(self, py: Python<'py>) -> Result<Self::Output, Self::Error> {
         match self {
-            Literal::Nat(val) => Ok(val.into_pyobject(py)?.into_any()),
-            Literal::Int(val) => Ok(val.into_pyobject(py)?.into_any()),
+            Literal::Nat(val) => val.to_py(py),
+            Literal::Int(val) => val.to_py(py),
             Literal::Float(bits) => Ok(f64::from_bits(bits).into_pyobject(py)?.into_any()),
             Literal::String(val) => code_points_to_py(py, &val),
         }
@@ -139,12 +144,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Literal {
                 "Expected int (non-negative), float, or str for a literal, got bool",
             ))
         } else if ob.is_instance_of::<PyInt>() {
-            let val = ob.extract::<u64>().map_err(|_| {
-                PyValueError::new_err(
-                    "Natural number literal must be a non-negative integer within u64 range.",
-                )
-            })?;
-            Ok(Literal::Nat(val))
+            Ok(Literal::Nat(NatValue::from_py(&ob)?))
         } else if ob.is_instance_of::<PyFloat>() {
             Ok(Literal::Float(ob.extract::<f64>()?.to_bits()))
         } else if ob.is_instance_of::<PyString>() {
@@ -748,17 +748,17 @@ fn fmt_expr(f: &mut fmt::Formatter<'_>, root: &Expr) -> fmt::Result {
     Ok(())
 }
 
-fn nat_value(expr: &Expr) -> Option<u64> {
+fn nat_value(expr: &Expr) -> Option<NatValue> {
     let mut current = expr;
-    let mut successors = 0u64;
+    let mut successors = NatValue::zero();
     loop {
         match current {
             Expr::Const(c) if c.name == "Nat.zero" => {
                 return Some(successors);
             }
             Expr::Lit(lit) => {
-                if let Literal::Nat(value) = lit.lit {
-                    return successors.checked_add(value);
+                if let Literal::Nat(value) = &lit.lit {
+                    return Some(successors.add(value));
                 }
                 return None;
             }
@@ -769,7 +769,7 @@ fn nat_value(expr: &Expr) -> Option<u64> {
                 if succ.name != "Nat.succ" {
                     return None;
                 }
-                successors = successors.checked_add(1)?;
+                successors = successors.succ();
                 current = &app.arg;
             }
             _ => return None,
@@ -778,12 +778,11 @@ fn nat_value(expr: &Expr) -> Option<u64> {
 }
 
 /// Recognize `Int.ofNat n` / `Int.negSucc n` constructor form with a
-/// concrete natural magnitude, returning the signed value when it fits
-/// the `i64` literal payload.
-fn int_value(expr: &Expr) -> Option<i64> {
+/// concrete natural magnitude, returning the signed value.
+fn int_value(expr: &Expr) -> Option<IntValue> {
     if let Expr::Lit(lit) = expr {
-        return match lit.lit {
-            Literal::Int(value) => Some(value),
+        return match &lit.lit {
+            Literal::Int(value) => Some(value.clone()),
             _ => None,
         };
     }
@@ -798,11 +797,8 @@ fn int_value(expr: &Expr) -> Option<i64> {
     }
     let magnitude = nat_value(&app.arg)?;
     match ctor.name.as_str() {
-        "Int.ofNat" => i64::try_from(magnitude).ok(),
-        "Int.negSucc" => i64::try_from(magnitude)
-            .ok()
-            .and_then(|n| n.checked_add(1))
-            .map(|n| -n),
+        "Int.ofNat" => Some(IntValue::from_nat(&magnitude)),
+        "Int.negSucc" => Some(IntValue::neg_succ_from_nat(&magnitude)),
         _ => None,
     }
 }
@@ -827,8 +823,8 @@ fn float_value(expr: &Expr) -> Option<u64> {
         Expr::Const(c) if c.name == "Bool.false" && c.levels.is_empty() => 0u64,
         _ => return None,
     };
-    let exponent = nat_value(args[1])?;
-    let fraction = nat_value(args[2])?;
+    let exponent = nat_value(args[1])?.to_u64()?;
+    let fraction = nat_value(args[2])?.to_u64()?;
     if exponent > 2047 || fraction >= (1u64 << 52) {
         return None;
     }
@@ -894,7 +890,7 @@ fn string_value(expr: &Expr) -> Option<Vec<u32>> {
         if mk.name != "UnicodeCodePoint.mk" {
             return None;
         }
-        let code = u32::try_from(nat_value(&mk_app1.arg)?).ok()?;
+        let code = u32::try_from(nat_value(&mk_app1.arg)?.to_u64()?).ok()?;
         if code > UNICODE_CODE_POINT_MAX {
             return None;
         }
