@@ -40,6 +40,11 @@ is compiled from Rust:
 `maturin` is managed by this repository (`build-system` and dev dependency), so use `uv sync`
 rather than installing it globally.
 
+The distributed build is self-contained. If you want to build from source with GMP as the
+integer arithmetic backend instead of the default, see
+[Integer payload backend: optional GMP build](docs/developer-guide.md#integer-payload-backend-optional-gmp-build)
+in the Developer Guide for the extra environment setup it needs.
+
 ## Quick start
 
 ### Install from PyPI

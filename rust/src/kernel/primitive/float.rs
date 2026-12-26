@@ -170,9 +170,11 @@ pub(crate) fn float_literal_constructor(bits: u64) -> Arc<Expr> {
                 Arc::new(Expr::const_("Float.mk", vec![])),
                 Arc::new(Expr::const_(sign, vec![])),
             )),
-            Arc::new(Expr::lit(Literal::Nat((bits >> 52) & 0x7ff))),
+            Arc::new(Expr::lit(Literal::Nat(((bits >> 52) & 0x7ff).into()))),
         )),
-        Arc::new(Expr::lit(Literal::Nat(bits & 0x000f_ffff_ffff_ffff))),
+        Arc::new(Expr::lit(Literal::Nat(
+            (bits & 0x000f_ffff_ffff_ffff).into(),
+        ))),
     ))
 }
 
@@ -203,12 +205,14 @@ pub(super) fn is_literal_equivalent(
     }
     is_def_eq_arc_ref(
         &Arc::new(args[1].clone()),
-        &Arc::new(Expr::lit(Literal::Nat((bits >> 52) & 0x7ff))),
+        &Arc::new(Expr::lit(Literal::Nat(((bits >> 52) & 0x7ff).into()))),
         env,
         local_context,
     ) && is_def_eq_arc_ref(
         &Arc::new(args[2].clone()),
-        &Arc::new(Expr::lit(Literal::Nat(bits & 0x000f_ffff_ffff_ffff))),
+        &Arc::new(Expr::lit(Literal::Nat(
+            (bits & 0x000f_ffff_ffff_ffff).into(),
+        ))),
         env,
         local_context,
     )
@@ -240,9 +244,10 @@ pub(super) fn fold_constructor<E>(
     let (Expr::Lit(exp_lit), Expr::Lit(frac_lit)) = (&**exponent, &**fraction) else {
         return Ok(None);
     };
-    let (Literal::Nat(exponent), Literal::Nat(fraction)) =
-        (exp_lit.lit.clone(), frac_lit.lit.clone())
-    else {
+    let (Literal::Nat(exponent), Literal::Nat(fraction)) = (&exp_lit.lit, &frac_lit.lit) else {
+        return Ok(None);
+    };
+    let (Some(exponent), Some(fraction)) = (exponent.to_u64(), fraction.to_u64()) else {
         return Ok(None);
     };
     if exponent > 2047 || fraction >= (1u64 << 52) {
