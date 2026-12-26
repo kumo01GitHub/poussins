@@ -119,6 +119,28 @@ fn result_zero_division_error(message: &str) -> Arc<Expr> {
     ))
 }
 
+fn result_value_error(message: &str) -> Arc<Expr> {
+    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
+    Arc::new(Expr::app(
+        Arc::new(Expr::app(
+            Arc::new(Expr::app(
+                Arc::new(Expr::const_(
+                    "Result.error",
+                    [type_level(), type_level()].concat(),
+                )),
+                Arc::new(Expr::const_("Int", vec![])),
+            )),
+            Arc::new(Expr::const_("PyException", vec![])),
+        )),
+        Arc::new(Expr::app(
+            Arc::new(Expr::const_("PyException.valueError", vec![])),
+            Arc::new(Expr::lit(Literal::String(
+                message.chars().map(|ch| ch as u32).collect(),
+            ))),
+        )),
+    ))
+}
+
 fn py_div(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
         [Literal::Int(_), Literal::Int(0)] => Some(result_zero_division_error(
@@ -210,6 +232,44 @@ fn shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
     }
 }
 
+fn py_shift_left(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(_), Literal::Int(b)] if *b < 0 => {
+            Some(result_value_error("negative shift count"))
+        }
+        [Literal::Int(a), Literal::Int(b)] => {
+            shift_left(&[Literal::Int(*a), Literal::Nat(*b as u64)]).and_then(|expr| match &*expr {
+                Expr::Lit(lit) => match lit.lit {
+                    Literal::Int(value) => Some(result_ok(value)),
+                    _ => None,
+                },
+                _ => None,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn py_shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Int(_), Literal::Int(b)] if *b < 0 => {
+            Some(result_value_error("negative shift count"))
+        }
+        [Literal::Int(a), Literal::Int(b)] => {
+            shift_right(&[Literal::Int(*a), Literal::Nat(*b as u64)]).and_then(
+                |expr| match &*expr {
+                    Expr::Lit(lit) => match lit.lit {
+                        Literal::Int(value) => Some(result_ok(value)),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+            )
+        }
+        _ => None,
+    }
+}
+
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.add",
@@ -274,6 +334,14 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.shiftRight",
         eval: shift_right,
+    },
+    PrimOp {
+        name: "Int.pyShiftLeft",
+        eval: py_shift_left,
+    },
+    PrimOp {
+        name: "Int.pyShiftRight",
+        eval: py_shift_right,
     },
 ];
 

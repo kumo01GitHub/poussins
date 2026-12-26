@@ -392,6 +392,8 @@ INT_LOR_SPEC: Final[DefinitionSpec]
 INT_XOR_SPEC: Final[DefinitionSpec]
 INT_SHIFT_LEFT_SPEC: Final[DefinitionSpec]
 INT_SHIFT_RIGHT_SPEC: Final[DefinitionSpec]
+INT_PY_SHIFT_LEFT_SPEC: Final[DefinitionSpec]
+INT_PY_SHIFT_RIGHT_SPEC: Final[DefinitionSpec]
 BOOL_SPEC: Final[InductiveSpec]
 FLOAT_SPEC: Final[InductiveSpec]
 FLOAT_ADD_SPEC: Final[DefinitionSpec]
@@ -637,6 +639,8 @@ __all__ = [
     "INT_XOR_SPEC",
     "INT_SHIFT_LEFT_SPEC",
     "INT_SHIFT_RIGHT_SPEC",
+    "INT_PY_SHIFT_LEFT_SPEC",
+    "INT_PY_SHIFT_RIGHT_SPEC",
     "BOOL_SPEC",
     "FLOAT_SPEC",
     "FLOAT_ADD_SPEC",

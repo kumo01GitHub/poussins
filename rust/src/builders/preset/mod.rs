@@ -74,6 +74,14 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("INT_XOR_SPEC", int::INT_XOR_SPEC.clone())?;
     m.add("INT_SHIFT_LEFT_SPEC", int::INT_SHIFT_LEFT_SPEC.clone())?;
     m.add("INT_SHIFT_RIGHT_SPEC", int::INT_SHIFT_RIGHT_SPEC.clone())?;
+    m.add(
+        "INT_PY_SHIFT_LEFT_SPEC",
+        int::INT_PY_SHIFT_LEFT_SPEC.clone(),
+    )?;
+    m.add(
+        "INT_PY_SHIFT_RIGHT_SPEC",
+        int::INT_PY_SHIFT_RIGHT_SPEC.clone(),
+    )?;
     m.add("FLOAT_SPEC", float::FLOAT_SPEC.clone())?;
     m.add("FLOAT_ADD_SPEC", float::FLOAT_ADD_SPEC.clone())?;
     m.add("FLOAT_SUB_SPEC", float::FLOAT_SUB_SPEC.clone())?;

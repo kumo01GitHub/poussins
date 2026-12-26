@@ -260,7 +260,11 @@ Definitional equality also includes:
   definitional equality of literals stays bit equality; `Int`
   bitwise operations follow the infinite two's-complement
   convention, and `Int.pow` / `Int.shiftLeft` / `Int.shiftRight`
-  take a `Nat` exponent / shift amount); overflow of the `u64` / `i64` payload declines
+  take a `Nat` exponent / shift amount, and the Python-semantics
+  `Int.pyShiftLeft` / `Int.pyShiftRight` take an `Int` shift amount
+  and return `Result.error (PyException.valueError message)` for a
+  negative shift count, matching Python; there is no `Int.pyPow`,
+  since Python `**` with a negative exponent returns a `float`); overflow of the `u64` / `i64` payload declines
   acceleration and falls back to the definition. Evaluators return an
   expression, not only a literal, so `Result`-returning operations
   accelerate too.

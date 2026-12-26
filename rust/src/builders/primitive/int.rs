@@ -57,5 +57,7 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(int::INT_XOR_SPEC.clone(), true),
         definition(int::INT_SHIFT_LEFT_SPEC.clone(), true),
         definition(int::INT_SHIFT_RIGHT_SPEC.clone(), true),
+        definition(int::INT_PY_SHIFT_LEFT_SPEC.clone(), true),
+        definition(int::INT_PY_SHIFT_RIGHT_SPEC.clone(), true),
     ]
 }

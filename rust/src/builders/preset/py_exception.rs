@@ -3,8 +3,8 @@
 //! The constructors name the exact exception class. Inheritance is
 //! not part of the inductive: whether a handler for a superclass
 //! catches a value is a separate definition over these constructors.
-//! Only the exception needed by the current Python-semantics
-//! operations is defined initially.
+//! Only the exceptions needed by the current Python-semantics
+//! operations are defined initially.
 
 use std::sync::LazyLock;
 
@@ -14,8 +14,14 @@ use crate::elaborator::spec::InductiveSpec;
 pub(crate) static PY_EXCEPTION_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| InductiveSpec {
     name: "PyException".to_string(),
     ty: sort_type(),
-    constructors: vec![(
-        "PyException.zeroDivisionError".to_string(),
-        pi(vec![("message", string_ty())], const_("PyException")),
-    )],
+    constructors: vec![
+        (
+            "PyException.zeroDivisionError".to_string(),
+            pi(vec![("message", string_ty())], const_("PyException")),
+        ),
+        (
+            "PyException.valueError".to_string(),
+            pi(vec![("message", string_ty())], const_("PyException")),
+        ),
+    ],
 });

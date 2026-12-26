@@ -17,9 +17,14 @@
 //! follow the infinite two's-complement convention, which the
 //! mathematical and Python readings share, so they are not split.
 //! `Int.pow`, `Int.shiftLeft`, and `Int.shiftRight` take a `Nat`
-//! exponent / shift amount: a negative exponent or shift amount is
-//! where the Python reading would raise, so the type rules it out
-//! instead of splitting the definition.
+//! exponent / shift amount. Where the Python reading differs, the
+//! Python-semantics definition carries a `py` prefix, as with
+//! `Int.pyDiv` / `Int.pyMod`: `Int.pyShiftLeft` /
+//! `Int.pyShiftRight` take an `Int` shift amount and return
+//! `Result.error (PyException.valueError message)` for a negative
+//! shift count, matching Python. There is no `Int.pyPow`: Python
+//! `**` with a negative exponent returns a `float`, so it does
+//! not stay inside `Int`.
 
 use std::sync::LazyLock;
 
@@ -574,5 +579,63 @@ pub(crate) static INT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new
                 ),
             ),
         ),
+    )
+});
+
+fn result_value_error(message: &str) -> Expr {
+    app(
+        const_at("Result.error", vec![type_level(), type_level()]),
+        vec![
+            int_ty(),
+            const_("PyException"),
+            app(
+                const_("PyException.valueError"),
+                vec![Expr::lit(Literal::String(
+                    message.chars().map(|ch| ch as u32).collect(),
+                ))],
+            ),
+        ],
+    )
+}
+
+fn py_shift_body(math_op: &str) -> Expr {
+    lam(
+        vec![("a", int_ty()), ("b", int_ty())],
+        int_cases_on_to(
+            result_int_exception_ty(),
+            fvar("b"),
+            lam(
+                vec![("n", nat_ty())],
+                result_ok(app(const_(math_op), vec![fvar("a"), fvar("n")])),
+            ),
+            lam(
+                vec![("_", nat_ty())],
+                result_value_error("negative shift count"),
+            ),
+        ),
+    )
+}
+
+/// Python `a << b`: a negative shift count raises `ValueError`.
+pub(crate) static INT_PY_SHIFT_LEFT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.pyShiftLeft",
+        pi(
+            vec![("a", int_ty()), ("b", int_ty())],
+            result_int_exception_ty(),
+        ),
+        py_shift_body("Int.shiftLeft"),
+    )
+});
+
+/// Python `a >> b`: a negative shift count raises `ValueError`.
+pub(crate) static INT_PY_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Int.pyShiftRight",
+        pi(
+            vec![("a", int_ty()), ("b", int_ty())],
+            result_int_exception_ty(),
+        ),
+        py_shift_body("Int.shiftRight"),
     )
 });
