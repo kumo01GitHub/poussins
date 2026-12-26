@@ -166,7 +166,7 @@ The kernel expression type is `Expr` with these constructors:
 - `Lam`: lambda abstraction terms.
 - `Pi`: dependent function types.
 - `Let`: local definitions (`let x := v in body`) with explicit typing.
-- `Lit`: compact literal payloads of primitive types (`Nat`, `Int`, `String` as a sequence of Unicode code points).
+- `Lit`: compact literal payloads of primitive types (a `String` payload is a sequence of Unicode code points; a `Float` payload is the binary64 bit pattern, so definitional equality of `Float` literals is bit equality).
 - `MVar`: metavariables (holes) used by elaboration/proof state.
 
 `Lit` and `Let` are both intentionally retained:
@@ -249,9 +249,9 @@ Definitional equality also includes:
   `String.append/length`) compute directly on literals, agreeing with their bundle definitions on every input
   (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`, floor division for
   `Int.div` / `Int.mod` with a zero denominator giving `0`, and
-  `Int.pyDiv` / `Int.pyMod` returning
+  `Int.pyDiv` / `Int.pyMod` and `Float.div` returning
   `Result.error (PyException.zeroDivisionError message)` for a zero
-  denominator); overflow of the `u64` / `i64` payload declines
+  denominator, matching Python); overflow of the `u64` / `i64` payload declines
   acceleration and falls back to the definition. Evaluators return an
   expression, not only a literal, so `Result`-returning operations
   accelerate too.
@@ -275,7 +275,7 @@ The type/declaration side is primitive; the value written with it is a
 literal (`Nat.lit(10)`, `String.lit("hello")`; the core builder
 designates the type explicitly with no inference from the Python
 value: `lit(10, as_="Nat")`, `lit(-3, as_="Int")`,
-`lit("hello", as_="String")`). Primitive
+`lit("hello", as_="String")`, `lit(1.5, as_="Float")`). Primitive
 declarations enter an environment only as named bundles, passed
 separately from ordinary specifications when the environment is built:
 
@@ -297,18 +297,27 @@ String bundle without being primitive; `String` itself, a definition,
 is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) is not
 part of the standard environment; it also brings the `Nat` / `String`
 declarations it depends on, with `Result` and `PyException`
-accompanying as ordinary declarations.
+accompanying as ordinary declarations. The `Float` bundle
+(`FLOAT_PRIMITIVE`) is likewise not part of the standard
+environment. `Float` follows Python `float` semantics: its preset
+specifications are the reference model (the binary64 fields as an
+inductive type, arithmetic computed exactly and rounded to nearest
+even, a NaN result canonicalized to a quiet NaN with the sign of the
+first NaN operand), and the accelerated evaluators agree with those
+definitions. There are no public `Float` comparison operations yet;
+they will be added together with the corresponding operations on
+the other numeric types.
 
 | Concern | Location |
 |---|---|
-| Bundle definitions | `rust/src/builders/primitive/` (one file per bundle: `nat.rs`, `string.rs`, `int.rs`) |
+| Bundle definitions | `rust/src/builders/primitive/` (one file per bundle) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
-| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py` |
+| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Acceleration interface and evaluators | `rust/src/kernel/primitive/` |
 | Literal typing / peeling / iota, gated on `is_prim` | `rust/src/kernel/primitive/` (per-kind logic), called from `rust/src/kernel/inference.rs`, `rust/src/kernel/equality.rs`, `rust/src/kernel/reduction.rs` without knowing literal kinds |
-| Data serialization (`lit_nat` / `lit_int` / `lit_string`, `is_prim`) | `rust/src/builders/data/` |
+| Data serialization (literal tags, `is_prim`) | `rust/src/builders/data/` |
 
 Environment data records `is_prim`, so a restored environment keeps
 its primitive declarations. Directly editing environment data to

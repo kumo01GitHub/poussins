@@ -1,13 +1,11 @@
-"""Boolean declarations."""
-from __future__ import annotations
+"""Boolean declarations.
 
-from ..core import SORT_TYPE, InductiveSpec, const_
+The specification is held in Rust and re-exported here. A
+specification carries no primitive information: registering it
+through the ordinary declare path creates a non-primitive
+declaration.
+"""
 
-BOOL_SPEC = InductiveSpec(
-    name="Bool",
-    ty=SORT_TYPE,
-    constructors=(
-        ("Bool.true", const_("Bool")),
-        ("Bool.false", const_("Bool")),
-    ),
-)
+from .._core import BOOL_SPEC
+
+__all__ = ["BOOL_SPEC"]

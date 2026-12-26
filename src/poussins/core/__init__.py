@@ -3,6 +3,7 @@
 import copyreg
 
 from .._core import (
+    FLOAT_PRIMITIVE,
     INT_PRIMITIVE,
     NAT_PRIMITIVE,
     SORT_PROP,
@@ -214,10 +215,11 @@ __all__ = [
     "environment",
     # Primitive bundle names, passed separately from specs as
     # environment(primitives=[NAT_PRIMITIVE, STRING_PRIMITIVE]).
-    # INT_PRIMITIVE is not part of the standard environment.
+    # INT_PRIMITIVE and FLOAT_PRIMITIVE are not part of the standard environment.
     "NAT_PRIMITIVE",
     "STRING_PRIMITIVE",
     "INT_PRIMITIVE",
+    "FLOAT_PRIMITIVE",
     # Declaration Specs and Entry Points
     "AxiomSpec",
     "AdmittedSpec",

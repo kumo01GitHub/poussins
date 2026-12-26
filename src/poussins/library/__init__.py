@@ -3,6 +3,13 @@ from .bool import BOOL_SPEC
 from .empty import EMPTY_SPEC
 from .equality import EQ_SPEC, EQ_SYMM_SPEC, EQ_TRANS_SPEC
 from .fin import FIN_SPEC
+from .float import (
+    FLOAT_ADD_SPEC,
+    FLOAT_DIV_SPEC,
+    FLOAT_MUL_SPEC,
+    FLOAT_SPEC,
+    FLOAT_SUB_SPEC,
+)
 from .int import (
     INT_ADD_SPEC,
     INT_DIV_SPEC,
@@ -93,6 +100,11 @@ __all__ = [
     "INT_DIV_SPEC",
     "INT_PY_DIV_SPEC",
     "INT_PY_MOD_SPEC",
+    "FLOAT_SPEC",
+    "FLOAT_ADD_SPEC",
+    "FLOAT_SUB_SPEC",
+    "FLOAT_MUL_SPEC",
+    "FLOAT_DIV_SPEC",
     # Quotient declarations
     "QUOT_SPEC",
     "QUOT_LIFT_SPEC",

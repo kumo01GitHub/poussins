@@ -9,8 +9,11 @@
 //! the bundle definition, and Python only chooses whether to enable
 //! a bundle when building an environment.
 
+#[path = "bool.rs"]
+pub(crate) mod bool_;
 pub(crate) mod eq;
 pub(crate) mod exists;
+pub(crate) mod float;
 pub(crate) mod int;
 pub(crate) mod list;
 pub(crate) mod nat;
@@ -25,6 +28,7 @@ use pyo3::prelude::*;
 /// information: registering one through the ordinary declare path
 /// creates a non-primitive declaration.
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("BOOL_SPEC", bool_::BOOL_SPEC.clone())?;
     m.add("EQ_SPEC", eq::EQ_SPEC.clone())?;
     m.add("EXISTS_SPEC", exists::EXISTS_SPEC.clone())?;
     m.add("LIST_SPEC", list::LIST_SPEC.clone())?;
@@ -52,5 +56,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("INT_DIV_SPEC", int::INT_DIV_SPEC.clone())?;
     m.add("INT_PY_DIV_SPEC", int::INT_PY_DIV_SPEC.clone())?;
     m.add("INT_PY_MOD_SPEC", int::INT_PY_MOD_SPEC.clone())?;
+    m.add("FLOAT_SPEC", float::FLOAT_SPEC.clone())?;
+    m.add("FLOAT_ADD_SPEC", float::FLOAT_ADD_SPEC.clone())?;
+    m.add("FLOAT_SUB_SPEC", float::FLOAT_SUB_SPEC.clone())?;
+    m.add("FLOAT_MUL_SPEC", float::FLOAT_MUL_SPEC.clone())?;
+    m.add("FLOAT_DIV_SPEC", float::FLOAT_DIV_SPEC.clone())?;
     Ok(())
 }
