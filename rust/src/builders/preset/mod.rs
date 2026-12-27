@@ -18,6 +18,8 @@ pub(crate) mod int;
 pub(crate) mod list;
 pub(crate) mod nat;
 pub(crate) mod py_exception;
+pub(crate) mod py_float;
+pub(crate) mod py_int;
 pub(crate) mod result;
 pub(crate) mod string;
 
@@ -112,5 +114,60 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("FLOAT_NEQB_SPEC", float::FLOAT_NEQB_SPEC.clone())?;
     m.add("FLOAT_NEG_SPEC", float::FLOAT_NEG_SPEC.clone())?;
     m.add("FLOAT_ABS_SPEC", float::FLOAT_ABS_SPEC.clone())?;
+    m.add("PY_INT_SPEC", py_int::PY_INT_SPEC.clone())?;
+    m.add("PY_INT_TO_INT_SPEC", py_int::PY_INT_TO_INT_SPEC.clone())?;
+    m.add("PY_INT_OF_INT_SPEC", py_int::PY_INT_OF_INT_SPEC.clone())?;
+    m.add("PY_INT_ADD_SPEC", py_int::PY_INT_ADD_SPEC.clone())?;
+    m.add("PY_INT_SUB_SPEC", py_int::PY_INT_SUB_SPEC.clone())?;
+    m.add("PY_INT_MUL_SPEC", py_int::PY_INT_MUL_SPEC.clone())?;
+    m.add("PY_INT_EQB_SPEC", py_int::PY_INT_EQB_SPEC.clone())?;
+    m.add("PY_INT_LEB_SPEC", py_int::PY_INT_LEB_SPEC.clone())?;
+    m.add("PY_INT_LTB_SPEC", py_int::PY_INT_LTB_SPEC.clone())?;
+    m.add("PY_INT_GEB_SPEC", py_int::PY_INT_GEB_SPEC.clone())?;
+    m.add("PY_INT_GTB_SPEC", py_int::PY_INT_GTB_SPEC.clone())?;
+    m.add("PY_INT_NEQB_SPEC", py_int::PY_INT_NEQB_SPEC.clone())?;
+    m.add("PY_INT_GCD_SPEC", py_int::PY_INT_GCD_SPEC.clone())?;
+    m.add("PY_INT_LAND_SPEC", py_int::PY_INT_LAND_SPEC.clone())?;
+    m.add("PY_INT_LOR_SPEC", py_int::PY_INT_LOR_SPEC.clone())?;
+    m.add("PY_INT_XOR_SPEC", py_int::PY_INT_XOR_SPEC.clone())?;
+    m.add("PY_INT_POW_SPEC", py_int::PY_INT_POW_SPEC.clone())?;
+    m.add("PY_INT_NEG_SPEC", py_int::PY_INT_NEG_SPEC.clone())?;
+    m.add("PY_INT_ABS_SPEC", py_int::PY_INT_ABS_SPEC.clone())?;
+    m.add("PY_INT_DIV_SPEC", py_int::PY_INT_DIV_SPEC.clone())?;
+    m.add("PY_INT_MOD_SPEC", py_int::PY_INT_MOD_SPEC.clone())?;
+    m.add(
+        "PY_INT_SHIFT_LEFT_SPEC",
+        py_int::PY_INT_SHIFT_LEFT_SPEC.clone(),
+    )?;
+    m.add(
+        "PY_INT_SHIFT_RIGHT_SPEC",
+        py_int::PY_INT_SHIFT_RIGHT_SPEC.clone(),
+    )?;
+    m.add("PY_FLOAT_SPEC", py_float::PY_FLOAT_SPEC.clone())?;
+    m.add(
+        "PY_FLOAT_TO_FLOAT_SPEC",
+        py_float::PY_FLOAT_TO_FLOAT_SPEC.clone(),
+    )?;
+    m.add(
+        "PY_FLOAT_OF_FLOAT_SPEC",
+        py_float::PY_FLOAT_OF_FLOAT_SPEC.clone(),
+    )?;
+    m.add("PY_FLOAT_ADD_SPEC", py_float::PY_FLOAT_ADD_SPEC.clone())?;
+    m.add("PY_FLOAT_SUB_SPEC", py_float::PY_FLOAT_SUB_SPEC.clone())?;
+    m.add("PY_FLOAT_MUL_SPEC", py_float::PY_FLOAT_MUL_SPEC.clone())?;
+    m.add("PY_FLOAT_EQB_SPEC", py_float::PY_FLOAT_EQB_SPEC.clone())?;
+    m.add("PY_FLOAT_LEB_SPEC", py_float::PY_FLOAT_LEB_SPEC.clone())?;
+    m.add("PY_FLOAT_LTB_SPEC", py_float::PY_FLOAT_LTB_SPEC.clone())?;
+    m.add("PY_FLOAT_GEB_SPEC", py_float::PY_FLOAT_GEB_SPEC.clone())?;
+    m.add("PY_FLOAT_GTB_SPEC", py_float::PY_FLOAT_GTB_SPEC.clone())?;
+    m.add("PY_FLOAT_NEQB_SPEC", py_float::PY_FLOAT_NEQB_SPEC.clone())?;
+    m.add("PY_FLOAT_NEG_SPEC", py_float::PY_FLOAT_NEG_SPEC.clone())?;
+    m.add("PY_FLOAT_ABS_SPEC", py_float::PY_FLOAT_ABS_SPEC.clone())?;
+    m.add("PY_FLOAT_DIV_SPEC", py_float::PY_FLOAT_DIV_SPEC.clone())?;
+    m.add(
+        "PY_FLOAT_FLOOR_DIV_SPEC",
+        py_float::PY_FLOAT_FLOOR_DIV_SPEC.clone(),
+    )?;
+    m.add("PY_FLOAT_MOD_SPEC", py_float::PY_FLOAT_MOD_SPEC.clone())?;
     Ok(())
 }

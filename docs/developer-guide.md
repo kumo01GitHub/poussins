@@ -325,17 +325,29 @@ is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) and the
 environment, alongside the `Nat` and `String` bundles; they also
 bring the `Nat` / `String` declarations they depend on, with
 `Result` and `PyException` accompanying as ordinary declarations.
-The framework wrappers `Int` / `PyInt` and `Float` / `PyFloat`
+Software wraps mathematics: `PyInt` and `PyFloat` are their own
+inductive declarations, `PyInt.mk (value : Int)` and
+`PyFloat.mk (value : Float)`, wrapping the mathematical `Int` /
+`Float` rather than reading the same declaration two ways.
+Splitting only the operations would tangle the dependency
+reading needed for software correspondence, so the declaration
+itself is split. The wrappers accompany the Int / Float bundles
+as ordinary, non-primitive declarations (preset specifications in
+`rust/src/builders/preset/py_int.rs` and `py_float.rs`); every
+`PyInt.*` / `PyFloat.*` operation peels the wrapper, calls the
+`Int` / `Float` operation (the `Int.pyDiv` family where the
+Python reading differs, returning `Result PyInt PyException`),
+and wraps the result back. Acceleration still fires underneath:
+unfolding and peeling reach the primitive operations on the
+wrapped literals, so normalization and definitional equality
+accelerate, although `whnf` does not evaluate inside the
+constructor argument. The framework classes
 (`src/poussins/framework/inductive_types/int.py`, `py_int.py`,
 `float.py`, and `py_float.py`) are separate classes, not
-subclasses, and neither side references the other. Both currently
-point at the one `Int` / `Float` declaration and specification
-each, and the `Py` classes differ in which operation definitions
-they call where the Python reading differs from the mathematical
-one; operations that agree are duplicated rather than shared. The
-declarations themselves may eventually be split in two, since
-splitting only the operations would tangle the dependency reading
-needed for software correspondence. `Float` follows Python `float` semantics: its preset
+subclasses; the construction surface is unchanged (`PyInt(3)`,
+`PyInt(Int(3))`, `PyInt.lit(3)`), and display shows the wrapper,
+as in `PyInt.mk Int(3)`. `PyInt.toInt` / `PyInt.ofInt` and
+`PyFloat.toFloat` / `PyFloat.ofFloat` are the bridges. `Float` follows Python `float` semantics: its preset
 specifications are the reference model (the binary64 fields as an
 inductive type, arithmetic computed exactly and rounded to nearest
 even, a NaN result canonicalized to a quiet NaN with the sign of the

@@ -403,6 +403,46 @@ FLOAT_DIV_SPEC: Final[DefinitionSpec]
 FLOAT_EQB_SPEC: Final[DefinitionSpec]
 FLOAT_LEB_SPEC: Final[DefinitionSpec]
 FLOAT_LTB_SPEC: Final[DefinitionSpec]
+PY_INT_SPEC: Final[InductiveSpec]
+PY_INT_TO_INT_SPEC: Final[DefinitionSpec]
+PY_INT_OF_INT_SPEC: Final[DefinitionSpec]
+PY_INT_ADD_SPEC: Final[DefinitionSpec]
+PY_INT_SUB_SPEC: Final[DefinitionSpec]
+PY_INT_MUL_SPEC: Final[DefinitionSpec]
+PY_INT_DIV_SPEC: Final[DefinitionSpec]
+PY_INT_MOD_SPEC: Final[DefinitionSpec]
+PY_INT_POW_SPEC: Final[DefinitionSpec]
+PY_INT_EQB_SPEC: Final[DefinitionSpec]
+PY_INT_LEB_SPEC: Final[DefinitionSpec]
+PY_INT_LTB_SPEC: Final[DefinitionSpec]
+PY_INT_GEB_SPEC: Final[DefinitionSpec]
+PY_INT_GTB_SPEC: Final[DefinitionSpec]
+PY_INT_NEQB_SPEC: Final[DefinitionSpec]
+PY_INT_NEG_SPEC: Final[DefinitionSpec]
+PY_INT_ABS_SPEC: Final[DefinitionSpec]
+PY_INT_GCD_SPEC: Final[DefinitionSpec]
+PY_INT_LAND_SPEC: Final[DefinitionSpec]
+PY_INT_LOR_SPEC: Final[DefinitionSpec]
+PY_INT_XOR_SPEC: Final[DefinitionSpec]
+PY_INT_SHIFT_LEFT_SPEC: Final[DefinitionSpec]
+PY_INT_SHIFT_RIGHT_SPEC: Final[DefinitionSpec]
+PY_FLOAT_SPEC: Final[InductiveSpec]
+PY_FLOAT_TO_FLOAT_SPEC: Final[DefinitionSpec]
+PY_FLOAT_OF_FLOAT_SPEC: Final[DefinitionSpec]
+PY_FLOAT_ADD_SPEC: Final[DefinitionSpec]
+PY_FLOAT_SUB_SPEC: Final[DefinitionSpec]
+PY_FLOAT_MUL_SPEC: Final[DefinitionSpec]
+PY_FLOAT_DIV_SPEC: Final[DefinitionSpec]
+PY_FLOAT_FLOOR_DIV_SPEC: Final[DefinitionSpec]
+PY_FLOAT_MOD_SPEC: Final[DefinitionSpec]
+PY_FLOAT_EQB_SPEC: Final[DefinitionSpec]
+PY_FLOAT_LEB_SPEC: Final[DefinitionSpec]
+PY_FLOAT_LTB_SPEC: Final[DefinitionSpec]
+PY_FLOAT_GEB_SPEC: Final[DefinitionSpec]
+PY_FLOAT_GTB_SPEC: Final[DefinitionSpec]
+PY_FLOAT_NEQB_SPEC: Final[DefinitionSpec]
+PY_FLOAT_NEG_SPEC: Final[DefinitionSpec]
+PY_FLOAT_ABS_SPEC: Final[DefinitionSpec]
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -650,6 +690,46 @@ __all__ = [
     "FLOAT_EQB_SPEC",
     "FLOAT_LEB_SPEC",
     "FLOAT_LTB_SPEC",
+    "PY_INT_SPEC",
+    "PY_INT_TO_INT_SPEC",
+    "PY_INT_OF_INT_SPEC",
+    "PY_INT_ADD_SPEC",
+    "PY_INT_SUB_SPEC",
+    "PY_INT_MUL_SPEC",
+    "PY_INT_DIV_SPEC",
+    "PY_INT_MOD_SPEC",
+    "PY_INT_POW_SPEC",
+    "PY_INT_EQB_SPEC",
+    "PY_INT_LEB_SPEC",
+    "PY_INT_LTB_SPEC",
+    "PY_INT_GEB_SPEC",
+    "PY_INT_GTB_SPEC",
+    "PY_INT_NEQB_SPEC",
+    "PY_INT_NEG_SPEC",
+    "PY_INT_ABS_SPEC",
+    "PY_INT_GCD_SPEC",
+    "PY_INT_LAND_SPEC",
+    "PY_INT_LOR_SPEC",
+    "PY_INT_XOR_SPEC",
+    "PY_INT_SHIFT_LEFT_SPEC",
+    "PY_INT_SHIFT_RIGHT_SPEC",
+    "PY_FLOAT_SPEC",
+    "PY_FLOAT_TO_FLOAT_SPEC",
+    "PY_FLOAT_OF_FLOAT_SPEC",
+    "PY_FLOAT_ADD_SPEC",
+    "PY_FLOAT_SUB_SPEC",
+    "PY_FLOAT_MUL_SPEC",
+    "PY_FLOAT_DIV_SPEC",
+    "PY_FLOAT_FLOOR_DIV_SPEC",
+    "PY_FLOAT_MOD_SPEC",
+    "PY_FLOAT_EQB_SPEC",
+    "PY_FLOAT_LEB_SPEC",
+    "PY_FLOAT_LTB_SPEC",
+    "PY_FLOAT_GEB_SPEC",
+    "PY_FLOAT_GTB_SPEC",
+    "PY_FLOAT_NEQB_SPEC",
+    "PY_FLOAT_NEG_SPEC",
+    "PY_FLOAT_ABS_SPEC",
     # ProofManager class
     "ProofManager",
     # Error classes

@@ -1,20 +1,20 @@
 """PyInt: public-facing Python-integer DSL.
 
-``PyInt`` is a separate class from ``Int`` (``int.py``), not a
-subclass, and neither references the other. Both currently point
-at the one ``Int`` declaration and specification, but they may
-eventually be split into separate declarations: splitting only
-the operations would tangle the dependency reading needed for
-software correspondence. Where the Python reading differs --
-division, modulo, and shifts -- ``PyInt`` calls the
-Python-semantics definitions (``Int.pyDiv`` / ``Int.pyMod`` /
-``Int.pyShiftLeft`` / ``Int.pyShiftRight``), which return
-``Result Int PyException``. The method names carry no ``py``
-prefix: the class name already says which reading is meant.
-The remaining operations agree between the two readings and
-currently call the same definitions, duplicated here rather
-than shared, so a future declaration split is a matter of
-renaming definitions inside this file.
+Software wraps mathematics: ``PyInt`` is its own declaration,
+``PyInt.mk (value : Int)``, wrapping the mathematical ``Int``
+(``int.py``). It is a separate class, not a subclass. The
+surface is the usual one -- ``PyInt(3)``, ``PyInt(Int(3))``,
+``PyInt.lit(3)`` -- while inside, every operation peels the
+wrapper, calls the ``Int`` operation, and wraps the result
+back. Where the Python reading differs -- division, modulo,
+and shifts -- the definitions go through the Python-semantics
+bridges and return ``Result PyInt PyException``. The method
+names carry no ``py`` prefix: the class name already says
+which reading is meant. ``PyInt`` is not primitive, but
+acceleration still fires underneath on the wrapped literals.
+Display shows the wrapper, as in ``PyInt.mk Int(3)``; ``whnf``
+does not evaluate inside the constructor argument, while
+normalization and definitional equality do accelerate.
 """
 from __future__ import annotations
 
@@ -23,86 +23,90 @@ from typing import ClassVar, Self
 
 from ...core import Expr, app, const_, lit
 from ...library import (
-    INT_ABS_SPEC,
-    INT_ADD_SPEC,
-    INT_EQB_SPEC,
-    INT_GCD_SPEC,
-    INT_GEB_SPEC,
-    INT_GTB_SPEC,
-    INT_LAND_SPEC,
-    INT_LEB_SPEC,
-    INT_LOR_SPEC,
-    INT_LTB_SPEC,
-    INT_MUL_SPEC,
-    INT_NEG_SPEC,
-    INT_NEQB_SPEC,
-    INT_POW_SPEC,
-    INT_PY_DIV_SPEC,
-    INT_PY_MOD_SPEC,
-    INT_PY_SHIFT_LEFT_SPEC,
-    INT_PY_SHIFT_RIGHT_SPEC,
-    INT_SPEC,
-    INT_SUB_SPEC,
-    INT_XOR_SPEC,
+    PY_INT_ABS_SPEC,
+    PY_INT_ADD_SPEC,
+    PY_INT_DIV_SPEC,
+    PY_INT_EQB_SPEC,
+    PY_INT_GCD_SPEC,
+    PY_INT_GEB_SPEC,
+    PY_INT_GTB_SPEC,
+    PY_INT_LAND_SPEC,
+    PY_INT_LEB_SPEC,
+    PY_INT_LOR_SPEC,
+    PY_INT_LTB_SPEC,
+    PY_INT_MOD_SPEC,
+    PY_INT_MUL_SPEC,
+    PY_INT_NEG_SPEC,
+    PY_INT_NEQB_SPEC,
+    PY_INT_OF_INT_SPEC,
+    PY_INT_POW_SPEC,
+    PY_INT_SHIFT_LEFT_SPEC,
+    PY_INT_SHIFT_RIGHT_SPEC,
+    PY_INT_SPEC,
+    PY_INT_SUB_SPEC,
+    PY_INT_TO_INT_SPEC,
+    PY_INT_XOR_SPEC,
 )
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 from .bool import Bool
+from .int import Int
 from .nat import Nat
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=INT_SPEC)
+@inductive_type(spec=PY_INT_SPEC)
 class PyInt(Inductive):
     """Immutable wrapper for Python-integer expressions.
 
-    - ``PyInt(3)`` / ``PyInt(-3)``: ordinary constructor form
-      (``Int.ofNat`` / ``Int.negSucc`` over a constructor-form
-      ``Nat``), usable in any environment.
-    - ``PyInt.lit(-3)``: integer literal, which types only where
-      ``Int`` is primitive, as in the standard environment.
-    - ``PyInt("x")``: a variable. ``PyInt(expr)`` wraps an expression.
+    - ``PyInt(3)`` / ``PyInt(-3)``: ``PyInt.mk`` over the
+      ordinary constructor form of ``Int``, usable in any
+      environment. ``PyInt(Int(3))`` and ``PyInt(Int.lit(3))``
+      wrap an ``Int`` value the same way.
+    - ``PyInt.lit(-3)``: ``PyInt.mk`` over an ``Int`` literal,
+      which types only where ``Int`` is primitive, as in the
+      standard environment.
+    - ``PyInt("x")``: a variable. ``PyInt(expr)`` wraps a
+      ``PyInt`` expression.
     """
 
-    OF_NAT_IDX: ClassVar[int] = 0
-    NEG_SUCC_IDX: ClassVar[int] = 1
+    MK_IDX: ClassVar[int] = 0
 
-    def __init__(self, value: int | Expr | str) -> None:
-        """Initialize an integer."""
+    def __init__(self, value: int | Int | Expr | str) -> None:
+        """Initialize a Python integer."""
         if isinstance(value, bool):
             raise TypeError("PyInt does not accept bool.")
         if isinstance(value, int):
-            if value >= 0:
-                expr = PyInt.ofNat(Nat(value)).value
-            else:
-                expr = PyInt.negSucc(Nat(-value - 1)).value
-            value = expr
+            value = PyInt.mk(Int(value)).value
+        elif isinstance(value, Int):
+            value = PyInt.mk(value).value
         super().__init__(value)
 
     @classmethod
     def lit(cls, value: int) -> Self:
-        """Write an Int literal from a Python int.
+        """Write a PyInt literal from a Python int.
 
-        The literal only types in an environment where ``Int`` was
-        registered as primitive through the Int bundle (as in the
-        standard environment). In a non-primitive environment it is
-        an error; there is no fallback to constructor form. Use
-        ``PyInt(value)`` for ordinary constructor-form construction.
+        This is ``PyInt.mk`` over an ``Int`` literal, which only
+        types in an environment where ``Int`` was registered as
+        primitive through the Int bundle (as in the standard
+        environment). In a non-primitive environment it is an
+        error; there is no fallback to constructor form. Use
+        ``PyInt(value)`` for ordinary constructor-form
+        construction.
         """
         if isinstance(value, bool) or not isinstance(value, int):
             raise TypeError("PyInt.lit expects a Python int.")
-        return cls(lit(value, as_="Int"))
+        return cls.mk(lit(value, as_="Int"))
 
     @classmethod
     def literal(cls, value: int) -> Self:
-        """Write an Int literal; alias of ``lit``."""
+        """Write a PyInt literal; alias of ``lit``."""
         return cls.lit(value)
 
-    # ``declare`` is inherited from ``Inductive``: it registers the
-    # ordinary, non-primitive ``Int`` from ``INT_SPEC``. Primitive
-    # ``Int`` is only available by naming the bundle separately,
-    # ``environment(primitives=[INT_PRIMITIVE])``; a specification
-    # carries no primitive information.
+    # ``declare`` is inherited from ``Inductive``: it registers
+    # the ordinary ``PyInt`` wrapper from ``PY_INT_SPEC``. The
+    # wrapper accompanies the Int bundle; it is not primitive,
+    # and a specification carries no primitive information.
 
     @classmethod
     def _binary(cls, name: str, a: Inductive | Expr, b: Inductive | Expr) -> Expr:
@@ -122,149 +126,155 @@ class PyInt(Inductive):
         )
 
     @classmethod
-    def ofNat(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
-        """Construct Int.ofNat n, the non-negative integer n."""
+    def mk(cls, value: Int | Expr) -> Self:
+        """Construct PyInt.mk value, wrapping an Int expression."""
         env = cls.env()
         return cls(
             app(
                 const_(
-                    cls.constructor_name(cls.OF_NAT_IDX),
+                    cls.constructor_name(cls.MK_IDX),
                     env=env if env is not None else STANDARD_ENV,
                 ),
-                cls.to_expr(n),
+                cls.to_expr(value),
             )
         )
+
+    @classmethod
+    def ofNat(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
+        """Construct PyInt.mk (Int.ofNat n), the non-negative n."""
+        return cls.mk(Int.ofNat(n))
 
     @classmethod
     def negSucc(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
-        """Construct Int.negSucc n, the integer -(n + 1)."""
-        env = cls.env()
-        return cls(
-            app(
-                const_(
-                    cls.constructor_name(cls.NEG_SUCC_IDX),
-                    env=env if env is not None else STANDARD_ENV,
-                ),
-                cls.to_expr(n),
-            )
-        )
+        """Construct PyInt.mk (Int.negSucc n), the integer -(n + 1)."""
+        return cls.mk(Int.negSucc(n))
+
+    @classmethod
+    def toInt(cls, a: PyInt | Expr) -> Int:  # noqa: N802 - named after the definition
+        """Construct PyInt.toInt a, peeling to the mathematical Int."""
+        return Int(cls._unary(PY_INT_TO_INT_SPEC.name, a))
+
+    @classmethod
+    def ofInt(cls, value: Int | Expr) -> Self:  # noqa: N802 - named after the definition
+        """Construct PyInt.ofInt value, wrapping a mathematical Int."""
+        return cls(cls._unary(PY_INT_OF_INT_SPEC.name, value))
 
     @classmethod
     def add(cls, a: PyInt | Expr, b: PyInt | Expr) -> Self:
-        """Construct Int.add a b."""
-        return cls(cls._binary(INT_ADD_SPEC.name, a, b))
+        """Construct PyInt.add a b."""
+        return cls(cls._binary(PY_INT_ADD_SPEC.name, a, b))
 
     @classmethod
     def sub(cls, a: PyInt | Expr, b: PyInt | Expr) -> Self:
-        """Construct Int.sub a b."""
-        return cls(cls._binary(INT_SUB_SPEC.name, a, b))
+        """Construct PyInt.sub a b."""
+        return cls(cls._binary(PY_INT_SUB_SPEC.name, a, b))
 
     @classmethod
     def mul(cls, a: PyInt | Expr, b: PyInt | Expr) -> Self:
-        """Construct Int.mul a b."""
-        return cls(cls._binary(INT_MUL_SPEC.name, a, b))
+        """Construct PyInt.mul a b."""
+        return cls(cls._binary(PY_INT_MUL_SPEC.name, a, b))
 
     @classmethod
     def div(cls, a: PyInt | Expr, b: PyInt | Expr) -> Expr:
-        """Construct Int.pyDiv a b, returning Result Int PyException.
+        """Construct PyInt.div a b, returning Result PyInt PyException.
 
         Python raises on a zero divisor, so the result is the
         ``Result`` expression, not a ``PyInt``.
         """
-        return cls._binary(INT_PY_DIV_SPEC.name, a, b)
+        return cls._binary(PY_INT_DIV_SPEC.name, a, b)
 
     @classmethod
     def mod(cls, a: PyInt | Expr, b: PyInt | Expr) -> Expr:
-        """Construct Int.pyMod a b, returning Result Int PyException."""
-        return cls._binary(INT_PY_MOD_SPEC.name, a, b)
+        """Construct PyInt.mod a b, returning Result PyInt PyException."""
+        return cls._binary(PY_INT_MOD_SPEC.name, a, b)
 
     @classmethod
     def pow(cls, a: PyInt | Expr, n: Nat | Expr) -> Self:
-        """Construct Int.pow a n, with a Nat exponent.
+        """Construct PyInt.pow a n, with a Nat exponent.
 
         Python ``**`` with a negative exponent returns a
         ``float``, so there is no Python-reading power inside
-        ``Int``; the exponent stays a ``Nat``.
+        ``PyInt``; the exponent stays a ``Nat``.
         """
-        return cls(cls._binary(INT_POW_SPEC.name, a, n))
+        return cls(cls._binary(PY_INT_POW_SPEC.name, a, n))
 
     @classmethod
     def eqb(cls, a: PyInt | Expr, b: PyInt | Expr) -> Bool:
-        """Construct Int.eqb a b."""
-        return Bool(cls._binary(INT_EQB_SPEC.name, a, b))
+        """Construct PyInt.eqb a b."""
+        return Bool(cls._binary(PY_INT_EQB_SPEC.name, a, b))
 
     @classmethod
     def leb(cls, a: PyInt | Expr, b: PyInt | Expr) -> Bool:
-        """Construct Int.leb a b."""
-        return Bool(cls._binary(INT_LEB_SPEC.name, a, b))
+        """Construct PyInt.leb a b."""
+        return Bool(cls._binary(PY_INT_LEB_SPEC.name, a, b))
 
     @classmethod
     def ltb(cls, a: PyInt | Expr, b: PyInt | Expr) -> Bool:
-        """Construct Int.ltb a b."""
-        return Bool(cls._binary(INT_LTB_SPEC.name, a, b))
+        """Construct PyInt.ltb a b."""
+        return Bool(cls._binary(PY_INT_LTB_SPEC.name, a, b))
 
     @classmethod
     def geb(cls, a: PyInt | Expr, b: PyInt | Expr) -> Bool:
-        """Construct Int.geb a b."""
-        return Bool(cls._binary(INT_GEB_SPEC.name, a, b))
+        """Construct PyInt.geb a b."""
+        return Bool(cls._binary(PY_INT_GEB_SPEC.name, a, b))
 
     @classmethod
     def gtb(cls, a: PyInt | Expr, b: PyInt | Expr) -> Bool:
-        """Construct Int.gtb a b."""
-        return Bool(cls._binary(INT_GTB_SPEC.name, a, b))
+        """Construct PyInt.gtb a b."""
+        return Bool(cls._binary(PY_INT_GTB_SPEC.name, a, b))
 
     @classmethod
     def neqb(cls, a: PyInt | Expr, b: PyInt | Expr) -> Bool:
-        """Construct Int.neqb a b."""
-        return Bool(cls._binary(INT_NEQB_SPEC.name, a, b))
+        """Construct PyInt.neqb a b."""
+        return Bool(cls._binary(PY_INT_NEQB_SPEC.name, a, b))
 
     @classmethod
     def neg(cls, a: PyInt | Expr) -> Self:
-        """Construct Int.neg a."""
-        return cls(cls._unary(INT_NEG_SPEC.name, a))
+        """Construct PyInt.neg a."""
+        return cls(cls._unary(PY_INT_NEG_SPEC.name, a))
 
     @classmethod
     def abs(cls, a: PyInt | Expr) -> Self:
-        """Construct Int.abs a, a non-negative Int."""
-        return cls(cls._unary(INT_ABS_SPEC.name, a))
+        """Construct PyInt.abs a, a non-negative Int."""
+        return cls(cls._unary(PY_INT_ABS_SPEC.name, a))
 
     @classmethod
     def gcd(cls, a: PyInt | Expr, b: PyInt | Expr) -> Self:
-        """Construct Int.gcd a b, a non-negative Int."""
-        return cls(cls._binary(INT_GCD_SPEC.name, a, b))
+        """Construct PyInt.gcd a b, a non-negative Int."""
+        return cls(cls._binary(PY_INT_GCD_SPEC.name, a, b))
 
     @classmethod
     def land(cls, a: PyInt | Expr, b: PyInt | Expr) -> Self:
-        """Construct Int.land a b."""
-        return cls(cls._binary(INT_LAND_SPEC.name, a, b))
+        """Construct PyInt.land a b."""
+        return cls(cls._binary(PY_INT_LAND_SPEC.name, a, b))
 
     @classmethod
     def lor(cls, a: PyInt | Expr, b: PyInt | Expr) -> Self:
-        """Construct Int.lor a b."""
-        return cls(cls._binary(INT_LOR_SPEC.name, a, b))
+        """Construct PyInt.lor a b."""
+        return cls(cls._binary(PY_INT_LOR_SPEC.name, a, b))
 
     @classmethod
     def xor(cls, a: PyInt | Expr, b: PyInt | Expr) -> Self:
-        """Construct Int.xor a b."""
-        return cls(cls._binary(INT_XOR_SPEC.name, a, b))
+        """Construct PyInt.xor a b."""
+        return cls(cls._binary(PY_INT_XOR_SPEC.name, a, b))
 
     @classmethod
     def shiftLeft(cls, a: PyInt | Expr, n: PyInt | Expr) -> Expr:  # noqa: N802 - named after the definition
-        """Construct Int.pyShiftLeft a n, with an Int shift amount.
+        """Construct PyInt.shiftLeft a n, with a PyInt shift amount.
 
-        Returns ``Result Int PyException``; a negative shift count
+        Returns ``Result PyInt PyException``; a negative shift count
         is the ``PyException.valueError`` result.
         """
-        return cls._binary(INT_PY_SHIFT_LEFT_SPEC.name, a, n)
+        return cls._binary(PY_INT_SHIFT_LEFT_SPEC.name, a, n)
 
     @classmethod
     def shiftRight(cls, a: PyInt | Expr, n: PyInt | Expr) -> Expr:  # noqa: N802 - named after the definition
-        """Construct Int.pyShiftRight a n, with an Int shift amount.
+        """Construct PyInt.shiftRight a n, with a PyInt shift amount.
 
-        Returns ``Result Int PyException``; a negative shift count
+        Returns ``Result PyInt PyException``; a negative shift count
         is the ``PyException.valueError`` result.
         """
-        return cls._binary(INT_PY_SHIFT_RIGHT_SPEC.name, a, n)
+        return cls._binary(PY_INT_SHIFT_RIGHT_SPEC.name, a, n)
 
     def __add__(self, other: PyInt | Expr) -> PyInt:
         """Allow `a + b` syntax in Python DSL."""
@@ -279,11 +289,11 @@ class PyInt(Inductive):
         return PyInt.mul(self, other)
 
     def __floordiv__(self, other: PyInt | Expr) -> Expr:
-        """Allow `a // b` syntax (Int.pyDiv, a Result expression)."""
+        """Allow `a // b` syntax (PyInt.div, a Result expression)."""
         return PyInt.div(self, other)
 
     def __mod__(self, other: PyInt | Expr) -> Expr:
-        """Allow `a % b` syntax (Int.pyMod, a Result expression)."""
+        """Allow `a % b` syntax (PyInt.mod, a Result expression)."""
         return PyInt.mod(self, other)
 
     def __pow__(self, other: Nat | Expr) -> PyInt:
@@ -291,31 +301,31 @@ class PyInt(Inductive):
         return PyInt.pow(self, other)
 
     def __neg__(self) -> PyInt:
-        """Allow `-a` syntax (Int.neg) in Python DSL."""
+        """Allow `-a` syntax (PyInt.neg) in Python DSL."""
         return PyInt.neg(self)
 
     def __abs__(self) -> PyInt:
-        """Allow `abs(a)` syntax (Int.abs) in Python DSL."""
+        """Allow `abs(a)` syntax (PyInt.abs) in Python DSL."""
         return PyInt.abs(self)
 
     def __and__(self, other: PyInt | Expr) -> PyInt:
-        """Allow `a & b` syntax (Int.land) in Python DSL."""
+        """Allow `a & b` syntax (PyInt.land) in Python DSL."""
         return PyInt.land(self, other)
 
     def __or__(self, other: PyInt | Expr) -> PyInt:
-        """Allow `a | b` syntax (Int.lor) in Python DSL."""
+        """Allow `a | b` syntax (PyInt.lor) in Python DSL."""
         return PyInt.lor(self, other)
 
     def __xor__(self, other: PyInt | Expr) -> PyInt:
-        """Allow `a ^ b` syntax (Int.xor) in Python DSL."""
+        """Allow `a ^ b` syntax (PyInt.xor) in Python DSL."""
         return PyInt.xor(self, other)
 
     def __lshift__(self, other: PyInt | Expr) -> Expr:
-        """Allow `a << n` syntax (Int.pyShiftLeft, a Result)."""
+        """Allow `a << n` syntax (PyInt.shiftLeft, a Result)."""
         return PyInt.shiftLeft(self, other)
 
     def __rshift__(self, other: PyInt | Expr) -> Expr:
-        """Allow `a >> n` syntax (Int.pyShiftRight, a Result)."""
+        """Allow `a >> n` syntax (PyInt.shiftRight, a Result)."""
         return PyInt.shiftRight(self, other)
 
 

@@ -1,16 +1,20 @@
 """PyFloat: public-facing Python-float DSL.
 
-``PyFloat`` is a separate class from ``Float`` (``float.py``),
-not a subclass, and neither references the other. Both
-currently point at the one ``Float`` declaration and
-specification, but they may eventually be split into separate
-declarations: splitting only the operations would tangle the
-dependency reading needed for software correspondence. Since
-the ``Float`` definitions already carry the Python reading,
-every operation currently calls the same definition as
-``Float``, duplicated here rather than shared, so a future
-declaration split is a matter of renaming definitions inside
-this file.
+Software wraps mathematics: ``PyFloat`` is its own
+declaration, ``PyFloat.mk (value : Float)``, wrapping the
+mathematical ``Float`` (``float.py``). It is a separate class,
+not a subclass. The surface is the usual one --
+``PyFloat(1.5)``, ``PyFloat(Float(1.5))``, ``PyFloat.lit(1.5)``
+-- while inside, every operation peels the wrapper, calls the
+``Float`` operation, and wraps the result back. The ``Float``
+definitions already follow Python semantics, so
+``PyFloat.div`` / ``PyFloat.floorDiv`` / ``PyFloat.mod``
+return ``Result PyFloat PyException``. ``PyFloat`` is not
+primitive, but acceleration still fires underneath on the
+wrapped literals. Display shows the wrapper, as in
+``PyFloat.mk Float(1.5)``; ``whnf`` does not evaluate inside
+the constructor argument, while normalization and
+definitional equality do accelerate.
 """
 from __future__ import annotations
 
@@ -19,83 +23,89 @@ from typing import ClassVar, Self
 
 from ...core import Expr, app, const_, lit
 from ...library import (
-    FLOAT_ABS_SPEC,
-    FLOAT_ADD_SPEC,
-    FLOAT_DIV_SPEC,
-    FLOAT_EQB_SPEC,
-    FLOAT_FLOOR_DIV_SPEC,
-    FLOAT_GEB_SPEC,
-    FLOAT_GTB_SPEC,
-    FLOAT_LEB_SPEC,
-    FLOAT_LTB_SPEC,
-    FLOAT_MOD_SPEC,
-    FLOAT_MUL_SPEC,
-    FLOAT_NEG_SPEC,
-    FLOAT_NEQB_SPEC,
-    FLOAT_SPEC,
-    FLOAT_SUB_SPEC,
+    PY_FLOAT_ABS_SPEC,
+    PY_FLOAT_ADD_SPEC,
+    PY_FLOAT_DIV_SPEC,
+    PY_FLOAT_EQB_SPEC,
+    PY_FLOAT_FLOOR_DIV_SPEC,
+    PY_FLOAT_GEB_SPEC,
+    PY_FLOAT_GTB_SPEC,
+    PY_FLOAT_LEB_SPEC,
+    PY_FLOAT_LTB_SPEC,
+    PY_FLOAT_MOD_SPEC,
+    PY_FLOAT_MUL_SPEC,
+    PY_FLOAT_NEG_SPEC,
+    PY_FLOAT_NEQB_SPEC,
+    PY_FLOAT_OF_FLOAT_SPEC,
+    PY_FLOAT_SPEC,
+    PY_FLOAT_SUB_SPEC,
+    PY_FLOAT_TO_FLOAT_SPEC,
 )
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 from .bool import Bool
-from .nat import Nat
+from .float import Float
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=FLOAT_SPEC)
+@inductive_type(spec=PY_FLOAT_SPEC)
 class PyFloat(Inductive):
     """Immutable wrapper for Python-float expressions.
 
-    - ``PyFloat(1.5)``: a Float literal (the constructor
-      ``Float.mk`` takes the binary64 fields -- sign, exponent,
-      fraction -- so a value is not built in constructor form).
-      The literal types only where ``Float`` is primitive, as in
-      the standard environment. ``PyFloat.lit(1.5)`` is the same.
-    - ``PyFloat("x")``: a variable. ``PyFloat(expr)`` wraps an
+    - ``PyFloat(1.5)``: ``PyFloat.mk`` over a ``Float`` literal
+      (the ``Float`` constructor takes the binary64 fields, so
+      a value is not built in constructor form). The literal
+      types only where ``Float`` is primitive, as in the
+      standard environment. ``PyFloat.lit(1.5)`` is the same,
+      and ``PyFloat(Float(1.5))`` wraps a ``Float`` value.
+    - ``PyFloat("x")``: a variable. ``PyFloat(expr)`` wraps a
+      ``PyFloat`` expression.
+    - ``PyFloat.mk(value)``: constructor form over a ``Float``
       expression.
-    - ``PyFloat.mk(sign, exponent, fraction)``: constructor form
-      from the binary64 fields.
 
     There is no ``**`` operator: no power definition exists for
-    ``Float`` yet.
+    ``PyFloat`` yet.
     """
 
     MK_IDX: ClassVar[int] = 0
 
-    def __init__(self, value: float | Expr | str) -> None:
-        """Initialize a float."""
+    def __init__(self, value: float | Float | Expr | str) -> None:
+        """Initialize a Python float."""
         if isinstance(value, float):
-            value = lit(value, as_="Float")
+            value = PyFloat.mk(lit(value, as_="Float")).value
+        elif isinstance(value, Float):
+            value = PyFloat.mk(value).value
         elif not isinstance(value, (Expr, str)):
             raise TypeError(
-                "PyFloat expects a Python float, a variable name, or "
-                f"an Expr, got {type(value).__name__}."
+                "PyFloat expects a Python float, a Float, a variable "
+                f"name, or an Expr, got {type(value).__name__}."
             )
         super().__init__(value)
 
     @classmethod
     def lit(cls, value: float) -> Self:
-        """Write a Float literal from a Python float.
+        """Write a PyFloat literal from a Python float.
 
-        The literal only types in an environment where ``Float``
-        was registered as primitive through the Float bundle (as
-        in the standard environment). In a non-primitive
+        This is ``PyFloat.mk`` over a ``Float`` literal, which
+        only types in an environment where ``Float`` was
+        registered as primitive through the Float bundle (as in
+        the standard environment). In a non-primitive
         environment it is an error.
         """
         if not isinstance(value, float):
             raise TypeError("PyFloat.lit expects a Python float.")
-        return cls(lit(value, as_="Float"))
+        return cls.mk(lit(value, as_="Float"))
 
     @classmethod
     def literal(cls, value: float) -> Self:
-        """Write a Float literal; alias of ``lit``."""
+        """Write a PyFloat literal; alias of ``lit``."""
         return cls.lit(value)
 
-    # ``declare`` is inherited from ``Inductive``: it registers the
-    # ordinary, non-primitive ``Float`` from ``FLOAT_SPEC``.
-    # Primitive ``Float`` is only available by naming the bundle
-    # separately, ``environment(primitives=[FLOAT_PRIMITIVE])``; a
-    # specification carries no primitive information.
+    # ``declare`` is inherited from ``Inductive``: it registers
+    # the ordinary ``PyFloat`` wrapper from ``PY_FLOAT_SPEC``.
+    # The wrapper accompanies the Float bundle; it is not
+    # primitive, and a specification carries no primitive
+    # information.
 
     @classmethod
     def _binary(cls, name: str, a: Inductive | Expr, b: Inductive | Expr) -> Expr:
@@ -115,13 +125,8 @@ class PyFloat(Inductive):
         )
 
     @classmethod
-    def mk(
-        cls,
-        sign: Bool | Expr,
-        exponent: Nat | Expr,
-        fraction: Nat | Expr,
-    ) -> Self:
-        """Construct Float.mk sign exponent fraction (binary64 fields)."""
+    def mk(cls, value: Float | Expr) -> Self:
+        """Construct PyFloat.mk value, wrapping a Float expression."""
         env = cls.env()
         return cls(
             app(
@@ -129,88 +134,96 @@ class PyFloat(Inductive):
                     cls.constructor_name(cls.MK_IDX),
                     env=env if env is not None else STANDARD_ENV,
                 ),
-                cls.to_expr(sign),
-                cls.to_expr(exponent),
-                cls.to_expr(fraction),
+                cls.to_expr(value),
             )
         )
 
     @classmethod
+    def toFloat(cls, a: PyFloat | Expr) -> Float:  # noqa: N802 - named after the definition
+        """Construct PyFloat.toFloat a, peeling to the mathematical Float."""
+        return Float(cls._unary(PY_FLOAT_TO_FLOAT_SPEC.name, a))
+
+    @classmethod
+    def ofFloat(cls, value: Float | Expr) -> Self:  # noqa: N802 - named after the definition
+        """Construct PyFloat.ofFloat value, wrapping a mathematical Float."""
+        return cls(cls._unary(PY_FLOAT_OF_FLOAT_SPEC.name, value))
+
+    @classmethod
     def add(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Self:
-        """Construct Float.add a b."""
-        return cls(cls._binary(FLOAT_ADD_SPEC.name, a, b))
+        """Construct PyFloat.add a b."""
+        return cls(cls._binary(PY_FLOAT_ADD_SPEC.name, a, b))
 
     @classmethod
     def sub(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Self:
-        """Construct Float.sub a b."""
-        return cls(cls._binary(FLOAT_SUB_SPEC.name, a, b))
+        """Construct PyFloat.sub a b."""
+        return cls(cls._binary(PY_FLOAT_SUB_SPEC.name, a, b))
 
     @classmethod
     def mul(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Self:
-        """Construct Float.mul a b."""
-        return cls(cls._binary(FLOAT_MUL_SPEC.name, a, b))
+        """Construct PyFloat.mul a b."""
+        return cls(cls._binary(PY_FLOAT_MUL_SPEC.name, a, b))
 
     @classmethod
     def div(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Expr:
-        """Construct Float.div a b, returning Result Float PyException."""
-        return cls._binary(FLOAT_DIV_SPEC.name, a, b)
+        """Construct PyFloat.div a b, returning Result PyFloat PyException."""
+        return cls._binary(PY_FLOAT_DIV_SPEC.name, a, b)
 
     @classmethod
     def floorDiv(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Expr:  # noqa: N802
-        """Construct Float.floorDiv a b (Python ``a // b``), a Result."""
-        return cls._binary(FLOAT_FLOOR_DIV_SPEC.name, a, b)
+        """Construct PyFloat.floorDiv a b (Python ``a // b``), a Result."""
+        return cls._binary(PY_FLOAT_FLOOR_DIV_SPEC.name, a, b)
 
     @classmethod
     def mod(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Expr:
-        """Construct Float.mod a b (Python ``a % b``), a Result."""
-        return cls._binary(FLOAT_MOD_SPEC.name, a, b)
+        """Construct PyFloat.mod a b (Python ``a % b``), a Result."""
+        return cls._binary(PY_FLOAT_MOD_SPEC.name, a, b)
 
     @classmethod
     def eqb(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Bool:
-        """Construct Float.eqb a b (NaN compares unequal, -0.0 = 0.0)."""
-        return Bool(cls._binary(FLOAT_EQB_SPEC.name, a, b))
+        """Construct PyFloat.eqb a b (NaN compares unequal, -0.0 = 0.0)."""
+        return Bool(cls._binary(PY_FLOAT_EQB_SPEC.name, a, b))
 
     @classmethod
     def leb(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Bool:
-        """Construct Float.leb a b (every NaN comparison is false)."""
-        return Bool(cls._binary(FLOAT_LEB_SPEC.name, a, b))
+        """Construct PyFloat.leb a b (every NaN comparison is false)."""
+        return Bool(cls._binary(PY_FLOAT_LEB_SPEC.name, a, b))
 
     @classmethod
     def ltb(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Bool:
-        """Construct Float.ltb a b (every NaN comparison is false)."""
-        return Bool(cls._binary(FLOAT_LTB_SPEC.name, a, b))
+        """Construct PyFloat.ltb a b (every NaN comparison is false)."""
+        return Bool(cls._binary(PY_FLOAT_LTB_SPEC.name, a, b))
 
     @classmethod
     def geb(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Bool:
-        """Construct Float.geb a b (NaN compares false, -0.0 >= 0.0)."""
-        return Bool(cls._binary(FLOAT_GEB_SPEC.name, a, b))
+        """Construct PyFloat.geb a b (NaN compares false, -0.0 >= 0.0)."""
+        return Bool(cls._binary(PY_FLOAT_GEB_SPEC.name, a, b))
 
     @classmethod
     def gtb(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Bool:
-        """Construct Float.gtb a b (NaN compares false, -0.0 > 0.0 is false)."""
-        return Bool(cls._binary(FLOAT_GTB_SPEC.name, a, b))
+        """Construct PyFloat.gtb a b (NaN compares false, -0.0 > 0.0 is false)."""
+        return Bool(cls._binary(PY_FLOAT_GTB_SPEC.name, a, b))
 
     @classmethod
     def neqb(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Bool:
-        """Construct Float.neqb a b (NaN is unequal, -0.0 != 0.0 is false)."""
-        return Bool(cls._binary(FLOAT_NEQB_SPEC.name, a, b))
+        """Construct PyFloat.neqb a b (NaN is unequal, -0.0 != 0.0 is false)."""
+        return Bool(cls._binary(PY_FLOAT_NEQB_SPEC.name, a, b))
 
     @classmethod
     def neg(cls, a: PyFloat | Expr) -> Self:
-        """Construct Float.neg a (sign bit flipped, NaN included)."""
-        return cls(cls._unary(FLOAT_NEG_SPEC.name, a))
+        """Construct PyFloat.neg a (sign bit flipped, NaN included)."""
+        return cls(cls._unary(PY_FLOAT_NEG_SPEC.name, a))
 
     @classmethod
     def abs(cls, a: PyFloat | Expr) -> Self:
-        """Construct Float.abs a (sign bit cleared, NaN included)."""
-        return cls(cls._unary(FLOAT_ABS_SPEC.name, a))
+        """Construct PyFloat.abs a (sign bit cleared, NaN included)."""
+        return cls(cls._unary(PY_FLOAT_ABS_SPEC.name, a))
 
     def __neg__(self) -> PyFloat:
-        """Allow `-a` syntax (Float.neg) in Python DSL."""
+        """Allow `-a` syntax (PyFloat.neg) in Python DSL."""
         return PyFloat.neg(self)
 
     def __abs__(self) -> PyFloat:
-        """Allow `abs(a)` syntax (Float.abs) in Python DSL."""
+        """Allow `abs(a)` syntax (PyFloat.abs) in Python DSL."""
         return PyFloat.abs(self)
 
     def __add__(self, other: PyFloat | Expr) -> PyFloat:
@@ -226,15 +239,15 @@ class PyFloat(Inductive):
         return PyFloat.mul(self, other)
 
     def __truediv__(self, other: PyFloat | Expr) -> Expr:
-        """Allow `a / b` syntax (Float.div, a Result expression)."""
+        """Allow `a / b` syntax (PyFloat.div, a Result expression)."""
         return PyFloat.div(self, other)
 
     def __floordiv__(self, other: PyFloat | Expr) -> Expr:
-        """Allow `a // b` syntax (Float.floorDiv, a Result expression)."""
+        """Allow `a // b` syntax (PyFloat.floorDiv, a Result expression)."""
         return PyFloat.floorDiv(self, other)
 
     def __mod__(self, other: PyFloat | Expr) -> Expr:
-        """Allow `a % b` syntax (Float.mod, a Result expression)."""
+        """Allow `a % b` syntax (PyFloat.mod, a Result expression)."""
         return PyFloat.mod(self, other)
 
 

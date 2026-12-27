@@ -1,6 +1,8 @@
 //! The Int primitive bundle.
 
-use crate::builders::preset::{bool_, eq, exists, int, list, nat, py_exception, result, string};
+use crate::builders::preset::{
+    bool_, eq, exists, int, list, nat, py_exception, py_int, result, string,
+};
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
 
@@ -10,7 +12,10 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// primitive marks as in their own bundles: `Int` constructors carry
 /// `Nat` magnitudes, and the zero-division error carries a `String`
 /// literal message. `Result` and `PyException` accompany as ordinary
-/// declarations.
+/// declarations, as does the software wrapper `PyInt`
+/// (`PyInt.mk (value : Int)`) with its operations: software wraps
+/// mathematics, so `PyInt` is its own declaration, not primitive,
+/// peeling to the primitive `Int` operations underneath.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
@@ -73,5 +78,28 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(int::INT_SHIFT_RIGHT_SPEC.clone(), true),
         definition(int::INT_PY_SHIFT_LEFT_SPEC.clone(), true),
         definition(int::INT_PY_SHIFT_RIGHT_SPEC.clone(), true),
+        inductive(py_int::PY_INT_SPEC.clone(), false),
+        definition(py_int::PY_INT_TO_INT_SPEC.clone(), false),
+        definition(py_int::PY_INT_OF_INT_SPEC.clone(), false),
+        definition(py_int::PY_INT_ADD_SPEC.clone(), false),
+        definition(py_int::PY_INT_SUB_SPEC.clone(), false),
+        definition(py_int::PY_INT_MUL_SPEC.clone(), false),
+        definition(py_int::PY_INT_EQB_SPEC.clone(), false),
+        definition(py_int::PY_INT_LEB_SPEC.clone(), false),
+        definition(py_int::PY_INT_LTB_SPEC.clone(), false),
+        definition(py_int::PY_INT_GEB_SPEC.clone(), false),
+        definition(py_int::PY_INT_GTB_SPEC.clone(), false),
+        definition(py_int::PY_INT_NEQB_SPEC.clone(), false),
+        definition(py_int::PY_INT_GCD_SPEC.clone(), false),
+        definition(py_int::PY_INT_LAND_SPEC.clone(), false),
+        definition(py_int::PY_INT_LOR_SPEC.clone(), false),
+        definition(py_int::PY_INT_XOR_SPEC.clone(), false),
+        definition(py_int::PY_INT_POW_SPEC.clone(), false),
+        definition(py_int::PY_INT_NEG_SPEC.clone(), false),
+        definition(py_int::PY_INT_ABS_SPEC.clone(), false),
+        definition(py_int::PY_INT_DIV_SPEC.clone(), false),
+        definition(py_int::PY_INT_MOD_SPEC.clone(), false),
+        definition(py_int::PY_INT_SHIFT_LEFT_SPEC.clone(), false),
+        definition(py_int::PY_INT_SHIFT_RIGHT_SPEC.clone(), false),
     ]
 }
