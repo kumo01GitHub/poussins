@@ -1,6 +1,6 @@
 //! The Float primitive bundle.
 
-use crate::builders::preset::{bool_, float, py_exception, result};
+use crate::builders::preset::{bool_, float, py_exception, py_float, result};
 use crate::builders::primitive::string;
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
@@ -11,8 +11,11 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// the zero-division error carries a `String` literal message)
 /// and adds `Bool`, `Result`, and `PyException` as ordinary
 /// declarations. The reference-model helper definitions accompany
-/// as ordinary declarations. This bundle is not part of the
-/// standard environment; it is enabled only by naming it.
+/// as ordinary declarations, as does the software wrapper
+/// `PyFloat` (`PyFloat.mk (value : Float)`) with its operations:
+/// software wraps mathematics, so `PyFloat` is its own
+/// declaration, not primitive, peeling to the primitive `Float`
+/// operations underneath.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     let mut entries = string::bundle();
     entries.push(inductive(bool_::BOOL_SPEC.clone(), false));
@@ -43,6 +46,45 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(float::FLOAT_ADD_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_SUB_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_MUL_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_EQB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_LTB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_LEB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_GEB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_GTB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_NEQB_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_NEG_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_ABS_SPEC.clone(), true));
+    // Helpers for division, floor division, and modulo. The
+    // floor stage is defined through the comparison and
+    // arithmetic operations above, so it registers after them.
+    for spec in [
+        &*float::FLOAT_REMAINDER_ALIGNED_SPEC,
+        &*float::FLOAT_REMAINDER_FINITE_SPEC,
+        &*float::FLOAT_FMOD_SPEC,
+        &*float::FLOAT_DIV_VALUE_SPEC,
+        &*float::FLOAT_FLOOR_ADJUST_SPEC,
+    ] {
+        entries.push(definition(spec.clone(), false));
+    }
     entries.push(definition(float::FLOAT_DIV_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_FLOOR_DIV_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_MOD_SPEC.clone(), true));
+    entries.push(inductive(py_float::PY_FLOAT_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_TO_FLOAT_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_OF_FLOAT_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_ADD_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_SUB_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_MUL_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_EQB_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_LEB_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_LTB_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_GEB_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_GTB_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_NEQB_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_NEG_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_ABS_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_DIV_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_FLOOR_DIV_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_MOD_SPEC.clone(), false));
     entries
 }
