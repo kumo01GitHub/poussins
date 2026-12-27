@@ -1,7 +1,6 @@
 """Mixin class providing method-style tactic access for Theorems."""
 from __future__ import annotations
 
-import contextvars
 import functools
 import logging
 from abc import ABC
@@ -54,24 +53,17 @@ from .prop import Prop
 
 type ExprLike = Expr | Prop | Inductive | str
 
-# Innermost open transaction id per ProofManager (by identity), for the
-# current execution context. A nested tactic call passes the id as the
-# parent, making the nesting explicit to the session; a tactic on a
-# different manager starts its own outermost transaction.
-_current_transaction_ids: contextvars.ContextVar[dict[int, int] | None] = (
-    contextvars.ContextVar("poussins_transaction_ids", default=None)
-)
-
-
 def log_tactic[**TacticParams](
     func: Callable[Concatenate[TacticMixin, TacticParams], None],
 ) -> Callable[Concatenate[TacticMixin, TacticParams], None]:
     """Run a tactic method as one transaction, with execution logging.
 
-    One tactic execution appends exactly one history entry on success, and
-    leaves the proof state unchanged on failure, however many manager
-    transitions the tactic performs internally. Nested tactic method calls
-    nest as savepoints inside the outermost transaction.
+    The tactic runs in a transaction node whose working snapshot is not on
+    the proof history: however many manager transitions the tactic performs
+    internally, success appends exactly one history entry (or folds into
+    the parent transaction when nested), and failure discards the node,
+    leaving the proof state unchanged. Nested tactic method calls branch
+    child nodes off the current node.
     """
 
     @functools.wraps(func)
@@ -86,20 +78,13 @@ def log_tactic[**TacticParams](
             args,
             kwargs,
         )
-        transaction_ids = dict(_current_transaction_ids.get() or {})
-        parent_transaction_id = transaction_ids.get(id(self.manager))
-        transaction_id = self.manager.begin(parent_transaction_id)
-        transaction_ids[id(self.manager)] = transaction_id
-        reset = _current_transaction_ids.set(transaction_ids)
+        transaction_id = self.manager.begin(self.manager.current_transaction_id)
         try:
-            try:
-                result = func(self, *args, **kwargs)
-            except BaseException:
-                self.manager.rollback(transaction_id)
-                raise
-            self.manager.commit(transaction_id)
-        finally:
-            _current_transaction_ids.reset(reset)
+            result = func(self, *args, **kwargs)
+        except BaseException:
+            self.manager.rollback(transaction_id)
+            raise
+        self.manager.commit(transaction_id)
         if self.logger.isEnabledFor(logging.INFO):
             current_goal = self.manager.current_goal()
             if current_goal is None:

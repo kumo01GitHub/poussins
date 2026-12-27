@@ -1,7 +1,8 @@
 //! Proof manager coordinating `Session` and `engine` transitions for
 //! interactive proof construction.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread::{self, ThreadId};
 
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -28,25 +29,64 @@ fn read_env(
         .map_err(|_| PyRuntimeError::new_err("Environment read lock poisoned"))
 }
 
-/// Interactive proof session manager owning [`Session`] history and driving
-/// validated state transitions via `engine` against a shared [`Environment`].
+/// Handle onto a shared [`Session`], driving validated state transitions
+/// via `engine` against a shared [`Environment`].
+///
+/// The handle remembers which transaction node it is currently in (if any);
+/// transitions rewrite that node's working snapshot. Cloning the handle
+/// shares the session and inherits the current node, so parallel trial is
+/// several handles branching child nodes off the same parent line. A handle
+/// binds to the first thread that mutates through it; mutating through the
+/// same handle from another thread is rejected (clone the handle instead).
 #[pyclass(name = "ProofManager", module = "poussins._core")]
 pub struct ProofManager {
-    session: Session,
+    session: Arc<Mutex<Session>>,
     env: Arc<RwLock<Environment>>,
+    current_transaction_id: Option<u64>,
+    owner: Option<ThreadId>,
 }
 
 impl ProofManager {
     /// Internal Rust constructor from an already-constructed [`Session`] and shared [`Environment`].
     #[allow(dead_code)]
     pub(crate) fn from_session(session: Session, env: Arc<RwLock<Environment>>) -> Self {
-        Self { session, env }
+        Self {
+            session: Arc::new(Mutex::new(session)),
+            env,
+            current_transaction_id: None,
+            owner: None,
+        }
     }
 
-    /// Borrow the active [`Session`] (for internal Rust callers / tests).
-    #[allow(dead_code)]
-    pub(crate) fn session(&self) -> &Session {
-        &self.session
+    fn lock_session(&self) -> PyResult<std::sync::MutexGuard<'_, Session>> {
+        self.session
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("Session lock poisoned"))
+    }
+
+    /// Snapshot this handle currently sees: its transaction node's working
+    /// snapshot, or the current history state outside any transaction.
+    pub(crate) fn current_snapshot(&self) -> Snapshot {
+        self.lock_session()
+            .expect("session lock poisoned")
+            .snapshot_for(self.current_transaction_id)
+            .expect("current transaction node must exist")
+    }
+
+    /// Bind this handle to the calling thread on first mutation, and reject
+    /// mutation through the same handle from another thread.
+    fn ensure_owner(&mut self) -> PyResult<()> {
+        let current = thread::current().id();
+        match self.owner {
+            None => {
+                self.owner = Some(current);
+                Ok(())
+            }
+            Some(owner) if owner == current => Ok(()),
+            Some(_) => Err(PyRuntimeError::new_err(
+                "ProofManager handle is bound to another thread; clone it for parallel use.",
+            )),
+        }
     }
 
     /// Return a cloned handle to the shared [`Environment`].
@@ -62,7 +102,10 @@ impl ProofManager {
                 expr: None,
             });
         }
-        let initial_snapshot = self.session.initial_snapshot();
+        let initial_snapshot = self
+            .lock_session()
+            .expect("session lock poisoned")
+            .initial_snapshot();
         let Some(root_id) = initial_snapshot.goal_queue.first() else {
             return Err(KernelError::InvalidValue {
                 message: "Proof snapshot has no initial goal.".to_string(),
@@ -110,7 +153,7 @@ impl ProofManager {
 
     /// Reconstruct and revalidate the current proof term.
     pub fn build_current_term(&self) -> Result<Expr, KernelError> {
-        self.build_term_from_snapshot(self.session.current_snapshot())
+        self.build_term_from_snapshot(&self.current_snapshot())
     }
 }
 
@@ -125,8 +168,10 @@ impl ProofManager {
             engine_create_initial_snapshot(statement, &env_guard)?
         };
         let manager = Self {
-            session: Session::new(initial_snapshot),
+            session: Arc::new(Mutex::new(Session::new(initial_snapshot))),
             env: shared_env,
+            current_transaction_id: None,
+            owner: None,
         };
         emit_event("DEBUG", "proof_manager.new", &[]);
         Ok(manager)
@@ -138,28 +183,50 @@ impl ProofManager {
 
     /// Return the current active [`Goal`], or `None` if all goals are closed.
     pub fn current_goal(&self) -> Option<Goal> {
-        self.session.current_snapshot().current_goal().cloned()
+        self.current_snapshot().current_goal().cloned()
     }
 
     /// Return `true` if all goals in the current snapshot are closed.
     pub fn is_closed(&self) -> bool {
-        self.session.is_closed()
+        self.current_snapshot().is_closed()
     }
 
     /// Return the number of snapshots stored in undo history (always >= 1).
-    pub fn history_len(&self) -> usize {
-        self.session.len()
+    /// Working snapshots of open transactions are not counted.
+    pub fn history_len(&self) -> PyResult<usize> {
+        Ok(self.lock_session()?.len())
+    }
+
+    /// Transaction node this handle is currently in, or `None` outside any
+    /// transaction.
+    #[getter]
+    pub fn current_transaction_id(&self) -> Option<u64> {
+        self.current_transaction_id
+    }
+
+    /// Clone this handle, sharing the session and inheriting the current
+    /// transaction node. The clone is unbound to any thread, so it can be
+    /// handed to a worker thread that branches its own child transaction.
+    #[pyo3(name = "clone")]
+    pub fn clone_handle(&self) -> Self {
+        Self {
+            session: Arc::clone(&self.session),
+            env: Arc::clone(&self.env),
+            current_transaction_id: self.current_transaction_id,
+            owner: None,
+        }
     }
 
     /// Close the current active goal with a complete `assignment` expression.
     pub fn close_goal(&mut self, assignment: Expr) -> PyResult<()> {
-        self.session.ensure_transition_allowed()?;
+        self.ensure_owner()?;
         let next = {
             let env_guard = read_env(&self.env)?;
-            engine_close_goal(self.session.current_snapshot(), assignment, &env_guard)?
+            engine_close_goal(&self.current_snapshot(), assignment, &env_guard)?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next)?;
+        self.lock_session()?
+            .apply_transition(self.current_transaction_id, next)?;
         emit_event("DEBUG", "proof_manager.close_goal", &[]);
         Ok(())
     }
@@ -170,20 +237,21 @@ impl ProofManager {
         assignment: Expr,
         subgoals: Vec<PyRef<'_, Goal>>,
     ) -> PyResult<()> {
-        self.session.ensure_transition_allowed()?;
+        self.ensure_owner()?;
         let owned_subgoals: Vec<Goal> = subgoals.into_iter().map(|g| (*g).clone()).collect();
         let subgoal_count = owned_subgoals.len().to_string();
         let next = {
             let env_guard = read_env(&self.env)?;
             engine_refine_goal(
-                self.session.current_snapshot(),
+                &self.current_snapshot(),
                 assignment,
                 owned_subgoals,
                 &env_guard,
             )?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next)?;
+        self.lock_session()?
+            .apply_transition(self.current_transaction_id, next)?;
         emit_event(
             "DEBUG",
             "proof_manager.refine_goal",
@@ -194,33 +262,35 @@ impl ProofManager {
 
     /// Replace the current goal statement with a definitionally equal expression.
     pub fn change_goal(&mut self, new_statement: Expr) -> PyResult<()> {
-        self.session.ensure_transition_allowed()?;
+        self.ensure_owner()?;
         let next = {
             let env_guard = read_env(&self.env)?;
             change(
-                self.session.current_snapshot(),
+                &self.current_snapshot(),
                 Some(new_statement),
                 &[],
                 &env_guard,
             )?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next)?;
+        self.lock_session()?
+            .apply_transition(self.current_transaction_id, next)?;
         emit_event("DEBUG", "proof_manager.change_goal", &[]);
         Ok(())
     }
 
     /// Replace a local hypothesis type with a definitionally equal expression.
     pub fn change_hypothesis(&mut self, hyp_name: String, new_ty: Expr) -> PyResult<()> {
-        self.session.ensure_transition_allowed()?;
+        self.ensure_owner()?;
         let updates = [(hyp_name, new_ty)];
         let hyp_name = updates[0].0.clone();
         let next = {
             let env_guard = read_env(&self.env)?;
-            change(self.session.current_snapshot(), None, &updates, &env_guard)?
+            change(&self.current_snapshot(), None, &updates, &env_guard)?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next)?;
+        self.lock_session()?
+            .apply_transition(self.current_transaction_id, next)?;
         emit_event(
             "DEBUG",
             "proof_manager.change_hypothesis",
@@ -229,39 +299,61 @@ impl ProofManager {
         Ok(())
     }
 
-    /// Open a transaction grouping subsequent transitions into one history
-    /// entry, and return its transaction id.
+    /// Open a transaction node and return its transaction id, moving this
+    /// handle into the new node.
     ///
-    /// Without `parent_transaction_id` this begins a new outermost transaction and
-    /// fails if one is already open on this session. Passing the innermost
-    /// open transaction id nests a savepoint under it.
+    /// With `parent_transaction_id` the child duplicates the parent line,
+    /// starting from a copy of the parent's working snapshot; without it a
+    /// root node starts from the current history state. Parallel
+    /// transactions may begin freely; conflict is detected at commit.
     #[pyo3(signature = (parent_transaction_id=None))]
     pub fn begin(&mut self, parent_transaction_id: Option<u64>) -> PyResult<u64> {
-        let transaction_id = self.session.begin(parent_transaction_id)?;
-        emit_event("DEBUG", "proof_manager.begin_transaction", &[]);
+        self.ensure_owner()?;
+        let transaction_id = self.lock_session()?.begin(parent_transaction_id)?;
+        self.current_transaction_id = Some(transaction_id);
+        emit_event("DEBUG", "proof_manager.begin", &[]);
         Ok(transaction_id)
     }
 
-    /// Commit the transaction identified by `transaction_id`, discarding intermediate
-    /// snapshots and keeping only the final state as one history entry. A
-    /// transaction with no transitions appends nothing.
+    /// Commit the transaction identified by `transaction_id`.
+    ///
+    /// If the parent line has advanced since the node branched, the commit
+    /// is rejected and the node discarded. Otherwise the parent node's
+    /// working snapshot is replaced by the node's final state, or one
+    /// history entry is appended for a root node. If this handle was in the
+    /// committed node, it returns to the parent node.
     pub fn commit(&mut self, transaction_id: u64) -> PyResult<()> {
-        self.session.commit(transaction_id)?;
-        emit_event("DEBUG", "proof_manager.commit_transaction", &[]);
+        self.ensure_owner()?;
+        let parent = self.lock_session()?.parent_of(transaction_id).flatten();
+        let result = self.lock_session()?.commit(transaction_id);
+        if self.current_transaction_id == Some(transaction_id)
+            && !self.lock_session()?.node_exists(transaction_id)
+        {
+            self.current_transaction_id = parent;
+        }
+        result?;
+        emit_event("DEBUG", "proof_manager.commit", &[]);
         Ok(())
     }
 
-    /// Roll back the transaction identified by `transaction_id`, discarding all its
-    /// transitions.
+    /// Roll back the transaction identified by `transaction_id`, discarding
+    /// its working snapshot. If this handle was in the node, it returns to
+    /// the parent node.
     pub fn rollback(&mut self, transaction_id: u64) -> PyResult<()> {
-        self.session.rollback(transaction_id)?;
-        emit_event("DEBUG", "proof_manager.rollback_transaction", &[]);
+        self.ensure_owner()?;
+        let parent = self.lock_session()?.rollback(transaction_id)?;
+        if self.current_transaction_id == Some(transaction_id) {
+            self.current_transaction_id = parent;
+        }
+        emit_event("DEBUG", "proof_manager.rollback", &[]);
         Ok(())
     }
 
-    /// Revert the last proof transition. Fails while a transaction is open.
+    /// Revert the last committed history entry. Fails while any transaction
+    /// node is open.
     pub fn undo(&mut self) -> PyResult<()> {
-        self.session.undo()?;
+        self.ensure_owner()?;
+        self.lock_session()?.undo()?;
         emit_event("DEBUG", "proof_manager.undo", &[]);
         Ok(())
     }

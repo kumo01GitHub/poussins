@@ -440,46 +440,54 @@ ownership to `ProofManager`. Method-style wrappers belong in
 `TacticMixin` and should be exported from `src/poussins/tactics/__init__.py`.
 
 One tactic execution is one transaction. The `log_tactic` decorator on
-`TacticMixin` methods opens a transaction on the `ProofManager` before the
-tactic runs, commits it on success, and rolls it back on any exception.
-However many manager transitions a tactic performs internally (for example
-`obtain` runs `have`, `exact`, and `rcases`), the proof history grows by
-exactly one entry, one `undo()` reverts the whole tactic, and a tactic that
-fails midway leaves the proof state exactly as it was. Nested tactic method
-calls nest as savepoints: an inner failure rolls back only the inner segment
-if the outer tactic catches it, and the outermost commit still folds
-everything into one history entry. A tactic that performs no transition
-appends no history entry. `undo()` is rejected while a transaction is open,
-because intermediate snapshots are not history entries. Spark plan execution
-dispatches to the same `TacticMixin` methods, so each planned tactic is one
-transaction there as well.
+`TacticMixin` methods opens a transaction node on the `ProofManager` before
+the tactic runs, commits it on success, and rolls it back on any exception.
+A transaction node holds a working snapshot that is not on the proof
+history: transitions inside the tactic rewrite only that working snapshot,
+however many manager transitions the tactic performs internally (for
+example `obtain` runs `have`, `exact`, and `rcases`). Commit appends the
+final state as exactly one history entry, one `undo()` reverts the whole
+tactic, and a tactic that fails midway discards its node, leaving the proof
+state exactly as it was. Nested tactic method calls branch child nodes off
+the current node: an inner commit folds into the parent node's working
+snapshot, an inner failure rolls back only the inner segment if the outer
+tactic catches it, and the outermost commit still appends one history
+entry. A tactic that performs no transition appends no history entry.
+`undo()` is rejected while any transaction node is open, because working
+snapshots are not history entries. Spark plan execution dispatches to the
+same `TacticMixin` methods, so each planned tactic is one transaction there
+as well.
 
-Transactions also provide isolation within one session, enforced by the
-session itself rather than by locks in the manager or Python layer.
-`begin()` returns a transaction id. Called without arguments it
-begins a new outermost transaction and is rejected if one is already open on
-that session, whether the second attempt comes from the same thread, another
-thread, or an interleaved execution context; nesting is explicit, by passing
-the innermost open transaction id as `parent_transaction_id`.
-`commit(transaction_id)` and `rollback(transaction_id)` likewise require
-the innermost id. Each
-transaction records its owning thread, and transitions or commit/rollback
-from another thread are rejected while it is open. The `log_tactic`
-decorator tracks the current transaction id per manager in a context variable, so
-nested tactic method calls nest correctly and tactics on different managers
-stay independent. Parallel trial therefore uses separate managers (separate
-sessions), each with its own history; there is no adopt/merge step. Manual
-`begin` use must keep and pass the transaction id, and a tactic method
-called while a manual transaction is open on the same manager is rejected as
-a double begin unless it runs inside the decorator's nesting.
+The session owns a tree of transaction nodes. `begin()` returns a
+transaction id and moves the manager handle into the new node. Called
+without arguments it branches a root node from the current history state;
+called with `parent_transaction_id` it duplicates the parent line,
+starting the child from a copy of the parent's working snapshot. Parallel
+transactions may begin freely — there is no double-begin rejection — and
+conflict is detected at `commit(transaction_id)` with optimistic
+concurrency: if the parent line (the history for a root node) has advanced
+since the node branched, the commit is rejected and the node discarded.
+`rollback(transaction_id)` discards the node. Closing a node that still
+has open children is rejected; children close first. Each node records its
+owning thread, and transitions or commit/rollback from another thread are
+rejected. A `ProofManager` is a handle onto the shared session:
+`manager.clone()` shares the session and inherits the current node, so
+parallel trial clones the handle per worker, each clone branches its own
+child node, and the first commit wins while later conflicting commits are
+rejected. A handle binds to the first thread that mutates through it;
+mutating through the same handle from another thread is rejected, so
+parallel work clones instead of sharing a handle. Manual `begin` use must
+keep and pass the transaction id to `commit`/`rollback`.
 
 Direct `ProofManager` calls outside a transaction keep the low-level
 behaviour: each mutating call (`close_goal`, `refine_goal`, `change_goal`,
-`change_hypothesis`) appends its own history entry, and calling the
-functional tactics in `src/poussins/tactics/` directly with a manager
-bypasses the transaction boundary. Composite tactics should therefore be
-written as compositions of existing tactics and exposed through a
-`TacticMixin` method, rather than relying on per-call history entries.
+`change_hypothesis`) appends its own history entry — which advances the
+history line, so root transactions branched earlier conflict at commit —
+and calling the functional tactics in `src/poussins/tactics/` directly with
+a manager bypasses the transaction boundary. Composite tactics should
+therefore be written as compositions of existing tactics and exposed
+through a `TacticMixin` method, rather than relying on per-call history
+entries.
 
 ## End-to-End Proof Flow
 

@@ -1,23 +1,32 @@
-//! Proof session managing the chronological history of immutable [`Snapshot`] states.
+//! Proof session managing the chronological history of immutable [`Snapshot`]
+//! states and the tree of open transactions over it.
 //!
 //! Role separation with `ProofManager`:
-//! - `Session` is a pure Rust history container enforcing `history.len() >= 1`
-//!   (the initial snapshot is never popped).
-//! - `ProofManager` runs `engine` transitions against `Environment`, commits
-//!   valid next snapshots via `update_snapshot` (leaving `Session` untouched
-//!   on a failed transition), and exposes the PyO3 interface.
+//! - `Session` owns the committed history and every open transaction node.
+//!   A transaction node holds a working snapshot that is not on the history;
+//!   transitions inside a transaction rewrite that working snapshot only.
+//! - `ProofManager` is a handle: it remembers which transaction node it is
+//!   currently in (if any) and routes transitions there. Cloning a manager
+//!   shares the session, so parallel trial is several handles branching
+//!   child nodes off the same parent line.
 //!
-//! Transactions group several transitions into one history entry: `begin`
-//! records the history length, `commit` discards intermediate snapshots and
-//! keeps only the final state, and `rollback` truncates back to the recorded
-//! length. A transaction is identified by an transaction id returned from
-//! `begin`; nesting is explicit, by passing the innermost open transaction id as the
-//! parent. Beginning without a parent while a transaction is open is
-//! rejected, so two independent executions cannot interleave on one session,
-//! and each savepoint records its owning thread: transitions and
-//! commit/rollback from another thread are rejected while a transaction is
-//! open. Parallel trial uses separate sessions (separate managers).
+//! `begin(parent_transaction_id)` duplicates the parent line: the child node
+//! starts from a copy of the parent's working snapshot (or of the current
+//! history state for a root transaction, `parent_transaction_id: None`).
+//! Parallel transactions may begin freely; conflict is detected at `commit`
+//! (optimistic concurrency): if the parent line has advanced since the
+//! child branched, the commit is rejected and the node discarded. A
+//! successful commit replaces the parent node's working snapshot with the
+//! child's final state, or appends one history entry for a root node.
+//! `rollback` discards the node. Closing a node that still has open
+//! children is rejected; children close first.
+//!
+//! Each node records its owning thread. Transitions, commit, and rollback
+//! from another thread are rejected, so one manager handle cannot be
+//! interleaved across threads; parallel work clones the handle and branches
+//! its own child node.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, ThreadId};
 
@@ -28,13 +37,21 @@ use crate::state::snapshot::Snapshot;
 /// id from one session cannot accidentally match another session's.
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
-/// One open transaction (savepoint) on a session.
+/// One open transaction node in the session's transaction tree.
 #[derive(Debug, Clone)]
-struct Savepoint {
-    /// History length recorded when the transaction began.
-    base: usize,
-    /// Id identifying this transaction.
-    transaction_id: u64,
+struct TransactionNode {
+    /// Parent node, or `None` for a root transaction over the history.
+    parent: Option<u64>,
+    /// Version of the parent line when this node branched. Commit compares
+    /// it against the parent line's current version to detect conflict.
+    base_parent_version: u64,
+    /// Version of this node's own line, bumped on every transition and on
+    /// every child commit into it.
+    version: u64,
+    /// Working snapshot; never on the history while the node is open.
+    working: Snapshot,
+    /// Whether any transition (or child commit) changed `working`.
+    dirty: bool,
     /// Thread that began the transaction; only it may transition or close it.
     owner: ThreadId,
 }
@@ -50,8 +67,10 @@ fn invalid(message: &str) -> KernelError {
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Snapshot>,
-    /// Open transactions, outermost first. Empty when none is open.
-    savepoints: Vec<Savepoint>,
+    /// Version of the history line, bumped on every history append.
+    history_version: u64,
+    /// Open transaction nodes by transaction id.
+    nodes: HashMap<u64, TransactionNode>,
     /// Identifier of this session, embedded in transaction ids.
     session_id: u64,
     /// Sequence number of the next transaction id within this session.
@@ -63,176 +82,221 @@ impl Session {
     pub fn new(initial_snapshot: Snapshot) -> Self {
         Self {
             history: vec![initial_snapshot],
-            savepoints: Vec::new(),
+            history_version: 0,
+            nodes: HashMap::new(),
             session_id: NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed),
             next_transaction_seq: 1,
         }
     }
 
-    /// Return the current proof snapshot (the last snapshot in the history).
-    pub fn current_snapshot(&self) -> &Snapshot {
-        self.history
-            .last()
-            .expect("Session history cannot be empty")
+    /// Return the snapshot a handle currently in `transaction_id` sees: the
+    /// node's working snapshot, or the current history state outside any
+    /// transaction.
+    pub fn snapshot_for(&self, transaction_id: Option<u64>) -> Result<Snapshot, KernelError> {
+        match transaction_id {
+            None => Ok(self
+                .history
+                .last()
+                .expect("Session history cannot be empty")
+                .clone()),
+            Some(id) => self
+                .nodes
+                .get(&id)
+                .map(|node| node.working.clone())
+                .ok_or_else(|| invalid("Unknown transaction id.")),
+        }
     }
 
     /// Return the immutable initial snapshot containing the root proof goal.
-    pub fn initial_snapshot(&self) -> &Snapshot {
-        &self.history[0]
+    pub fn initial_snapshot(&self) -> Snapshot {
+        self.history[0].clone()
     }
 
-    /// Check if the proof session is closed (i.e., no active goals remain).
-    pub fn is_closed(&self) -> bool {
-        self.current_snapshot().is_closed()
+    /// Parent of an open node, if the node exists.
+    pub fn parent_of(&self, transaction_id: u64) -> Option<Option<u64>> {
+        self.nodes.get(&transaction_id).map(|node| node.parent)
     }
 
-    /// Check that the calling thread may perform a transition: while a
-    /// transaction is open, only its owning thread may.
-    pub fn ensure_transition_allowed(&self) -> Result<(), KernelError> {
-        if let Some(savepoint) = self.savepoints.last()
-            && savepoint.owner != thread::current().id()
-        {
-            return Err(invalid(
-                "Cannot transition: a transaction owned by another thread is open.",
-            ));
+    /// Whether a node with this id is still open.
+    pub fn node_exists(&self, transaction_id: u64) -> bool {
+        self.nodes.contains_key(&transaction_id)
+    }
+
+    /// Record a transition performed by a handle currently in
+    /// `transaction_id`: rewrite that node's working snapshot, or append to
+    /// the history outside any transaction (advancing the history line, so
+    /// root transactions branched earlier conflict at commit).
+    pub fn apply_transition(
+        &mut self,
+        transaction_id: Option<u64>,
+        next_snapshot: Snapshot,
+    ) -> Result<(), KernelError> {
+        match transaction_id {
+            None => {
+                self.history.push(next_snapshot);
+                self.history_version = self.history_version.wrapping_add(1);
+                Ok(())
+            }
+            Some(id) => {
+                let node = self
+                    .nodes
+                    .get_mut(&id)
+                    .ok_or_else(|| invalid("Unknown transaction id."))?;
+                if node.owner != thread::current().id() {
+                    return Err(invalid(
+                        "Cannot transition: the transaction is owned by another thread.",
+                    ));
+                }
+                node.working = next_snapshot;
+                node.dirty = true;
+                node.version = node.version.wrapping_add(1);
+                Ok(())
+            }
         }
-        Ok(())
     }
 
-    /// Update the proof session with a new snapshot, appending it to the history.
+    /// Open a transaction node and return its transaction id.
     ///
-    /// Rejected while a transaction owned by another thread is open.
-    pub fn update_snapshot(&mut self, next_snapshot: Snapshot) -> Result<(), KernelError> {
-        self.ensure_transition_allowed()?;
-        self.history.push(next_snapshot);
-        Ok(())
-    }
-
-    /// Open a transaction, recording the current history length, and return
-    /// its transaction id.
-    ///
-    /// With `parent_transaction_id: None` this begins a new outermost transaction and
-    /// fails if one is already open, so independent executions cannot
-    /// interleave on one session. With `parent_transaction_id: Some(parent)` this
-    /// nests a savepoint under the innermost open transaction, which must be
-    /// `parent` and owned by the calling thread.
+    /// With `parent_transaction_id: Some(parent)` the child duplicates the
+    /// parent line, starting from a copy of the parent's working snapshot.
+    /// With `None` a root node starts from the current history state.
+    /// Parallel transactions may begin freely; conflict is detected at
+    /// commit, not here.
     pub fn begin(&mut self, parent_transaction_id: Option<u64>) -> Result<u64, KernelError> {
-        let owner = thread::current().id();
-        match (parent_transaction_id, self.savepoints.last()) {
-            (None, Some(_)) => {
-                return Err(invalid(
-                    "Cannot begin: a transaction is already open on this session.                      Pass its transaction id to nest, or use a separate session.",
-                ));
+        let (working, base_parent_version) = match parent_transaction_id {
+            None => (
+                self.history
+                    .last()
+                    .expect("Session history cannot be empty")
+                    .clone(),
+                self.history_version,
+            ),
+            Some(parent) => {
+                let parent_node = self
+                    .nodes
+                    .get(&parent)
+                    .ok_or_else(|| invalid("Cannot begin: unknown parent transaction id."))?;
+                (parent_node.working.clone(), parent_node.version)
             }
-            (Some(_), None) => {
-                return Err(invalid(
-                    "Cannot begin a nested transaction: no transaction is open.",
-                ));
-            }
-            (Some(parent), Some(innermost)) => {
-                if innermost.owner != owner {
-                    return Err(invalid(
-                        "Cannot begin: the open transaction is owned by another thread.",
-                    ));
-                }
-                if innermost.transaction_id != parent {
-                    return Err(invalid(
-                        "Cannot begin: parent transaction id does not match the innermost                          open transaction.",
-                    ));
-                }
-            }
-            (None, None) => {}
-        }
+        };
         let seq = self.next_transaction_seq;
         self.next_transaction_seq = seq
             .checked_add(1)
             .ok_or_else(|| invalid("Transaction id space exhausted."))?;
         let transaction_id = (self.session_id << 32) | seq;
-        self.savepoints.push(Savepoint {
-            base: self.history.len(),
+        self.nodes.insert(
             transaction_id,
-            owner,
-        });
+            TransactionNode {
+                parent: parent_transaction_id,
+                base_parent_version,
+                version: 0,
+                working,
+                dirty: false,
+                owner: thread::current().id(),
+            },
+        );
         Ok(transaction_id)
     }
 
-    /// Pop the innermost savepoint after checking transaction id and owning thread.
-    fn close_savepoint(
-        &mut self,
-        transaction_id: u64,
-        action: &str,
-    ) -> Result<Savepoint, KernelError> {
-        let Some(innermost) = self.savepoints.last() else {
+    fn ensure_closable(&self, transaction_id: u64, action: &str) -> Result<(), KernelError> {
+        let node = self
+            .nodes
+            .get(&transaction_id)
+            .ok_or_else(|| invalid(&format!("Cannot {action}: unknown transaction id.")))?;
+        if node.owner != thread::current().id() {
             return Err(invalid(&format!(
-                "Cannot {action}: no transaction is open."
+                "Cannot {action}: the transaction is owned by another thread."
             )));
+        }
+        if self
+            .nodes
+            .values()
+            .any(|other| other.parent == Some(transaction_id))
+        {
+            return Err(invalid(&format!(
+                "Cannot {action}: child transactions are still open."
+            )));
+        }
+        Ok(())
+    }
+
+    /// Commit the transaction identified by `transaction_id`, returning its
+    /// parent id.
+    ///
+    /// Optimistic concurrency: if the parent line has advanced since this
+    /// node branched, the commit is rejected and the node discarded (it can
+    /// never succeed later). Otherwise the parent node's working snapshot
+    /// is replaced by this node's final state, or, for a root node, one
+    /// history entry is appended. A transaction with no transitions changes
+    /// nothing.
+    pub fn commit(&mut self, transaction_id: u64) -> Result<Option<u64>, KernelError> {
+        self.ensure_closable(transaction_id, "commit")?;
+        let node = self
+            .nodes
+            .remove(&transaction_id)
+            .expect("node checked above");
+        let parent_version = match node.parent {
+            None => self.history_version,
+            Some(parent) => match self.nodes.get(&parent) {
+                Some(parent_node) => parent_node.version,
+                // Parent was closed first; closable checks normally prevent
+                // this, but treat a missing parent as a conflict.
+                None => {
+                    return Err(invalid(
+                        "Cannot commit: the parent transaction is no longer open.",
+                    ));
+                }
+            },
         };
-        if innermost.owner != thread::current().id() {
-            return Err(invalid(&format!(
-                "Cannot {action}: the open transaction is owned by another thread."
-            )));
+        if parent_version != node.base_parent_version {
+            return Err(invalid(
+                "Cannot commit: the parent line has advanced since this transaction began.",
+            ));
         }
-        if innermost.transaction_id != transaction_id {
-            return Err(invalid(&format!(
-                "Cannot {action}: transaction id does not match the innermost open transaction."
-            )));
+        if node.dirty {
+            match node.parent {
+                None => {
+                    self.history.push(node.working);
+                    self.history_version = self.history_version.wrapping_add(1);
+                }
+                Some(parent) => {
+                    let parent_node = self.nodes.get_mut(&parent).expect("parent checked above");
+                    parent_node.working = node.working;
+                    parent_node.dirty = true;
+                    parent_node.version = parent_node.version.wrapping_add(1);
+                }
+            }
         }
-        Ok(self.savepoints.pop().expect("savepoint checked above"))
+        Ok(node.parent)
     }
 
-    /// Close the transaction identified by `transaction_id`, keeping only its final
-    /// state.
-    ///
-    /// Intermediate snapshots recorded since the matching
-    /// `begin` are discarded, so the whole transaction appends
-    /// exactly one history entry. A transaction with no transitions appends
-    /// nothing. Fails if `transaction_id` is not the innermost open transaction or
-    /// the calling thread does not own it.
-    pub fn commit(&mut self, transaction_id: u64) -> Result<(), KernelError> {
-        let savepoint = self.close_savepoint(transaction_id, "commit")?;
-        if self.history.len() > savepoint.base + 1 {
-            let final_snapshot = self.history.pop().expect("history cannot be empty");
-            self.history.truncate(savepoint.base);
-            self.history.push(final_snapshot);
-        }
-        Ok(())
+    /// Roll back the transaction identified by `transaction_id`, discarding
+    /// its working snapshot, and return its parent id.
+    pub fn rollback(&mut self, transaction_id: u64) -> Result<Option<u64>, KernelError> {
+        self.ensure_closable(transaction_id, "roll back")?;
+        let node = self
+            .nodes
+            .remove(&transaction_id)
+            .expect("node checked above");
+        Ok(node.parent)
     }
 
-    /// Abort the transaction identified by `transaction_id`, discarding all its
-    /// transitions.
-    ///
-    /// History is truncated back to the length recorded by the matching
-    /// `begin`. Fails under the same conditions as
-    /// [`Session::commit`].
-    pub fn rollback(&mut self, transaction_id: u64) -> Result<(), KernelError> {
-        let savepoint = self.close_savepoint(transaction_id, "roll back")?;
-        self.history.truncate(savepoint.base);
-        Ok(())
-    }
-
-    /// Return `true` while at least one transaction is open.
+    /// Return `true` while at least one transaction node is open.
     pub fn in_transaction(&self) -> bool {
-        !self.savepoints.is_empty()
+        !self.nodes.is_empty()
     }
 
-    /// Revert to the previous snapshot, returning the popped snapshot.
-    ///
-    /// Fails if already at the initial proof state (`history.len() == 1`),
-    /// or while a transaction is open (undo is a history operation, and a
-    /// transaction's intermediate snapshots are not history entries).
+    /// Revert the last committed history entry, returning the popped
+    /// snapshot. Fails at the initial state or while any transaction node
+    /// is open (working snapshots are not history entries).
     pub fn undo(&mut self) -> Result<Snapshot, KernelError> {
         if self.in_transaction() {
-            Err(KernelError::InvalidValue {
-                message: "Cannot undo while a transaction is open.".to_string(),
-                expr: None,
-            })
+            Err(invalid("Cannot undo while a transaction is open."))
         } else if self.history.len() > 1 {
+            self.history_version = self.history_version.wrapping_add(1);
             Ok(self.history.pop().unwrap())
         } else {
-            Err(KernelError::InvalidValue {
-                message: "Cannot undo beyond the initial proof state.".to_string(),
-                expr: None,
-            })
+            Err(invalid("Cannot undo beyond the initial proof state."))
         }
     }
 

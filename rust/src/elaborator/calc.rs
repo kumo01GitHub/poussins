@@ -679,26 +679,24 @@ where
 #[pyfunction]
 #[pyo3(name = "instantiate_mvars")]
 pub fn py_instantiate_mvars(expr: Expr, manager: &ProofManager) -> PyResult<Expr> {
-    Ok(instantiate_mvars(
-        &expr,
-        manager.session().current_snapshot(),
-    )?)
+    let snapshot = manager.current_snapshot();
+    Ok(instantiate_mvars(&expr, &snapshot)?)
 }
 
 /// Reduce `expr` to Weak Head Normal Form under `manager`'s active goal and environment.
 #[pyfunction]
 #[pyo3(name = "whnf")]
 pub fn py_whnf(expr: Expr, manager: &ProofManager) -> PyResult<Expr> {
-    let snapshot = manager.session().current_snapshot();
-    with_env(manager, |env| whnf(&expr, env, snapshot))
+    let snapshot = manager.current_snapshot();
+    with_env(manager, |env| whnf(&expr, env, &snapshot))
 }
 
 /// Check definitional equality of `t` and `s` under `manager`'s active goal and environment.
 #[pyfunction]
 #[pyo3(name = "is_def_eq")]
 pub fn py_is_def_eq(t: Expr, s: Expr, manager: &ProofManager) -> PyResult<bool> {
-    let snapshot = manager.session().current_snapshot();
-    with_env(manager, |env| is_def_eq(&t, &s, env, snapshot))
+    let snapshot = manager.current_snapshot();
+    with_env(manager, |env| is_def_eq(&t, &s, env, &snapshot))
 }
 
 /// Infer the type of `expr` under `manager`'s environment and optional `goal` (defaults
@@ -706,12 +704,12 @@ pub fn py_is_def_eq(t: Expr, s: Expr, manager: &ProofManager) -> PyResult<bool> 
 #[pyfunction]
 #[pyo3(name = "infer", signature = (expr, manager, goal = None))]
 pub fn py_infer(expr: Expr, manager: &ProofManager, goal: Option<&Goal>) -> PyResult<Expr> {
-    let snapshot = manager.session().current_snapshot();
+    let snapshot = manager.current_snapshot();
     let local_context: &[LocalDecl] = match goal {
         Some(g) => g.local_context.as_slice(),
-        None => current_goal_local_context(snapshot),
+        None => current_goal_local_context(&snapshot),
     };
-    with_env(manager, |env| infer(&expr, env, local_context, snapshot))
+    with_env(manager, |env| infer(&expr, env, local_context, &snapshot))
 }
 
 /// Rewrite subterms in `expr` that are definitionally equal to `old` into `new`.
@@ -724,13 +722,13 @@ pub fn py_rewrite_def_eq(
     manager: &ProofManager,
     goal: Option<&Goal>,
 ) -> PyResult<(Expr, bool)> {
-    let snapshot = manager.session().current_snapshot();
+    let snapshot = manager.current_snapshot();
     let local_context: &[LocalDecl] = match goal {
         Some(g) => &g.local_context,
-        None => current_goal_local_context(snapshot),
+        None => current_goal_local_context(&snapshot),
     };
     with_env(manager, |env| {
-        rewrite_def_eq(&expr, &old.0, &new.0, local_context, env, snapshot)
+        rewrite_def_eq(&expr, &old.0, &new.0, local_context, env, &snapshot)
     })
 }
 
@@ -742,10 +740,10 @@ pub fn py_normalize(
     manager: &ProofManager,
     unfolding: Option<Vec<String>>,
 ) -> PyResult<Expr> {
-    let snapshot = manager.session().current_snapshot();
+    let snapshot = manager.current_snapshot();
     let allowed: Option<HashSet<String>> = unfolding.map(|names| names.into_iter().collect());
     with_env(manager, |env| {
-        normalize(&expr, env, snapshot, allowed.as_ref())
+        normalize(&expr, env, &snapshot, allowed.as_ref())
     })
 }
 
