@@ -258,7 +258,8 @@ Definitional equality also includes:
   types carry a `b` suffix (`eqb` / `leb` / `ltb` / `geb` / `gtb` /
   `neqb`), with `Float`
   comparisons following Python, so every comparison with a NaN
-  operand is false and `-0.0` compares equal to `0.0`, while
+  operand is false except `neqb`, which is true, and `-0.0`
+  compares equal to `0.0`, while
   definitional equality of literals stays bit equality; `Int`
   bitwise operations follow the infinite two's-complement
   convention, and `Int.pow` / `Int.shiftLeft` / `Int.shiftRight`

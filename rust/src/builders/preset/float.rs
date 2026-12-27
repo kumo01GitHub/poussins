@@ -21,9 +21,11 @@
 //!
 //! The `Float.natEqb`-style helpers are internal parts of the
 //! reference model, not public operations. Public comparisons
-//! (`Float.eqb` / `Float.leb` / `Float.ltb`, with the `b` suffix
-//! used on the other numeric types) follow Python: every
-//! comparison with a NaN operand is `Bool.false`, and `-0.0`
+//! (`Float.eqb` / `Float.leb` / `Float.ltb` / `Float.geb` /
+//! `Float.gtb` / `Float.neqb`, with the `b` suffix used on the
+//! other numeric types) follow Python: every comparison with a
+//! NaN operand is `Bool.false` except `Float.neqb`, which is
+//! `Bool.true`, and `-0.0`
 //! compares equal to `0.0`. Definitional equality of literals
 //! stays bit equality; the NaN and signed-zero conditions live
 //! in these comparison definitions, not in definitional equality.

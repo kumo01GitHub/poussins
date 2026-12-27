@@ -204,8 +204,9 @@ fn bool_expr(value: bool) -> Arc<Expr> {
 }
 
 /// Python comparison semantics: every comparison with a NaN
-/// operand is false, and `-0.0` compares equal to `0.0`. The
-/// `f64` comparisons already give exactly that.
+/// operand is false except `neqb`, which is true, and `-0.0`
+/// compares equal to `0.0`. The `f64` comparisons already give
+/// exactly that.
 fn compare(values: &[Literal], f: impl Fn(f64, f64) -> bool) -> Option<Arc<Expr>> {
     match values {
         [Literal::Float(a), Literal::Float(b)] => {
