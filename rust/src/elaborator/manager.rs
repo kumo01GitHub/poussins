@@ -230,31 +230,31 @@ impl ProofManager {
     }
 
     /// Open a transaction grouping subsequent transitions into one history
-    /// entry, and return its opaque token.
+    /// entry, and return its transaction id.
     ///
-    /// Without `parent_token` this begins a new outermost transaction and
+    /// Without `parent_transaction_id` this begins a new outermost transaction and
     /// fails if one is already open on this session. Passing the innermost
-    /// open transaction's token nests a savepoint under it.
-    #[pyo3(signature = (parent_token=None))]
-    pub fn begin_transaction(&mut self, parent_token: Option<u64>) -> PyResult<u64> {
-        let token = self.session.begin_transaction(parent_token)?;
+    /// open transaction id nests a savepoint under it.
+    #[pyo3(signature = (parent_transaction_id=None))]
+    pub fn begin(&mut self, parent_transaction_id: Option<u64>) -> PyResult<u64> {
+        let transaction_id = self.session.begin(parent_transaction_id)?;
         emit_event("DEBUG", "proof_manager.begin_transaction", &[]);
-        Ok(token)
+        Ok(transaction_id)
     }
 
-    /// Commit the transaction identified by `token`, discarding intermediate
+    /// Commit the transaction identified by `transaction_id`, discarding intermediate
     /// snapshots and keeping only the final state as one history entry. A
     /// transaction with no transitions appends nothing.
-    pub fn commit_transaction(&mut self, token: u64) -> PyResult<()> {
-        self.session.commit_transaction(token)?;
+    pub fn commit(&mut self, transaction_id: u64) -> PyResult<()> {
+        self.session.commit(transaction_id)?;
         emit_event("DEBUG", "proof_manager.commit_transaction", &[]);
         Ok(())
     }
 
-    /// Roll back the transaction identified by `token`, discarding all its
+    /// Roll back the transaction identified by `transaction_id`, discarding all its
     /// transitions.
-    pub fn rollback_transaction(&mut self, token: u64) -> PyResult<()> {
-        self.session.rollback_transaction(token)?;
+    pub fn rollback(&mut self, transaction_id: u64) -> PyResult<()> {
+        self.session.rollback(transaction_id)?;
         emit_event("DEBUG", "proof_manager.rollback_transaction", &[]);
         Ok(())
     }

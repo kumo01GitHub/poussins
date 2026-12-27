@@ -54,12 +54,12 @@ from .prop import Prop
 
 type ExprLike = Expr | Prop | Inductive | str
 
-# Innermost open transaction token per ProofManager (by identity), for the
-# current execution context. A nested tactic call passes the token as the
+# Innermost open transaction id per ProofManager (by identity), for the
+# current execution context. A nested tactic call passes the id as the
 # parent, making the nesting explicit to the session; a tactic on a
 # different manager starts its own outermost transaction.
-_current_transaction_tokens: contextvars.ContextVar[dict[int, int] | None] = (
-    contextvars.ContextVar("poussins_transaction_tokens", default=None)
+_current_transaction_ids: contextvars.ContextVar[dict[int, int] | None] = (
+    contextvars.ContextVar("poussins_transaction_ids", default=None)
 )
 
 
@@ -86,20 +86,20 @@ def log_tactic[**TacticParams](
             args,
             kwargs,
         )
-        tokens = dict(_current_transaction_tokens.get() or {})
-        parent_token = tokens.get(id(self.manager))
-        token = self.manager.begin_transaction(parent_token)
-        tokens[id(self.manager)] = token
-        reset = _current_transaction_tokens.set(tokens)
+        transaction_ids = dict(_current_transaction_ids.get() or {})
+        parent_transaction_id = transaction_ids.get(id(self.manager))
+        transaction_id = self.manager.begin(parent_transaction_id)
+        transaction_ids[id(self.manager)] = transaction_id
+        reset = _current_transaction_ids.set(transaction_ids)
         try:
             try:
                 result = func(self, *args, **kwargs)
             except BaseException:
-                self.manager.rollback_transaction(token)
+                self.manager.rollback(transaction_id)
                 raise
-            self.manager.commit_transaction(token)
+            self.manager.commit(transaction_id)
         finally:
-            _current_transaction_tokens.reset(reset)
+            _current_transaction_ids.reset(reset)
         if self.logger.isEnabledFor(logging.INFO):
             current_goal = self.manager.current_goal()
             if current_goal is None:
