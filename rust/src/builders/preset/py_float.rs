@@ -15,21 +15,31 @@
 //! Every operation is defined by peeling both operands, calling
 //! the `Float` operation, and wrapping the result back. Where
 //! Python deviates from IEEE -- division, floor division, and
-//! modulo raise on a zero denominator, and floor division and
-//! modulo have no IEEE counterpart at all -- the wrapper
-//! definition checks the denominator and returns
-//! `Result PyFloat PyException`, calling the internal value
-//! computations `Float.div` / `Float.floorDivValue` /
-//! `Float.modValue` underneath. The bridges to the base side
-//! are `PyFloat.toFloat` and `PyFloat.ofFloat`.
+//! modulo raise on a zero denominator -- the wrapper definition
+//! checks the denominator and returns
+//! `Result PyFloat PyException`, composing the canonical
+//! `Float` operations underneath: `Float.div` directly, and
+//! for floor division and modulo the Python computation step
+//! by step (truncated remainder `Float.rem`, then the rounded
+//! quotient and sign adjustment for floor division, the sign
+//! adjustment alone for modulo), which can differ in the last
+//! bit from the exact `Float.floorDiv` / `Float.mod` rounded.
+//! Primitive operations
+//! live only on the canonical side; acceleration fires through
+//! the unfolding on the `Float` operations underneath. The
+//! bridges to the base side are `PyFloat.toFloat` and
+//! `PyFloat.ofFloat`.
 
 use pyo3::prelude::*;
 
+use std::sync::Arc;
+
 use std::sync::LazyLock;
 
-use super::helper::{def_spec, result_ok};
+use super::helper::{bool_const, def_spec, result_ok};
 use crate::ast::expr::Expr;
 use crate::ast::expr::Literal;
+use crate::ast::ops::bind;
 use crate::builders::expr::spec_expr::{
     app, bool_cases_on_to, bool_ty, const_, const_at, float_ty, fvar, lam, pi, sort_type,
     type_level,
@@ -116,11 +126,12 @@ fn binary_bool(float_op_name: &str) -> Expr {
 }
 
 /// `fun a b => if Float.eqb b.value 0.0 then error else
-/// ok (PyFloat.mk (Float.<op> a.value b.value))`, returning
-/// `Result PyFloat PyException`. The zero-denominator check is
-/// the Python deviation; `Float.eqb` identifies `-0.0` with
+/// ok (PyFloat.mk <value>)`, returning
+/// `Result PyFloat PyException`, where `value` is built from
+/// the peeled operands `x` and `y`. The zero-denominator check
+/// is the Python deviation; `Float.eqb` identifies `-0.0` with
 /// `0.0` and is false for NaN, matching Python's check.
-fn binary_checked(float_op_name: &str, message: &str) -> Expr {
+fn binary_checked(value: Expr, message: &str) -> Expr {
     let zero = app(
         const_("Float.mk"),
         vec![const_("Bool.false"), const_("Nat.zero"), const_("Nat.zero")],
@@ -152,14 +163,152 @@ fn binary_checked(float_op_name: &str, message: &str) -> Expr {
                     result_py_float_exception_ty(),
                     float_op("Float.eqb", fvar("y"), zero),
                     error,
-                    result_ok(
-                        py_float_ty(),
-                        wrap(float_op(float_op_name, fvar("x"), fvar("y"))),
-                    ),
+                    result_ok(py_float_ty(), wrap(value)),
                 ),
             ),
         ),
     )
+}
+
+fn float_const(sign: bool, exponent: u64, fraction: u64) -> Expr {
+    app(
+        const_("Float.mk"),
+        vec![
+            bool_const(sign),
+            Expr::lit(Literal::Nat(exponent.into())),
+            Expr::lit(Literal::Nat(fraction.into())),
+        ],
+    )
+}
+
+fn bool_not(a: Expr) -> Expr {
+    bool_cases_on_to(bool_ty(), a, bool_const(false), bool_const(true))
+}
+
+fn bool_and(a: Expr, b: Expr) -> Expr {
+    bool_cases_on_to(bool_ty(), a, b, bool_const(false))
+}
+
+fn bool_xor(a: Expr, b: Expr) -> Expr {
+    bool_cases_on_to(bool_ty(), a, bool_not(b.clone()), b)
+}
+
+fn let_(name: &str, value: Expr, body: Expr) -> Expr {
+    Expr::let_(
+        name,
+        Arc::new(float_ty()),
+        Arc::new(value),
+        Arc::new(bind(&body, name)),
+    )
+}
+
+/// The Python floor-division computation on the peeled
+/// operands `x` and `y`, composed from the canonical `Float`
+/// operations: the truncated remainder, the rounded quotient
+/// `(x - remainder) / y`, a step down when the remainder is
+/// non-zero and the signs differ, then the floor stage (the
+/// floor, plus one when the fractional part exceeds one half;
+/// a zero result takes the sign of the quotient). This is the
+/// Python computation itself, not the exact `Float.floorDiv`
+/// rounded: for a quotient beyond `2 ^ 53` the two can differ,
+/// and Python's result is the specification here.
+fn floor_div_value() -> Expr {
+    let zero = float_const(false, 0, 0);
+    let one = float_const(false, 1023, 0);
+    let half = float_const(false, 1022, 0);
+    let adjust = bool_and(
+        bool_not(float_op("Float.eqb", fvar("mod0"), zero.clone())),
+        bool_xor(
+            float_op("Float.ltb", fvar("x"), zero.clone()),
+            float_op("Float.ltb", fvar("y"), zero.clone()),
+        ),
+    );
+    let div = bool_cases_on_to(
+        float_ty(),
+        adjust,
+        float_op("Float.sub", fvar("div0"), one.clone()),
+        fvar("div0"),
+    );
+    let staged = bool_cases_on_to(
+        float_ty(),
+        float_op("Float.eqb", fvar("div"), zero.clone()),
+        // A signed zero with the sign of the quotient. The
+        // quotient itself is finite here: an infinite quotient
+        // leaves `div` infinite, not zero.
+        float_op(
+            "Float.mul",
+            float_op("Float.div", fvar("x"), fvar("y")),
+            zero,
+        ),
+        bool_cases_on_to(
+            float_ty(),
+            float_op(
+                "Float.ltb",
+                half,
+                float_op("Float.sub", fvar("div"), fvar("q")),
+            ),
+            float_op("Float.add", fvar("q"), one),
+            fvar("q"),
+        ),
+    );
+    let_(
+        "mod0",
+        float_op("Float.rem", fvar("x"), fvar("y")),
+        let_(
+            "div0",
+            float_op(
+                "Float.div",
+                float_op("Float.sub", fvar("x"), fvar("mod0")),
+                fvar("y"),
+            ),
+            let_(
+                "div",
+                div,
+                let_("q", app(const_("Float.floor"), vec![fvar("div")]), staged),
+            ),
+        ),
+    )
+}
+
+/// The Python modulo computation on the peeled operands `x`
+/// and `y`, composed from the canonical `Float` operations:
+/// the truncated remainder, plus `y` when the remainder is
+/// non-zero and the signs differ; a zero remainder takes the
+/// sign of `y`. This is the Python computation itself, not
+/// the exact `Float.mod` rounded: the sign adjustment addition
+/// can differ in the last bit, and Python's result is the
+/// specification here.
+fn mod_value() -> Expr {
+    let zero = float_const(false, 0, 0);
+    let adjust = bool_and(
+        bool_not(float_op("Float.eqb", fvar("mod0"), zero.clone())),
+        bool_xor(
+            float_op("Float.ltb", fvar("x"), zero.clone()),
+            float_op("Float.ltb", fvar("y"), zero.clone()),
+        ),
+    );
+    let staged = bool_cases_on_to(
+        float_ty(),
+        float_op("Float.eqb", fvar("mod0"), zero.clone()),
+        // A signed zero with the sign of `y`; `y` is non-zero
+        // here, so the ratio is a unit of that sign.
+        float_op(
+            "Float.mul",
+            float_op(
+                "Float.div",
+                fvar("y"),
+                app(const_("Float.abs"), vec![fvar("y")]),
+            ),
+            zero,
+        ),
+        bool_cases_on_to(
+            float_ty(),
+            adjust,
+            float_op("Float.add", fvar("mod0"), fvar("y")),
+            fvar("mod0"),
+        ),
+    );
+    let_("mod0", float_op("Float.rem", fvar("x"), fvar("y")), staged)
 }
 
 fn binary_ty() -> Expr {
@@ -264,7 +413,10 @@ pub(crate) static PY_FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(||
     def_spec(
         "PyFloat.div",
         result_ty(),
-        binary_checked("Float.div", "float division by zero"),
+        binary_checked(
+            float_op("Float.div", fvar("x"), fvar("y")),
+            "float division by zero",
+        ),
     )
 });
 
@@ -272,7 +424,7 @@ pub(crate) static PY_FLOAT_FLOOR_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::
     def_spec(
         "PyFloat.floorDiv",
         result_ty(),
-        binary_checked("Float.floorDivValue", "float floor division by zero"),
+        binary_checked(floor_div_value(), "float floor division by zero"),
     )
 });
 
@@ -280,7 +432,7 @@ pub(crate) static PY_FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(||
     def_spec(
         "PyFloat.mod",
         result_ty(),
-        binary_checked("Float.modValue", "float modulo"),
+        binary_checked(mod_value(), "float modulo"),
     )
 });
 

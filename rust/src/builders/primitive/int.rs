@@ -6,8 +6,8 @@ use crate::builders::preset::{
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
 
-/// `Int` and its accelerated operations (including the
-/// Python-semantics `Int.pyDiv` / `Int.pyMod`) are primitive. The
+/// `Int` and its accelerated operations are primitive; there
+/// are no Python-semantics operations on `Int`. The
 /// Nat and String declarations they depend on enter with the same
 /// primitive marks as in their own bundles: `Int` constructors carry
 /// `Nat` magnitudes, and the zero-division error carries a `String`
@@ -61,8 +61,6 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(int::INT_MUL_SPEC.clone(), true),
         definition(int::INT_MOD_SPEC.clone(), true),
         definition(int::INT_DIV_SPEC.clone(), true),
-        definition(int::INT_PY_DIV_SPEC.clone(), true),
-        definition(int::INT_PY_MOD_SPEC.clone(), true),
         definition(int::INT_POW_SPEC.clone(), true),
         definition(int::INT_EQB_SPEC.clone(), true),
         definition(int::INT_LEB_SPEC.clone(), true),
@@ -78,8 +76,6 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(int::INT_XOR_SPEC.clone(), true),
         definition(int::INT_SHIFT_LEFT_SPEC.clone(), true),
         definition(int::INT_SHIFT_RIGHT_SPEC.clone(), true),
-        definition(int::INT_PY_SHIFT_LEFT_SPEC.clone(), true),
-        definition(int::INT_PY_SHIFT_RIGHT_SPEC.clone(), true),
         inductive(py_int::PY_INT_SPEC.clone(), false),
         definition(py_int::PY_INT_TO_INT_SPEC.clone(), false),
         definition(py_int::PY_INT_OF_INT_SPEC.clone(), false),

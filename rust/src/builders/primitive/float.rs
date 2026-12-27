@@ -55,25 +55,25 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(float::FLOAT_NEQB_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_NEG_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_ABS_SPEC.clone(), true));
-    // Helpers for the floor-division and modulo value
-    // computations. The floor stage is defined through the
-    // comparison and arithmetic operations above, so it
-    // registers after them.
+    // Remainder and floor-division stages of the reference
+    // model, as ordinary declarations.
     for spec in [
         &*float::FLOAT_REMAINDER_ALIGNED_SPEC,
         &*float::FLOAT_REMAINDER_FINITE_SPEC,
-        &*float::FLOAT_FMOD_SPEC,
-        &*float::FLOAT_FLOOR_ADJUST_SPEC,
+        &*float::FLOAT_FLOOR_DIV_ALIGNED_SPEC,
+        &*float::FLOAT_FLOOR_DIV_FINITE_SPEC,
     ] {
         entries.push(definition(spec.clone(), false));
     }
     entries.push(definition(float::FLOAT_DIV_SPEC.clone(), true));
-    // The internal value computations behind `PyFloat.floorDiv`
-    // and `PyFloat.mod` are primitive so acceleration fires
-    // underneath the wrapper; floor division and modulo
-    // themselves exist only on `PyFloat`.
-    entries.push(definition(float::FLOAT_FLOOR_DIV_VALUE_SPEC.clone(), true));
-    entries.push(definition(float::FLOAT_MOD_VALUE_SPEC.clone(), true));
+    // The canonical floor division, modulo, truncated
+    // remainder, and floor are primitive; the Python readings
+    // on `PyFloat` are ordinary definitions composing these,
+    // with acceleration firing through the unfolding.
+    entries.push(definition(float::FLOAT_FLOOR_DIV_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_MOD_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_REM_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_FLOOR_SPEC.clone(), true));
     entries.push(inductive(py_float::PY_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_TO_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_OF_FLOAT_SPEC.clone(), false));

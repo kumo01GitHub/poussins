@@ -381,8 +381,6 @@ INT_SUB_SPEC: Final[DefinitionSpec]
 INT_MUL_SPEC: Final[DefinitionSpec]
 INT_MOD_SPEC: Final[DefinitionSpec]
 INT_DIV_SPEC: Final[DefinitionSpec]
-INT_PY_DIV_SPEC: Final[DefinitionSpec]
-INT_PY_MOD_SPEC: Final[DefinitionSpec]
 INT_POW_SPEC: Final[DefinitionSpec]
 INT_EQB_SPEC: Final[DefinitionSpec]
 INT_LEB_SPEC: Final[DefinitionSpec]
@@ -392,8 +390,6 @@ INT_LOR_SPEC: Final[DefinitionSpec]
 INT_XOR_SPEC: Final[DefinitionSpec]
 INT_SHIFT_LEFT_SPEC: Final[DefinitionSpec]
 INT_SHIFT_RIGHT_SPEC: Final[DefinitionSpec]
-INT_PY_SHIFT_LEFT_SPEC: Final[DefinitionSpec]
-INT_PY_SHIFT_RIGHT_SPEC: Final[DefinitionSpec]
 BOOL_SPEC: Final[InductiveSpec]
 FLOAT_SPEC: Final[InductiveSpec]
 FLOAT_ADD_SPEC: Final[DefinitionSpec]
@@ -403,6 +399,10 @@ FLOAT_DIV_SPEC: Final[DefinitionSpec]
 FLOAT_EQB_SPEC: Final[DefinitionSpec]
 FLOAT_LEB_SPEC: Final[DefinitionSpec]
 FLOAT_LTB_SPEC: Final[DefinitionSpec]
+FLOAT_FLOOR_DIV_SPEC: Final[DefinitionSpec]
+FLOAT_MOD_SPEC: Final[DefinitionSpec]
+FLOAT_REM_SPEC: Final[DefinitionSpec]
+FLOAT_FLOOR_SPEC: Final[DefinitionSpec]
 PY_INT_SPEC: Final[InductiveSpec]
 PY_INT_TO_INT_SPEC: Final[DefinitionSpec]
 PY_INT_OF_INT_SPEC: Final[DefinitionSpec]
@@ -677,8 +677,6 @@ __all__ = [
     "INT_MUL_SPEC",
     "INT_MOD_SPEC",
     "INT_DIV_SPEC",
-    "INT_PY_DIV_SPEC",
-    "INT_PY_MOD_SPEC",
     "INT_POW_SPEC",
     "INT_EQB_SPEC",
     "INT_LEB_SPEC",
@@ -688,8 +686,6 @@ __all__ = [
     "INT_XOR_SPEC",
     "INT_SHIFT_LEFT_SPEC",
     "INT_SHIFT_RIGHT_SPEC",
-    "INT_PY_SHIFT_LEFT_SPEC",
-    "INT_PY_SHIFT_RIGHT_SPEC",
     "BOOL_SPEC",
     "FLOAT_SPEC",
     "FLOAT_ADD_SPEC",
@@ -699,6 +695,10 @@ __all__ = [
     "FLOAT_EQB_SPEC",
     "FLOAT_LEB_SPEC",
     "FLOAT_LTB_SPEC",
+    "FLOAT_FLOOR_DIV_SPEC",
+    "FLOAT_MOD_SPEC",
+    "FLOAT_REM_SPEC",
+    "FLOAT_FLOOR_SPEC",
     "PY_INT_SPEC",
     "PY_INT_TO_INT_SPEC",
     "PY_INT_OF_INT_SPEC",

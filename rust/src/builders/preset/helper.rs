@@ -6,7 +6,7 @@
 //! declaration to a bundle does not require copying the same
 //! construction boilerplate into each bundle file.
 
-use crate::ast::expr::{Expr, Literal};
+use crate::ast::expr::Expr;
 use crate::builders::expr::spec_expr::{app, bool_ty, const_, const_at, nat_ty, pi, type_level};
 use crate::elaborator::spec::DefinitionSpec;
 
@@ -40,23 +40,5 @@ pub(crate) fn result_ok(ty: Expr, value: Expr) -> Expr {
     app(
         const_at("Result.ok", vec![type_level(), type_level()]),
         vec![ty, const_("PyException"), value],
-    )
-}
-
-/// `Result.error` carrying a `PyException.zeroDivisionError` with
-/// the given message, at `Result ty PyException`.
-pub(crate) fn result_zero_division_error(ty: Expr, message: &str) -> Expr {
-    app(
-        const_at("Result.error", vec![type_level(), type_level()]),
-        vec![
-            ty,
-            const_("PyException"),
-            app(
-                const_("PyException.zeroDivisionError"),
-                vec![Expr::lit(Literal::String(
-                    message.chars().map(|c| c as u32).collect(),
-                ))],
-            ),
-        ],
     )
 }

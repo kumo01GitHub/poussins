@@ -244,17 +244,20 @@ Definitional equality also includes:
   and lone surrogates are ordinary code points, so Python `str` values
   round-trip losslessly. Encodability is a predicate on `String`, not a
   separate type. Recursor computation on a string literal peels one
-  code point at a time. The accelerated operations (the `Nat` and
-  `Int` arithmetic, power, bitwise, shift, and Boolean comparison
-  operations, `Int.pyDiv/pyMod/pyShiftLeft/pyShiftRight`,
-  `String.append/length`, and the `Float` arithmetic and Boolean
-  comparison operations) compute directly on literals, agreeing with their bundle definitions on every input
-  (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`, floor division for
-  `Int.div` / `Int.mod` with a zero denominator giving `0`, and
-  `Int.pyDiv` / `Int.pyMod` returning
-  `Result.error (PyException.zeroDivisionError message)` for a zero
-  denominator, matching Python, and `Float.div` giving a signed
-  infinity (NaN for `0.0 / 0.0`), as IEEE 754 specifies; Boolean
+  code point at a time. Primitive operations live only on the
+  canonical side (mathematics, IEEE 754, Unicode): the accelerated
+  operations (the `Nat` and `Int` arithmetic, power, bitwise,
+  shift, and Boolean comparison operations, `String.append/length`,
+  and the `Float` arithmetic, floor division, modulo, truncated
+  remainder, floor, and Boolean comparison operations) compute
+  directly on literals, agreeing with their bundle definitions on
+  every input (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`,
+  floor division for `Int.div` / `Int.mod` with a zero denominator
+  giving `0`, and `Float.div` giving a signed infinity (NaN for
+  `0.0 / 0.0`), `Float.floorDiv` the exact floor of the quotient,
+  `Float.mod` the exact remainder with the sign of the
+  denominator, and `Float.rem` the truncated remainder, all
+  closed as IEEE 754 specifies; Boolean
   comparisons on the numeric
   types carry a `b` suffix (`eqb` / `leb` / `ltb` / `geb` / `gtb` /
   `neqb`), with `Float`
@@ -264,11 +267,9 @@ Definitional equality also includes:
   definitional equality of literals stays bit equality; `Int`
   bitwise operations follow the infinite two's-complement
   convention, and `Int.pow` / `Int.shiftLeft` / `Int.shiftRight`
-  take a `Nat` exponent / shift amount, and the Python-semantics
-  `Int.pyShiftLeft` / `Int.pyShiftRight` take an `Int` shift amount
-  and return `Result.error (PyException.valueError message)` for a
-  negative shift count, matching Python; there is no `Int.pyPow`,
-  since Python `**` with a negative exponent returns a `float`;
+  take a `Nat` exponent / shift amount; there are no
+  Python-semantics operations on `Int`, and no power with a
+  negative exponent, since Python `**` then returns a `float`;
   `Nat.pred`, `Nat.gcd` / `Int.gcd` (non-negative, `gcd 0 0 = 0`),
   and `Int.neg` / `Int.abs` / `Float.neg` / `Float.abs` are
   accelerated likewise). `Bool.and` / `Bool.or` / `Bool.not` /
@@ -280,8 +281,10 @@ Definitional equality also includes:
   Python `int`, so acceleration has no range fallback, and the
   power and left-shift operations have no result-size cap: a
   huge result is materialized as computed. Evaluators return an
-  expression, not only a literal, so `Result`-returning operations
-  accelerate too.
+  expression, not only a literal. The Python readings on `PyInt` /
+  `PyFloat` / `PyString` are ordinary definitions composing the
+  canonical operations, so their acceleration fires through the
+  unfolding on the operations underneath.
   Literal typing, peeling, iota, unification, and acceleration all
   require the root/operation declaration to carry `is_prim` in the
   environment; a same-name custom declaration does not qualify, and a
@@ -336,17 +339,26 @@ and the coded-character-sequence `String` rather than reading the
 same declaration two ways.
 Splitting only the operations would tangle the dependency
 reading needed for software correspondence, so the declaration
-itself is split. The wrappers accompany the Int / Float / String
+itself is split. Primitive declarations live only on the
+canonical side (mathematics, IEEE 754, Unicode); there are no
+`py`-prefixed operations on the mathematical types, and the
+wrapper operations are ordinary definitions composing the
+canonical operations. The wrappers accompany the Int / Float / String
 bundles as ordinary, non-primitive declarations (preset
 specifications in `rust/src/builders/preset/py_int.rs`,
 `py_float.rs`, and `py_string.rs`); every wrapper operation peels,
 calls the base operation, and wraps the result back. Where the
 Python reading differs, the wrapper definition carries the
-deviation: the `Int.pyDiv` family for `PyInt`, the
+deviation, composing the canonical operations underneath:
+the zero-denominator and negative-shift checks in `PyInt.div` /
+`PyInt.mod` / `PyInt.shiftLeft` / `PyInt.shiftRight` over
+`Int.div` / `Int.mod` / `Int.shiftLeft` / `Int.shiftRight`, the
 zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
-`PyFloat.mod` (floor division and modulo exist only on `PyFloat`;
-the internal `Float.floorDivValue` / `Float.modValue` value
-computations are primitive so acceleration fires underneath), and
+`PyFloat.mod` (floor division and modulo following the Python
+computation step by step over `Float.rem` / `Float.div` /
+`Float.sub` / `Float.add` / `Float.floor`, which can differ in
+the last bit from the exact `Float.floorDiv` / `Float.mod`
+rounded), and
 indexing / slicing / repetition on `PyString`
 (`PyString.getItem` / `PyString.slice` return
 `Result PyString PyException`). Acceleration still fires underneath:

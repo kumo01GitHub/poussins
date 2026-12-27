@@ -2,10 +2,12 @@
 
 ``Float`` is IEEE 754 binary64 pure: arithmetic rounds to
 nearest even and every operation is closed, so ``Float.div``
-by zero gives a signed infinity (NaN for ``0.0 / 0.0``). There
-is no floor division or modulo here; those exist only on
-``PyFloat`` in ``py_float.py``, the Python-reading counterpart,
-a separate class that does not reference this one.
+by zero gives a signed infinity (NaN for ``0.0 / 0.0``).
+``Float.floorDiv`` is the exact floor of the quotient and
+``Float.mod`` the exact remainder with the sign of the
+denominator. ``PyFloat`` in ``py_float.py`` is the
+Python-reading counterpart, a separate class that does not
+reference this one.
 """
 from __future__ import annotations
 
@@ -18,13 +20,17 @@ from ...library import (
     FLOAT_ADD_SPEC,
     FLOAT_DIV_SPEC,
     FLOAT_EQB_SPEC,
+    FLOAT_FLOOR_DIV_SPEC,
+    FLOAT_FLOOR_SPEC,
     FLOAT_GEB_SPEC,
     FLOAT_GTB_SPEC,
     FLOAT_LEB_SPEC,
     FLOAT_LTB_SPEC,
+    FLOAT_MOD_SPEC,
     FLOAT_MUL_SPEC,
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
+    FLOAT_REM_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
 )
@@ -149,6 +155,26 @@ class Float(Inductive):
         return cls(cls._binary(FLOAT_DIV_SPEC.name, a, b))
 
     @classmethod
+    def floor_div(cls, a: Float | Expr, b: Float | Expr) -> Self:
+        """Construct Float.floorDiv a b (exact floor of the quotient)."""
+        return cls(cls._binary(FLOAT_FLOOR_DIV_SPEC.name, a, b))
+
+    @classmethod
+    def mod(cls, a: Float | Expr, b: Float | Expr) -> Self:
+        """Construct Float.mod a b (exact remainder, denominator sign)."""
+        return cls(cls._binary(FLOAT_MOD_SPEC.name, a, b))
+
+    @classmethod
+    def rem(cls, a: Float | Expr, b: Float | Expr) -> Self:
+        """Construct Float.rem a b (truncated remainder)."""
+        return cls(cls._binary(FLOAT_REM_SPEC.name, a, b))
+
+    @classmethod
+    def floor(cls, a: Float | Expr) -> Self:
+        """Construct Float.floor a (rounding toward negative infinity)."""
+        return cls(cls._unary(FLOAT_FLOOR_SPEC.name, a))
+
+    @classmethod
     def eqb(cls, a: Float | Expr, b: Float | Expr) -> Bool:
         """Construct Float.eqb a b (NaN compares unequal, -0.0 = 0.0)."""
         return Bool(cls._binary(FLOAT_EQB_SPEC.name, a, b))
@@ -212,8 +238,12 @@ class Float(Inductive):
         """Allow `a / b` syntax (Float.div, IEEE division)."""
         return Float.div(self, other)
 
-    # No ``__floordiv__`` / ``__mod__``: floor division and
-    # modulo have no IEEE counterpart and exist only on
-    # ``PyFloat``.
+    def __floordiv__(self, other: Float | Expr) -> Float:
+        """Allow `a // b` syntax (Float.floorDiv, exact floor)."""
+        return Float.floor_div(self, other)
+
+    def __mod__(self, other: Float | Expr) -> Float:
+        """Allow `a % b` syntax (Float.mod, exact remainder)."""
+        return Float.mod(self, other)
 
 
