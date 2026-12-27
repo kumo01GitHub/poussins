@@ -1,15 +1,16 @@
 """PyFloat: public-facing Python-float DSL.
 
-Software wraps mathematics: ``PyFloat`` is its own
+Software wraps the base specification: ``PyFloat`` is its own
 declaration, ``PyFloat.mk (value : Float)``, wrapping the
-mathematical ``Float`` (``float.py``). It is a separate class,
-not a subclass. The surface is the usual one --
+IEEE 754 binary64 ``Float`` (``float.py``). It is a separate
+class, not a subclass. The surface is the usual one --
 ``PyFloat(1.5)``, ``PyFloat(Float(1.5))``, ``PyFloat.lit(1.5)``
 -- while inside, every operation peels the wrapper, calls the
-``Float`` operation, and wraps the result back. The ``Float``
-definitions already follow Python semantics, so
-``PyFloat.div`` / ``PyFloat.floorDiv`` / ``PyFloat.mod``
-return ``Result PyFloat PyException``. ``PyFloat`` is not
+``Float`` operation, and wraps the result back. Where Python
+deviates from IEEE, ``PyFloat.div`` / ``PyFloat.floorDiv`` /
+``PyFloat.mod`` check the denominator in the wrapper
+definition and return ``Result PyFloat PyException``, since
+Python raises on a zero denominator. ``PyFloat`` is not
 primitive, but acceleration still fires underneath on the
 wrapped literals. Display shows the wrapper, as in
 ``PyFloat.mk Float(1.5)``; ``whnf`` does not evaluate inside

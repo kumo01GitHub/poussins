@@ -10,6 +10,7 @@ from .option import Option
 from .prod import Prod
 from .py_float import PyFloat
 from .py_int import PyInt
+from .py_string import PyString
 from .sigma import Sigma
 from .string import String, UnicodeCodePoint
 from .sum import Sum
@@ -34,4 +35,5 @@ __all__ = [
     "Option",
     "UnicodeCodePoint",
     "String",
+    "PyString",
 ]

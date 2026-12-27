@@ -1,21 +1,26 @@
 //! `Float` primitive operations and constructor-form synthesis.
 //!
-//! `Float` follows Python `float` semantics: the payload is the
-//! binary64 bit pattern, arithmetic rounds to nearest even, and
-//! division by zero is a `Result` error rather than an infinity or
-//! NaN. Floor division and modulo follow the Python computation
-//! (truncated remainder, rounded quotient, sign adjustment,
-//! floor stage), not the exact floor rounded. Each evaluator
-//! mirrors the bundle definition of the same
-//! name. A NaN result is canonicalized to the quiet NaN with the
-//! sign of the first NaN operand (negative for an invalid
-//! operation with no NaN operand), matching the bundle definition;
-//! payloads are not propagated.
+//! `Float` is IEEE 754 binary64 pure: the payload is the binary64
+//! bit pattern, arithmetic rounds to nearest even, and every
+//! operation is closed -- division by zero gives a signed
+//! infinity or NaN. Primitive operations live only on this
+//! canonical side: `Float.floorDiv` is the exact floor of the
+//! quotient, `Float.mod` the exact remainder with the sign of
+//! the denominator, `Float.rem` the truncated remainder, and
+//! `Float.floor` rounding toward negative infinity. The Python
+//! deviations live on `PyFloat` as ordinary definitions
+//! composing these operations; acceleration fires through the
+//! unfolding underneath. Each evaluator mirrors the bundle
+//! definition of the
+//! same name. A NaN result is canonicalized to the quiet NaN with
+//! the sign of the first NaN operand (negative for an invalid
+//! operation with no NaN operand), matching the bundle
+//! definition; payloads are not propagated.
 
 use std::sync::Arc;
 
+use crate::ast::bigint::NatValue;
 use crate::ast::expr::{Expr, Literal};
-use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
 use crate::kernel::equality::is_def_eq_arc_ref;
 use crate::kernel::primitive::prim::is_prim_decl;
@@ -78,120 +83,175 @@ fn mul(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, |a, b| a * b)
 }
 
-fn result_ok(bits: u64) -> Arc<Expr> {
-    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
-    Arc::new(Expr::app(
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::const_(
-                    "Result.ok",
-                    [type_level(), type_level()].concat(),
-                )),
-                Arc::new(Expr::const_("Float", vec![])),
-            )),
-            Arc::new(Expr::const_("PyException", vec![])),
-        )),
-        lit_expr(bits),
-    ))
-}
-
-fn result_zero_division_error(message: &str) -> Arc<Expr> {
-    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
-    Arc::new(Expr::app(
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::const_(
-                    "Result.error",
-                    [type_level(), type_level()].concat(),
-                )),
-                Arc::new(Expr::const_("Float", vec![])),
-            )),
-            Arc::new(Expr::const_("PyException", vec![])),
-        )),
-        Arc::new(Expr::app(
-            Arc::new(Expr::const_("PyException.zeroDivisionError", vec![])),
-            Arc::new(Expr::lit(Literal::String(
-                message.chars().map(|ch| ch as u32).collect(),
-            ))),
-        )),
-    ))
-}
-
-/// Python float division: a zero denominator (either sign, any
-/// numerator including NaN and infinity) raises
-/// `ZeroDivisionError`, represented as a `Result` error.
+/// IEEE 754 division: closed, with a signed infinity for a
+/// non-zero numerator over a zero denominator and NaN for
+/// `0.0 / 0.0`. The `f64` division already gives exactly that;
+/// the NaN result is canonicalized as the definition specifies.
 fn div(values: &[Literal]) -> Option<Arc<Expr>> {
-    match values {
-        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
-            Some(result_zero_division_error("float division by zero"))
-        }
-        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
-            *a,
-            *b,
-            f64::from_bits(*a) / f64::from_bits(*b),
-        ))),
-        _ => None,
-    }
+    binary(values, |a, b| a / b)
 }
 
-/// The Python floor-division and modulo computation on finite
-/// or infinite operands with a non-zero denominator: the
-/// truncated remainder (`%` on `f64` is exactly that, not the
-/// Python reading), the rounded quotient `(a - remainder) / b`,
-/// a step down and a sign adjustment when the remainder is
-/// non-zero and the signs differ, then the floor stage. This
-/// mirrors the bundle definitions step by step; the exact floor
-/// rounded can differ for a quotient beyond `2 ^ 53`.
-fn floor_div_mod(a: f64, b: f64) -> (f64, f64) {
+/// The exact remainder with the sign of the denominator, as
+/// the bundle definition specifies: a zero denominator or an
+/// infinite first operand gives NaN (canonicalized by the
+/// caller), and an infinite second operand gives the first
+/// operand when the signs agree and a signed infinity when
+/// they differ. The truncated remainder (`%` on `f64`) plus
+/// the sign adjustment is exact.
+fn modulo(a: f64, b: f64) -> f64 {
     let remainder = a % b;
-    let mut div = (a - remainder) / b;
-    let modulo = if remainder != 0.0 {
+    if remainder != 0.0 {
         if (b < 0.0) != (remainder < 0.0) {
-            div -= 1.0;
             remainder + b
         } else {
             remainder
         }
+    } else if remainder.is_nan() {
+        remainder
     } else {
         0.0_f64.copysign(b)
-    };
-    let floor_div = if div != 0.0 {
-        let floored = div.floor();
-        if div - floored > 0.5 {
-            floored + 1.0
-        } else {
-            floored
-        }
-    } else {
-        0.0_f64.copysign(a / b)
-    };
-    (floor_div, modulo)
+    }
 }
 
+fn mod_(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, modulo)
+}
+
+/// The truncated remainder: `%` on `f64` is exactly that, with
+/// the sign of the first operand.
+fn rem(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| a % b)
+}
+
+/// Round a non-negative integer magnitude to binary64 bits
+/// (nearest even, overflow to an infinity), with the given
+/// sign. A zero magnitude gives a signed zero.
+fn round_integer_magnitude(sign: bool, magnitude: &NatValue) -> u64 {
+    let sign_bit = (sign as u64) << 63;
+    if magnitude.is_zero() {
+        return sign_bit;
+    }
+    let bits = magnitude.bits();
+    if bits <= 53 {
+        let value = magnitude.to_u64().expect("at most 53 bits") as f64;
+        return sign_bit | value.to_bits();
+    }
+    let excess = NatValue::from(bits - 53);
+    let mut significand = magnitude
+        .shift_right(&excess)
+        .to_u64()
+        .expect("53-bit significand");
+    let dropped = magnitude.sub(
+        &NatValue::from(significand)
+            .shift_left(&excess)
+            .expect("shift amount fits u64"),
+    );
+    let half = NatValue::from(1u64)
+        .shift_left(&NatValue::from(bits - 54))
+        .expect("shift amount fits u64");
+    if dropped > half || (dropped == half && significand % 2 == 1) {
+        significand += 1;
+    }
+    let mut exponent = bits - 1;
+    if significand == 1 << 53 {
+        significand >>= 1;
+        exponent += 1;
+    }
+    if exponent > 1023 {
+        return sign_bit | 0x7ff0_0000_0000_0000;
+    }
+    sign_bit | ((exponent + 1023) << 52) | (significand - (1 << 52))
+}
+
+/// Decode a finite value into sign, significand, and exponent
+/// offset, so the value is `significand * 2 ^ (offset - 2148)`,
+/// as in the bundle definition.
+fn decode_finite(bits: u64) -> (bool, u64, u64) {
+    let sign = bits >> 63 != 0;
+    let exponent = (bits >> 52) & 0x7ff;
+    let fraction = bits & 0x000f_ffff_ffff_ffff;
+    if exponent == 0 {
+        (sign, fraction, 1074)
+    } else {
+        (sign, fraction + (1 << 52), exponent + 1073)
+    }
+}
+
+/// The exact floor of the quotient of two finite operands with
+/// a non-zero denominator, rounded to binary64: align the
+/// significands, take the exact `Nat` quotient, and step the
+/// magnitude up when the signs differ and a remainder is left.
+fn floor_div_finite(a: u64, b: u64) -> u64 {
+    let (sa, ma, xa) = decode_finite(a);
+    let (sb, mb, xb) = decode_finite(b);
+    let min_off = xa.min(xb);
+    let aligned_a = NatValue::from(ma)
+        .shift_left(&NatValue::from(xa - min_off))
+        .expect("shift amount fits u64");
+    let aligned_b = NatValue::from(mb)
+        .shift_left(&NatValue::from(xb - min_off))
+        .expect("shift amount fits u64");
+    let quotient = aligned_a.div(&aligned_b);
+    let magnitude = if sa != sb && !aligned_a.rem(&aligned_b).is_zero() {
+        quotient.succ()
+    } else {
+        quotient
+    };
+    round_integer_magnitude(sa != sb, &magnitude)
+}
+
+/// `Float.floorDiv`: the exact floor of the quotient, closed
+/// as division is. The special cases mirror the bundle
+/// definition; a NaN result is canonicalized by `result_bits`.
 fn floor_div(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
-            Some(result_zero_division_error("float floor division by zero"))
+        [Literal::Float(a), Literal::Float(b)] => {
+            let (fa, fb) = (f64::from_bits(*a), f64::from_bits(*b));
+            let bits = if fa.is_nan() || fb.is_nan() {
+                result_bits(*a, *b, f64::NAN)
+            } else if fb == 0.0 {
+                if fa == 0.0 {
+                    canonical_nan(true)
+                } else {
+                    ((fa.is_sign_negative() != fb.is_sign_negative()) as u64) << 63
+                        | 0x7ff0_0000_0000_0000
+                }
+            } else if fa.is_infinite() {
+                if fb.is_infinite() {
+                    canonical_nan(true)
+                } else {
+                    ((fa.is_sign_negative() != fb.is_sign_negative()) as u64) << 63
+                        | 0x7ff0_0000_0000_0000
+                }
+            } else if fb.is_infinite() {
+                if fa == 0.0 || fa.is_sign_negative() == fb.is_sign_negative() {
+                    ((fa.is_sign_negative() != fb.is_sign_negative()) as u64) << 63
+                } else {
+                    (-1.0f64).to_bits()
+                }
+            } else {
+                floor_div_finite(*a, *b)
+            };
+            Some(lit_expr(bits))
         }
-        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
-            *a,
-            *b,
-            floor_div_mod(f64::from_bits(*a), f64::from_bits(*b)).0,
-        ))),
         _ => None,
     }
 }
 
-fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
+/// `Float.floor`: rounding toward negative infinity. A NaN
+/// result is canonicalized with the operand's sign, as the
+/// bundle definition specifies.
+fn floor(values: &[Literal]) -> Option<Arc<Expr>> {
     match values {
-        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
-            Some(result_zero_division_error("float modulo"))
+        [Literal::Float(a)] => {
+            let value = f64::from_bits(*a).floor();
+            let bits = if value.is_nan() {
+                canonical_nan(a >> 63 != 0)
+            } else {
+                value.to_bits()
+            };
+            Some(lit_expr(bits))
         }
-        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
-            *a,
-            *b,
-            floor_div_mod(f64::from_bits(*a), f64::from_bits(*b)).1,
-        ))),
         _ => None,
     }
 }
@@ -203,7 +263,7 @@ fn bool_expr(value: bool) -> Arc<Expr> {
     ))
 }
 
-/// Python comparison semantics: every comparison with a NaN
+/// IEEE comparison semantics: every comparison with a NaN
 /// operand is false except `neqb`, which is true, and `-0.0`
 /// compares equal to `0.0`. The `f64` comparisons already give
 /// exactly that.
@@ -280,7 +340,15 @@ pub(crate) const OPS: &[PrimOp] = &[
     },
     PrimOp {
         name: "Float.mod",
-        eval: modulo,
+        eval: mod_,
+    },
+    PrimOp {
+        name: "Float.rem",
+        eval: rem,
+    },
+    PrimOp {
+        name: "Float.floor",
+        eval: floor,
     },
     PrimOp {
         name: "Float.eqb",

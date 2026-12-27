@@ -12,10 +12,13 @@
 //!
 //! Every operation is defined by peeling both operands, calling
 //! the `Int` operation, and wrapping the result back. Where the
-//! Python reading differs -- division, modulo, and shifts -- the
-//! definition goes through the Python-semantics bridge
-//! definitions `Int.pyDiv` / `Int.pyMod` / `Int.pyShiftLeft` /
-//! `Int.pyShiftRight` and returns `Result PyInt PyException`.
+//! Python reading differs -- division, modulo, and shifts --
+//! the wrapper definition itself carries the deviation: it
+//! checks the denominator or shift count and returns
+//! `Result PyInt PyException`, composing the mathematical
+//! `Int` operation underneath. There are no Python-semantics
+//! operations on `Int`; primitive operations live only on the
+//! canonical side.
 //! `PyInt.pow` takes a `Nat` exponent: Python `**` with a
 //! negative exponent returns a `float`, so it does not stay
 //! inside `PyInt`. The bridges to the mathematical side are
@@ -25,10 +28,11 @@ use pyo3::prelude::*;
 
 use std::sync::LazyLock;
 
-use super::helper::def_spec;
-use crate::ast::expr::Expr;
+use super::helper::{def_spec, result_ok};
+use crate::ast::expr::{Expr, Literal};
 use crate::builders::expr::spec_expr::{
-    app, bool_ty, const_, const_at, fvar, int_ty, lam, nat_ty, pi, sort_type, type_level,
+    app, bool_cases_on_to, bool_ty, const_, const_at, fvar, int_cases_on_to, int_ty, lam, nat_ty,
+    pi, sort_type, type_level,
 };
 use crate::elaborator::declaration::cases_on_name;
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
@@ -111,49 +115,31 @@ fn binary_bool(int_op_name: &str) -> Expr {
     )
 }
 
-/// Map a `Result Int PyException` to `Result PyInt PyException`
-/// by wrapping the `ok` value.
-fn map_result(major: Expr) -> Expr {
+/// `Result.error` carrying the named `PyException` constructor
+/// with the given message, at `Result PyInt PyException`.
+fn result_error(constructor: &str, message: &str) -> Expr {
     app(
-        const_at(
-            &cases_on_name("Result"),
-            vec![type_level(), type_level(), type_level()],
-        ),
+        const_at("Result.error", vec![type_level(), type_level()]),
         vec![
-            int_ty(),
+            py_int_ty(),
             const_("PyException"),
-            lam(
-                vec![(
-                    "_",
-                    app(
-                        const_at("Result", vec![type_level(), type_level()]),
-                        vec![int_ty(), const_("PyException")],
-                    ),
-                )],
-                result_py_int_exception_ty(),
-            ),
-            major,
-            lam(
-                vec![("value", int_ty())],
-                app(
-                    const_at("Result.ok", vec![type_level(), type_level()]),
-                    vec![py_int_ty(), const_("PyException"), wrap(fvar("value"))],
-                ),
-            ),
-            lam(
-                vec![("error", const_("PyException"))],
-                app(
-                    const_at("Result.error", vec![type_level(), type_level()]),
-                    vec![py_int_ty(), const_("PyException"), fvar("error")],
-                ),
+            app(
+                const_(constructor),
+                vec![Expr::lit(Literal::String(
+                    message.chars().map(|c| c as u32).collect(),
+                ))],
             ),
         ],
     )
 }
 
-/// `fun a b => map (Int.py<op> a.value b.value)`, returning
-/// `Result PyInt PyException`.
-fn binary_result(int_op_name: &str) -> Expr {
+/// `fun a b => if Int.eqb b.value 0 then error else
+/// ok (PyInt.mk (Int.<op> a.value b.value))`, returning
+/// `Result PyInt PyException`. The zero-denominator check is
+/// the Python deviation; the mathematical operation underneath
+/// is primitive, so acceleration fires through the unfolding.
+fn binary_checked(int_op_name: &str, message: &str) -> Expr {
+    let zero = app(const_("Int.ofNat"), vec![const_("Nat.zero")]);
     lam(
         vec![("a", py_int_ty()), ("b", py_int_ty())],
         peel(
@@ -164,7 +150,45 @@ fn binary_result(int_op_name: &str) -> Expr {
                 result_py_int_exception_ty(),
                 fvar("b"),
                 "y",
-                map_result(int_op(int_op_name, fvar("x"), fvar("y"))),
+                bool_cases_on_to(
+                    result_py_int_exception_ty(),
+                    int_op("Int.eqb", fvar("y"), zero),
+                    result_error("PyException.zeroDivisionError", message),
+                    result_ok(py_int_ty(), wrap(int_op(int_op_name, fvar("x"), fvar("y")))),
+                ),
+            ),
+        ),
+    )
+}
+
+/// `fun a b => match b.value with | Int.ofNat n =>
+/// ok (PyInt.mk (Int.<op> a.value n)) | Int.negSucc _ =>
+/// error`, returning `Result PyInt PyException`. Python takes
+/// an `Int` shift amount and raises `ValueError` for a
+/// negative count; the mathematical shift takes a `Nat`.
+fn binary_shift(int_op_name: &str) -> Expr {
+    lam(
+        vec![("a", py_int_ty()), ("b", py_int_ty())],
+        peel(
+            result_py_int_exception_ty(),
+            fvar("a"),
+            "x",
+            peel(
+                result_py_int_exception_ty(),
+                fvar("b"),
+                "y",
+                int_cases_on_to(
+                    result_py_int_exception_ty(),
+                    fvar("y"),
+                    lam(
+                        vec![("n", nat_ty())],
+                        result_ok(py_int_ty(), wrap(int_op(int_op_name, fvar("x"), fvar("n")))),
+                    ),
+                    lam(
+                        vec![("_", nat_ty())],
+                        result_error("PyException.valueError", "negative shift count"),
+                    ),
+                ),
             ),
         ),
     )
@@ -293,17 +317,27 @@ pub(crate) static PY_INT_ABS_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     )
 });
 
-pub(crate) static PY_INT_DIV_SPEC: LazyLock<DefinitionSpec> =
-    LazyLock::new(|| def_spec("PyInt.div", result_ty(), binary_result("Int.pyDiv")));
+pub(crate) static PY_INT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "PyInt.div",
+        result_ty(),
+        binary_checked("Int.div", "integer division or modulo by zero"),
+    )
+});
 
-pub(crate) static PY_INT_MOD_SPEC: LazyLock<DefinitionSpec> =
-    LazyLock::new(|| def_spec("PyInt.mod", result_ty(), binary_result("Int.pyMod")));
+pub(crate) static PY_INT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "PyInt.mod",
+        result_ty(),
+        binary_checked("Int.mod", "integer modulo by zero"),
+    )
+});
 
 pub(crate) static PY_INT_SHIFT_LEFT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     def_spec(
         "PyInt.shiftLeft",
         result_ty(),
-        binary_result("Int.pyShiftLeft"),
+        binary_shift("Int.shiftLeft"),
     )
 });
 
@@ -311,7 +345,7 @@ pub(crate) static PY_INT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::
     def_spec(
         "PyInt.shiftRight",
         result_ty(),
-        binary_result("Int.pyShiftRight"),
+        binary_shift("Int.shiftRight"),
     )
 });
 

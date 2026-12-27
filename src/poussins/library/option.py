@@ -1,31 +1,11 @@
-"""Optional-value declarations."""
-from __future__ import annotations
+"""Optional-value declarations.
 
-from ..core import InductiveSpec, app, const_, pi, sort
+The specification is held in Rust and re-exported here. It
+accompanies the String bundle (the slice bounds of
+``PyString.slice`` are ``Option PyInt``), so it is part of the
+standard environment as an ordinary declaration.
+"""
 
-OPTION_SPEC = InductiveSpec(
-    name="Option",
-    ty=pi(
-        (("A", sort("u")),),
-        sort("u"),
-    ),
-    constructors=(
-        (
-            "Option.none",
-            pi(
-                (("A", sort("u")),),
-                app(const_("Option", univ_levels=("u",)), "A"),
-            ),
-        ),
-        (
-            "Option.some",
-            pi(
-                (
-                    ("A", sort("u")),
-                    ("value", "A"),
-                ),
-                app(const_("Option", univ_levels=("u",)), "A"),
-            ),
-        ),
-    ),
-)
+from .._core import OPTION_SPEC
+
+__all__ = ["OPTION_SPEC"]
