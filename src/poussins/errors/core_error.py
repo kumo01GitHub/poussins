@@ -1,12 +1,12 @@
 """Core error definitions."""
 
 from .._core import (
+    BuilderError,
     CoreError,
     KernelError,
-    KernelTypeError,
     KernelStateError,
+    KernelTypeError,
     KernelValueError,
-    BuilderError,
 )
 
 __all__ = [
