@@ -10,8 +10,6 @@ from ..core import (
 from ..library import (
     AND_SPEC,
     EMPTY_SPEC,
-    EQ_SYMM_SPEC,
-    EQ_TRANS_SPEC,
     FALSE_SPEC,
     FIN_SPEC,
     NOT_SPEC,
@@ -50,9 +48,6 @@ def create_standard_environment() -> Environment:
             FLOAT_PRIMITIVE,
         ],
         specs=[
-            # Equality (Eq itself comes from the primitive bundles)
-            EQ_SYMM_SPEC,
-            EQ_TRANS_SPEC,
             # Logic
             TRUE_SPEC,
             FALSE_SPEC,

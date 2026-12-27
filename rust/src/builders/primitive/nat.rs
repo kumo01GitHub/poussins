@@ -12,6 +12,8 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
+        definition(eq::EQ_SYMM_SPEC.clone(), false),
+        definition(eq::EQ_TRANS_SPEC.clone(), false),
         inductive(exists::EXISTS_SPEC.clone(), false),
         inductive(nat::NAT_SPEC.clone(), true),
         definition(nat::NAT_ADD_SPEC.clone(), true),
