@@ -1,11 +1,9 @@
 """"Standard logical declarations.
 
-``EXISTS_SPEC`` is held in Rust (preset) and re-exported here; the
-remaining specifications are defined in Python.
+The specifications are defined in Python.
 """
 from __future__ import annotations
 
-from .._core import EXISTS_SPEC
 from ..core import (
     SORT_PROP,
     DefinitionSpec,
@@ -110,5 +108,4 @@ __all__ = [
     "AND_SPEC",
     "OR_SPEC",
     "NOT_SPEC",
-    "EXISTS_SPEC",
 ]

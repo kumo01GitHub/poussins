@@ -8,6 +8,7 @@ from .bool import (
 )
 from .empty import EMPTY_SPEC
 from .equality import EQ_SPEC, EQ_SYMM_SPEC, EQ_TRANS_SPEC
+from .exists import EXISTS_SPEC
 from .fin import FIN_SPEC
 from .float import (
     FLOAT_ABS_SPEC,
@@ -56,7 +57,6 @@ from .int import (
 from .list import LIST_SPEC
 from .logic import (
     AND_SPEC,
-    EXISTS_SPEC,
     FALSE_SPEC,
     NOT_SPEC,
     OR_SPEC,
