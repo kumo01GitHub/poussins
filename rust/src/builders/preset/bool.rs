@@ -12,10 +12,9 @@ use std::sync::LazyLock;
 
 use pyo3::prelude::*;
 
+use super::helper::{bool_const, def_spec};
 use crate::ast::expr::Expr;
-use crate::builders::expr::spec_expr::{
-    bool_cases_on_to, bool_ty, const_, fvar, lam, pi, sort_type,
-};
+use crate::builders::expr::spec_expr::{bool_cases_on_to, bool_ty, fvar, lam, pi, sort_type};
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
 pub(crate) static BOOL_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| InductiveSpec {
@@ -26,19 +25,6 @@ pub(crate) static BOOL_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| Inductiv
         ("Bool.false".to_string(), bool_ty()),
     ],
 });
-
-fn bool_lit(value: bool) -> Expr {
-    const_(if value { "Bool.true" } else { "Bool.false" })
-}
-
-fn def_spec(name: &str, ty: Expr, value: Expr) -> DefinitionSpec {
-    DefinitionSpec {
-        name: name.to_string(),
-        ty,
-        value,
-        is_opaque: false,
-    }
-}
 
 fn bool_binary_ty() -> Expr {
     pi(vec![("a", bool_ty()), ("b", bool_ty())], bool_ty())
@@ -51,7 +37,7 @@ pub(crate) static BOOL_AND_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         bool_binary_ty(),
         lam(
             vec![("a", bool_ty()), ("b", bool_ty())],
-            bool_cases_on_to(bool_ty(), fvar("a"), fvar("b"), bool_lit(false)),
+            bool_cases_on_to(bool_ty(), fvar("a"), fvar("b"), bool_const(false)),
         ),
     )
 });
@@ -63,7 +49,7 @@ pub(crate) static BOOL_OR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         bool_binary_ty(),
         lam(
             vec![("a", bool_ty()), ("b", bool_ty())],
-            bool_cases_on_to(bool_ty(), fvar("a"), bool_lit(true), fvar("b")),
+            bool_cases_on_to(bool_ty(), fvar("a"), bool_const(true), fvar("b")),
         ),
     )
 });
@@ -75,7 +61,7 @@ pub(crate) static BOOL_NOT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         pi(vec![("a", bool_ty())], bool_ty()),
         lam(
             vec![("a", bool_ty())],
-            bool_cases_on_to(bool_ty(), fvar("a"), bool_lit(false), bool_lit(true)),
+            bool_cases_on_to(bool_ty(), fvar("a"), bool_const(false), bool_const(true)),
         ),
     )
 });
@@ -90,7 +76,7 @@ pub(crate) static BOOL_XOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             bool_cases_on_to(
                 bool_ty(),
                 fvar("a"),
-                bool_cases_on_to(bool_ty(), fvar("b"), bool_lit(false), bool_lit(true)),
+                bool_cases_on_to(bool_ty(), fvar("b"), bool_const(false), bool_const(true)),
                 fvar("b"),
             ),
         ),

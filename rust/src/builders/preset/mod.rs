@@ -14,6 +14,7 @@ pub(crate) mod bool_;
 pub(crate) mod eq;
 pub(crate) mod exists;
 pub(crate) mod float;
+pub(crate) mod helper;
 pub(crate) mod int;
 pub(crate) mod list;
 pub(crate) mod nat;

@@ -39,6 +39,9 @@ use pyo3::prelude::*;
 
 use std::sync::{Arc, LazyLock};
 
+use super::helper::{
+    bool_const, def_spec, nat_binary_bool_ty, nat_op, result_ok, result_zero_division_error,
+};
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::bind;
 use crate::builders::expr::spec_expr::{
@@ -80,10 +83,6 @@ fn nat_lit(value: u64) -> Expr {
     Expr::lit(Literal::Nat((value).into()))
 }
 
-fn bool_lit(value: bool) -> Expr {
-    const_(if value { "Bool.true" } else { "Bool.false" })
-}
-
 fn let_(name: &str, ty: Expr, value: Expr, body: Expr) -> Expr {
     Expr::let_(
         name,
@@ -98,15 +97,15 @@ fn if_bool(result: Expr, cond: Expr, then: Expr, otherwise: Expr) -> Expr {
 }
 
 fn bool_not(a: Expr) -> Expr {
-    if_bool(bool_ty(), a, bool_lit(false), bool_lit(true))
+    if_bool(bool_ty(), a, bool_const(false), bool_const(true))
 }
 
 fn bool_and(a: Expr, b: Expr) -> Expr {
-    if_bool(bool_ty(), a, b, bool_lit(false))
+    if_bool(bool_ty(), a, b, bool_const(false))
 }
 
 fn bool_or(a: Expr, b: Expr) -> Expr {
-    if_bool(bool_ty(), a, bool_lit(true), b)
+    if_bool(bool_ty(), a, bool_const(true), b)
 }
 
 fn bool_xor(a: Expr, b: Expr) -> Expr {
@@ -115,10 +114,6 @@ fn bool_xor(a: Expr, b: Expr) -> Expr {
 
 fn bool_eqb(a: Expr, b: Expr) -> Expr {
     if_bool(bool_ty(), a, b.clone(), bool_not(b))
-}
-
-fn nat_op(name: &str, a: Expr, b: Expr) -> Expr {
-    call(name, vec![a, b])
 }
 
 fn nat_eqb(a: Expr, b: Expr) -> Expr {
@@ -141,19 +136,6 @@ fn canonical_nan(sign: Expr) -> Expr {
     mk(sign, nat_lit(EXPONENT_MAX), nat_lit(CANONICAL_NAN_FRACTION))
 }
 
-fn def_spec(name: &str, ty: Expr, value: Expr) -> DefinitionSpec {
-    DefinitionSpec {
-        name: name.to_string(),
-        ty,
-        value,
-        is_opaque: false,
-    }
-}
-
-fn nat_binary_bool_ty() -> Expr {
-    pi(vec![("n", nat_ty()), ("m", nat_ty())], bool_ty())
-}
-
 /// `n <= m` on `Nat` as a `Bool`, through `Nat.sub`: the
 /// truncated difference is zero exactly when `n <= m`. Internal
 /// to the reference model.
@@ -166,8 +148,8 @@ pub(crate) static FLOAT_NAT_LEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|
             nat_cases_on_to(
                 bool_ty(),
                 nat_op("Nat.sub", v("n"), v("m")),
-                bool_lit(true),
-                lam(vec![("_", nat_ty())], bool_lit(false)),
+                bool_const(true),
+                lam(vec![("_", nat_ty())], bool_const(false)),
             ),
         ),
     )
@@ -829,7 +811,7 @@ pub(crate) static FLOAT_ADD_ALIGNED_SPEC: LazyLock<DefinitionSpec> = LazyLock::n
                 bool_ty(),
                 nat_ltb(v("maAligned"), v("mbAligned")),
                 v("sbEff"),
-                bool_lit(false),
+                bool_const(false),
             ),
         ),
     );
@@ -895,7 +877,7 @@ fn add_body() -> Expr {
                 if_bool(
                     float_ty(),
                     bool_and(v("infB"), bool_not(bool_eqb(v("sa"), v("sbEff")))),
-                    canonical_nan(bool_lit(true)),
+                    canonical_nan(bool_const(true)),
                     mk(v("sa"), nat_lit(EXPONENT_MAX), nat_lit(0)),
                 ),
                 if_bool(
@@ -944,7 +926,7 @@ pub(crate) static FLOAT_MUL_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                 if_bool(
                     float_ty(),
                     bool_or(v("zeroA"), v("zeroB")),
-                    canonical_nan(bool_lit(true)),
+                    canonical_nan(bool_const(true)),
                     mk(v("sign"), nat_lit(EXPONENT_MAX), nat_lit(0)),
                 ),
                 finite,
@@ -958,29 +940,6 @@ fn result_ty() -> Expr {
     app(
         const_at("Result", vec![type_level(), type_level()]),
         vec![float_ty(), const_("PyException")],
-    )
-}
-
-fn result_ok(value: Expr) -> Expr {
-    app(
-        const_at("Result.ok", vec![type_level(), type_level()]),
-        vec![float_ty(), const_("PyException"), value],
-    )
-}
-
-fn result_zero_division_error(message: &str) -> Expr {
-    app(
-        const_at("Result.error", vec![type_level(), type_level()]),
-        vec![
-            float_ty(),
-            const_("PyException"),
-            call(
-                "PyException.zeroDivisionError",
-                vec![Expr::lit(Literal::String(
-                    message.chars().map(|c| c as u32).collect(),
-                ))],
-            ),
-        ],
     )
 }
 
@@ -1009,8 +968,8 @@ fn result_op(name: &str, message: &str, body: Expr) -> DefinitionSpec {
                         if_bool(
                             result_ty(),
                             v("zeroB"),
-                            result_zero_division_error(message),
-                            result_ok(body),
+                            result_zero_division_error(float_ty(), message),
+                            result_ok(float_ty(), body),
                         ),
                     ),
                 ),
@@ -1155,7 +1114,7 @@ fn remainder_finite(adjust: bool) -> Expr {
             v("mb"),
             v("xaOff"),
             v("xbOff"),
-            bool_lit(adjust),
+            bool_const(adjust),
         ],
     )
 }
@@ -1176,7 +1135,7 @@ pub(crate) static FLOAT_FMOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             if_bool(
                 float_ty(),
                 bool_or(v("infA"), v("zeroB")),
-                canonical_nan(bool_lit(true)),
+                canonical_nan(bool_const(true)),
                 if_bool(
                     float_ty(),
                     v("infB"),
@@ -1211,7 +1170,7 @@ pub(crate) static FLOAT_DIV_VALUE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new
     let body = if_bool(
         float_ty(),
         v("zeroB"),
-        canonical_nan(bool_lit(true)),
+        canonical_nan(bool_const(true)),
         if_bool(
             float_ty(),
             v("nanA"),
@@ -1226,7 +1185,7 @@ pub(crate) static FLOAT_DIV_VALUE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new
                     if_bool(
                         float_ty(),
                         v("infB"),
-                        canonical_nan(bool_lit(true)),
+                        canonical_nan(bool_const(true)),
                         mk(v("sign"), nat_lit(EXPONENT_MAX), nat_lit(0)),
                     ),
                     if_bool(
@@ -1243,7 +1202,7 @@ pub(crate) static FLOAT_DIV_VALUE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new
 });
 
 fn float_const(sign: bool, exponent: u64, fraction: u64) -> Expr {
-    mk(bool_lit(sign), nat_lit(exponent), nat_lit(fraction))
+    mk(bool_const(sign), nat_lit(exponent), nat_lit(fraction))
 }
 
 /// The last stage of floor division, following the Python
@@ -1407,7 +1366,7 @@ pub(crate) static FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             if_bool(
                 float_ty(),
                 v("infA"),
-                canonical_nan(bool_lit(true)),
+                canonical_nan(bool_const(true)),
                 if_bool(
                     float_ty(),
                     v("infB"),
@@ -1483,7 +1442,7 @@ pub(crate) static FLOAT_EQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         if_bool(
             bool_ty(),
             any_nan(),
-            bool_lit(false),
+            bool_const(false),
             bool_or(
                 both_zero(),
                 bool_and(bool_eqb(v("sa"), v("sb")), magnitude_eqb()),
@@ -1510,7 +1469,7 @@ pub(crate) static FLOAT_LTB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         if_bool(
             bool_ty(),
             bool_or(any_nan(), both_zero()),
-            bool_lit(false),
+            bool_const(false),
             if_bool(
                 bool_ty(),
                 bool_eqb(v("sa"), v("sb")),
@@ -1576,8 +1535,8 @@ pub(crate) static FLOAT_NEQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             if_bool(
                 bool_ty(),
                 call("Float.eqb", vec![v("a"), v("b")]),
-                bool_lit(false),
-                bool_lit(true),
+                bool_const(false),
+                bool_const(true),
             ),
         ),
     )
@@ -1611,7 +1570,7 @@ pub(crate) static FLOAT_NEG_SPEC: LazyLock<DefinitionSpec> =
 /// Python `abs(a)`: the sign bit cleared, including for NaN,
 /// with the exponent and fraction fields unchanged.
 pub(crate) static FLOAT_ABS_SPEC: LazyLock<DefinitionSpec> =
-    LazyLock::new(|| unary_op("Float.abs", mk(bool_lit(false), v("ea"), v("fa"))));
+    LazyLock::new(|| unary_op("Float.abs", mk(bool_const(false), v("ea"), v("fa"))));
 
 /// Register this module's specifications with Python. The
 /// specifications are public and re-exported from the Python

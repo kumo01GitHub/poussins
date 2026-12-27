@@ -25,6 +25,7 @@ use pyo3::prelude::*;
 
 use std::sync::LazyLock;
 
+use super::helper::def_spec;
 use crate::ast::expr::Expr;
 use crate::builders::expr::spec_expr::{
     app, bool_ty, const_, const_at, fvar, int_ty, lam, nat_ty, pi, sort_type, type_level,
@@ -51,15 +52,6 @@ pub(crate) static PY_INT_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| Induct
         pi(vec![("value", int_ty())], py_int_ty()),
     )],
 });
-
-fn def_spec(name: &str, ty: Expr, value: Expr) -> DefinitionSpec {
-    DefinitionSpec {
-        name: name.to_string(),
-        ty,
-        value,
-        is_opaque: false,
-    }
-}
 
 /// Peel a `PyInt` with `PyInt.casesOn`, binding the wrapped `Int`
 /// as `binder` in `body`.

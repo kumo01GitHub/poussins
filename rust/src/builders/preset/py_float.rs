@@ -24,6 +24,7 @@ use pyo3::prelude::*;
 
 use std::sync::LazyLock;
 
+use super::helper::def_spec;
 use crate::ast::expr::Expr;
 use crate::builders::expr::spec_expr::{
     app, bool_ty, const_, const_at, float_ty, fvar, lam, pi, sort_type, type_level,
@@ -50,15 +51,6 @@ pub(crate) static PY_FLOAT_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| Indu
         pi(vec![("value", float_ty())], py_float_ty()),
     )],
 });
-
-fn def_spec(name: &str, ty: Expr, value: Expr) -> DefinitionSpec {
-    DefinitionSpec {
-        name: name.to_string(),
-        ty,
-        value,
-        is_opaque: false,
-    }
-}
 
 /// Peel a `PyFloat` with `PyFloat.casesOn`, binding the wrapped `Float`
 /// as `binder` in `body`.

@@ -32,6 +32,7 @@ use std::sync::LazyLock;
 
 use pyo3::prelude::*;
 
+use super::helper::{bool_const, def_spec, nat_op, result_ok, result_zero_division_error};
 use crate::ast::expr::{Expr, Literal};
 use crate::builders::expr::spec_expr::{
     app, bool_cases_on_to, bool_ty, const_, const_at, fvar, int_binary_ty, int_cases_on,
@@ -62,10 +63,6 @@ fn neg_succ(n: Expr) -> Expr {
 
 fn nat_zero() -> Expr {
     const_("Nat.zero")
-}
-
-fn nat_op(name: &str, a: Expr, b: Expr) -> Expr {
-    app(const_(name), vec![a, b])
 }
 
 /// `-(m)` for a natural magnitude `m`, as an `Int`.
@@ -308,31 +305,8 @@ fn result_int_exception_ty() -> Expr {
     )
 }
 
-fn result_ok(value: Expr) -> Expr {
-    app(
-        const_at("Result.ok", vec![type_level(), type_level()]),
-        vec![int_ty(), const_("PyException"), value],
-    )
-}
-
-fn result_zero_division_error(message: &str) -> Expr {
-    app(
-        const_at("Result.error", vec![type_level(), type_level()]),
-        vec![
-            int_ty(),
-            const_("PyException"),
-            app(
-                const_("PyException.zeroDivisionError"),
-                vec![Expr::lit(Literal::String(
-                    message.chars().map(|ch| ch as u32).collect(),
-                ))],
-            ),
-        ],
-    )
-}
-
 fn py_div_mod_body(math_op: &str, message: &str) -> Expr {
-    let ok = || result_ok(app(const_(math_op), vec![fvar("a"), fvar("b")]));
+    let ok = || result_ok(int_ty(), app(const_(math_op), vec![fvar("a"), fvar("b")]));
     lam(
         vec![("a", int_ty()), ("b", int_ty())],
         int_cases_on_to(
@@ -343,7 +317,7 @@ fn py_div_mod_body(math_op: &str, message: &str) -> Expr {
                 nat_cases_on_to(
                     result_int_exception_ty(),
                     fvar("m"),
-                    result_zero_division_error(message),
+                    result_zero_division_error(int_ty(), message),
                     lam(vec![("_", nat_ty())], ok()),
                 ),
             ),
@@ -372,21 +346,8 @@ pub(crate) static INT_PY_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| D
     is_opaque: false,
 });
 
-fn bool_lit(value: bool) -> Expr {
-    const_(if value { "Bool.true" } else { "Bool.false" })
-}
-
 fn int_binary_bool_ty() -> Expr {
     pi(vec![("a", int_ty()), ("b", int_ty())], bool_ty())
-}
-
-fn def_spec(name: &str, ty: Expr, value: Expr) -> DefinitionSpec {
-    DefinitionSpec {
-        name: name.to_string(),
-        ty,
-        value,
-        is_opaque: false,
-    }
 }
 
 /// `a ^ n` for a `Nat` exponent, recursing on the exponent.
@@ -436,7 +397,7 @@ fn compare_spec(
                         bool_ty(),
                         fvar("b"),
                         lam(vec![("m", nat_ty())], cmp("n", "m")),
-                        lam(vec![("_", nat_ty())], bool_lit(mixed)),
+                        lam(vec![("_", nat_ty())], bool_const(mixed)),
                     ),
                 ),
                 lam(
@@ -444,7 +405,7 @@ fn compare_spec(
                     int_cases_on_to(
                         bool_ty(),
                         fvar("b"),
-                        lam(vec![("_", nat_ty())], bool_lit(mixed_reverse)),
+                        lam(vec![("_", nat_ty())], bool_const(mixed_reverse)),
                         lam(
                             vec![("m", nat_ty())],
                             if reverse_negative {
@@ -503,8 +464,8 @@ pub(crate) static INT_NEQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             bool_cases_on_to(
                 bool_ty(),
                 app(const_("Int.eqb"), vec![fvar("a"), fvar("b")]),
-                bool_lit(false),
-                bool_lit(true),
+                bool_const(false),
+                bool_const(true),
             ),
         ),
     )
@@ -711,7 +672,7 @@ fn py_shift_body(math_op: &str) -> Expr {
             fvar("b"),
             lam(
                 vec![("n", nat_ty())],
-                result_ok(app(const_(math_op), vec![fvar("a"), fvar("n")])),
+                result_ok(int_ty(), app(const_(math_op), vec![fvar("a"), fvar("n")])),
             ),
             lam(
                 vec![("_", nat_ty())],

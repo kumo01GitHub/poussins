@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 
 use pyo3::prelude::*;
 
+use super::helper::{bool_const, def_spec, nat_binary_bool_ty, nat_op};
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
 use crate::builders::expr::spec_expr::{
@@ -157,35 +158,6 @@ pub(crate) static NAT_LE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| Defin
     is_opaque: false,
 });
 
-fn bool_lit(value: bool) -> crate::ast::expr::Expr {
-    const_(if value { "Bool.true" } else { "Bool.false" })
-}
-
-fn nat_op(
-    name: &str,
-    a: crate::ast::expr::Expr,
-    b: crate::ast::expr::Expr,
-) -> crate::ast::expr::Expr {
-    app(const_(name), vec![a, b])
-}
-
-fn nat_binary_bool_ty() -> crate::ast::expr::Expr {
-    pi(vec![("n", nat_ty()), ("m", nat_ty())], bool_ty())
-}
-
-fn def_spec(
-    name: &str,
-    ty: crate::ast::expr::Expr,
-    value: crate::ast::expr::Expr,
-) -> DefinitionSpec {
-    DefinitionSpec {
-        name: name.to_string(),
-        ty,
-        value,
-        is_opaque: false,
-    }
-}
-
 /// `n ^ m`, recursing on the exponent.
 pub(crate) static NAT_POW_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     def_spec(
@@ -217,8 +189,8 @@ pub(crate) static NAT_LEB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             nat_cases_on_to(
                 bool_ty(),
                 nat_op("Nat.sub", fvar("n"), fvar("m")),
-                bool_lit(true),
-                lam(vec![("_", nat_ty())], bool_lit(false)),
+                bool_const(true),
+                lam(vec![("_", nat_ty())], bool_const(false)),
             ),
         ),
     )
@@ -235,7 +207,7 @@ pub(crate) static NAT_EQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                 bool_ty(),
                 nat_op("Nat.leb", fvar("n"), fvar("m")),
                 nat_op("Nat.leb", fvar("m"), fvar("n")),
-                bool_lit(false),
+                bool_const(false),
             ),
         ),
     )
@@ -287,8 +259,8 @@ pub(crate) static NAT_NEQB_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
             bool_cases_on_to(
                 bool_ty(),
                 nat_op("Nat.eqb", fvar("n"), fvar("m")),
-                bool_lit(false),
-                bool_lit(true),
+                bool_const(false),
+                bool_const(true),
             ),
         ),
     )
