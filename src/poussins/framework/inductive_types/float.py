@@ -154,7 +154,7 @@ class Float(Inductive):
         return cls._binary(FLOAT_DIV_SPEC.name, a, b)
 
     @classmethod
-    def floorDiv(cls, a: Float | Expr, b: Float | Expr) -> Expr:  # noqa: N802
+    def floor_div(cls, a: Float | Expr, b: Float | Expr) -> Expr:
         """Construct Float.floorDiv a b (Python ``a // b``), a Result."""
         return cls._binary(FLOAT_FLOOR_DIV_SPEC.name, a, b)
 
@@ -229,7 +229,7 @@ class Float(Inductive):
 
     def __floordiv__(self, other: Float | Expr) -> Expr:
         """Allow `a // b` syntax (Float.floorDiv, a Result expression)."""
-        return Float.floorDiv(self, other)
+        return Float.floor_div(self, other)
 
     def __mod__(self, other: Float | Expr) -> Expr:
         """Allow `a % b` syntax (Float.mod, a Result expression)."""

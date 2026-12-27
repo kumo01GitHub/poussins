@@ -140,22 +140,22 @@ class PyInt(Inductive):
         )
 
     @classmethod
-    def ofNat(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
+    def of_nat(cls, n: Nat | Expr) -> Self:
         """Construct PyInt.mk (Int.ofNat n), the non-negative n."""
-        return cls.mk(Int.ofNat(n))
+        return cls.mk(Int.of_nat(n))
 
     @classmethod
-    def negSucc(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
+    def neg_succ(cls, n: Nat | Expr) -> Self:
         """Construct PyInt.mk (Int.negSucc n), the integer -(n + 1)."""
-        return cls.mk(Int.negSucc(n))
+        return cls.mk(Int.neg_succ(n))
 
     @classmethod
-    def toInt(cls, a: PyInt | Expr) -> Int:  # noqa: N802 - named after the definition
+    def to_int(cls, a: PyInt | Expr) -> Int:
         """Construct PyInt.toInt a, peeling to the mathematical Int."""
         return Int(cls._unary(PY_INT_TO_INT_SPEC.name, a))
 
     @classmethod
-    def ofInt(cls, value: Int | Expr) -> Self:  # noqa: N802 - named after the definition
+    def of_int(cls, value: Int | Expr) -> Self:
         """Construct PyInt.ofInt value, wrapping a mathematical Int."""
         return cls(cls._unary(PY_INT_OF_INT_SPEC.name, value))
 
@@ -259,7 +259,7 @@ class PyInt(Inductive):
         return cls(cls._binary(PY_INT_XOR_SPEC.name, a, b))
 
     @classmethod
-    def shiftLeft(cls, a: PyInt | Expr, n: PyInt | Expr) -> Expr:  # noqa: N802 - named after the definition
+    def shift_left(cls, a: PyInt | Expr, n: PyInt | Expr) -> Expr:
         """Construct PyInt.shiftLeft a n, with a PyInt shift amount.
 
         Returns ``Result PyInt PyException``; a negative shift count
@@ -268,7 +268,7 @@ class PyInt(Inductive):
         return cls._binary(PY_INT_SHIFT_LEFT_SPEC.name, a, n)
 
     @classmethod
-    def shiftRight(cls, a: PyInt | Expr, n: PyInt | Expr) -> Expr:  # noqa: N802 - named after the definition
+    def shift_right(cls, a: PyInt | Expr, n: PyInt | Expr) -> Expr:
         """Construct PyInt.shiftRight a n, with a PyInt shift amount.
 
         Returns ``Result PyInt PyException``; a negative shift count
@@ -322,10 +322,10 @@ class PyInt(Inductive):
 
     def __lshift__(self, other: PyInt | Expr) -> Expr:
         """Allow `a << n` syntax (PyInt.shiftLeft, a Result)."""
-        return PyInt.shiftLeft(self, other)
+        return PyInt.shift_left(self, other)
 
     def __rshift__(self, other: PyInt | Expr) -> Expr:
         """Allow `a >> n` syntax (PyInt.shiftRight, a Result)."""
-        return PyInt.shiftRight(self, other)
+        return PyInt.shift_right(self, other)
 
 

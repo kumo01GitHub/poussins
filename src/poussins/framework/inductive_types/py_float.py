@@ -139,12 +139,12 @@ class PyFloat(Inductive):
         )
 
     @classmethod
-    def toFloat(cls, a: PyFloat | Expr) -> Float:  # noqa: N802 - named after the definition
+    def to_float(cls, a: PyFloat | Expr) -> Float:
         """Construct PyFloat.toFloat a, peeling to the mathematical Float."""
         return Float(cls._unary(PY_FLOAT_TO_FLOAT_SPEC.name, a))
 
     @classmethod
-    def ofFloat(cls, value: Float | Expr) -> Self:  # noqa: N802 - named after the definition
+    def of_float(cls, value: Float | Expr) -> Self:
         """Construct PyFloat.ofFloat value, wrapping a mathematical Float."""
         return cls(cls._unary(PY_FLOAT_OF_FLOAT_SPEC.name, value))
 
@@ -169,7 +169,7 @@ class PyFloat(Inductive):
         return cls._binary(PY_FLOAT_DIV_SPEC.name, a, b)
 
     @classmethod
-    def floorDiv(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Expr:  # noqa: N802
+    def floor_div(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Expr:
         """Construct PyFloat.floorDiv a b (Python ``a // b``), a Result."""
         return cls._binary(PY_FLOAT_FLOOR_DIV_SPEC.name, a, b)
 
@@ -244,7 +244,7 @@ class PyFloat(Inductive):
 
     def __floordiv__(self, other: PyFloat | Expr) -> Expr:
         """Allow `a // b` syntax (PyFloat.floorDiv, a Result expression)."""
-        return PyFloat.floorDiv(self, other)
+        return PyFloat.floor_div(self, other)
 
     def __mod__(self, other: PyFloat | Expr) -> Expr:
         """Allow `a % b` syntax (PyFloat.mod, a Result expression)."""

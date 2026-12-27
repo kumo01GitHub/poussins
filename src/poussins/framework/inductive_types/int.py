@@ -64,9 +64,9 @@ class Int(Inductive):
             raise TypeError("Int does not accept bool.")
         if isinstance(value, int):
             if value >= 0:
-                expr = Int.ofNat(Nat(value)).value
+                expr = Int.of_nat(Nat(value)).value
             else:
-                expr = Int.negSucc(Nat(-value - 1)).value
+                expr = Int.neg_succ(Nat(-value - 1)).value
             value = expr
         super().__init__(value)
 
@@ -113,7 +113,7 @@ class Int(Inductive):
         )
 
     @classmethod
-    def ofNat(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
+    def of_nat(cls, n: Nat | Expr) -> Self:
         """Construct Int.ofNat n, the non-negative integer n."""
         env = cls.env()
         return cls(
@@ -127,7 +127,7 @@ class Int(Inductive):
         )
 
     @classmethod
-    def negSucc(cls, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
+    def neg_succ(cls, n: Nat | Expr) -> Self:
         """Construct Int.negSucc n, the integer -(n + 1)."""
         env = cls.env()
         return cls(
@@ -231,12 +231,12 @@ class Int(Inductive):
         return cls(cls._binary(INT_XOR_SPEC.name, a, b))
 
     @classmethod
-    def shiftLeft(cls, a: Int | Expr, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
+    def shift_left(cls, a: Int | Expr, n: Nat | Expr) -> Self:
         """Construct Int.shiftLeft a n, with a Nat shift amount."""
         return cls(cls._binary(INT_SHIFT_LEFT_SPEC.name, a, n))
 
     @classmethod
-    def shiftRight(cls, a: Int | Expr, n: Nat | Expr) -> Self:  # noqa: N802 - named after the definition
+    def shift_right(cls, a: Int | Expr, n: Nat | Expr) -> Self:
         """Construct Int.shiftRight a n, with a Nat shift amount."""
         return cls(cls._binary(INT_SHIFT_RIGHT_SPEC.name, a, n))
 
@@ -286,10 +286,10 @@ class Int(Inductive):
 
     def __lshift__(self, other: Nat | Expr) -> Int:
         """Allow `a << n` syntax, with a Nat shift amount."""
-        return Int.shiftLeft(self, other)
+        return Int.shift_left(self, other)
 
     def __rshift__(self, other: Nat | Expr) -> Int:
         """Allow `a >> n` syntax, with a Nat shift amount."""
-        return Int.shiftRight(self, other)
+        return Int.shift_right(self, other)
 
 

@@ -257,12 +257,12 @@ class Nat(Inductive):
         return cls(cls._binary(NAT_XOR_SPEC.name, n, m))
 
     @classmethod
-    def shiftLeft(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:  # noqa: N802 - named after the definition
+    def shift_left(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
         """Construct Nat.shiftLeft n m."""
         return cls(cls._binary(NAT_SHIFT_LEFT_SPEC.name, n, m))
 
     @classmethod
-    def shiftRight(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:  # noqa: N802 - named after the definition
+    def shift_right(cls, n: Nat | Expr, m: Nat | Expr) -> Nat:
         """Construct Nat.shiftRight n m."""
         return cls(cls._binary(NAT_SHIFT_RIGHT_SPEC.name, n, m))
 
@@ -308,8 +308,8 @@ class Nat(Inductive):
 
     def __lshift__(self, other: Nat | Expr) -> Nat:
         """Allow `n << m` syntax in Python DSL."""
-        return Nat.shiftLeft(self, other)
+        return Nat.shift_left(self, other)
 
     def __rshift__(self, other: Nat | Expr) -> Nat:
         """Allow `n >> m` syntax in Python DSL."""
-        return Nat.shiftRight(self, other)
+        return Nat.shift_right(self, other)
