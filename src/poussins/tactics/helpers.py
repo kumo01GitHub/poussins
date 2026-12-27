@@ -8,7 +8,6 @@ from functools import wraps
 from typing import Concatenate
 
 from ..core import (
-    CoreError,
     EConst,
     ESort,
     Expr,
@@ -23,7 +22,7 @@ from ..core import (
     infer,
     whnf,
 )
-from ..errors import TacticError
+from ..errors import CoreError, TacticError
 from ..library import EQ_SPEC
 
 
