@@ -326,10 +326,16 @@ environment, alongside the `Nat` and `String` bundles; they also
 bring the `Nat` / `String` declarations they depend on, with
 `Result` and `PyException` accompanying as ordinary declarations.
 The framework wrappers `Int` / `PyInt` and `Float` / `PyFloat`
-(`src/poussins/framework/inductive_types/int.py` and `float.py`)
-share the one `Int` / `Float` type and specification each; the
-`Py` classes differ only in which operation definitions they call
-where the Python reading differs from the mathematical one. `Float` follows Python `float` semantics: its preset
+(`src/poussins/framework/inductive_types/int.py`, `py_int.py`,
+`float.py`, and `py_float.py`) are separate classes, not
+subclasses, and neither side references the other. Both currently
+point at the one `Int` / `Float` declaration and specification
+each, and the `Py` classes differ in which operation definitions
+they call where the Python reading differs from the mathematical
+one; operations that agree are duplicated rather than shared. The
+declarations themselves may eventually be split in two, since
+splitting only the operations would tangle the dependency reading
+needed for software correspondence. `Float` follows Python `float` semantics: its preset
 specifications are the reference model (the binary64 fields as an
 inductive type, arithmetic computed exactly and rounded to nearest
 even, a NaN result canonicalized to a quiet NaN with the sign of the

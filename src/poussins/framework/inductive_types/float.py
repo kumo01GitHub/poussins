@@ -1,14 +1,14 @@
-"""Float and PyFloat: public-facing floating-point DSL.
+"""Float: public-facing floating-point DSL.
 
 ``Float`` follows Python ``float`` semantics: arithmetic rounds
 to nearest even, and ``Float.div`` / ``Float.floorDiv`` /
 ``Float.mod`` (Python ``/`` / ``//`` / ``%``) return
 ``Result Float PyException`` because Python raises
-``ZeroDivisionError`` for a zero denominator. ``PyFloat`` is the
-same ``Float`` type and specification; since the ``Float``
-definitions already carry the Python reading, every operation
-currently calls the same definition. The separate class is the
-foothold for describing Python programs, mirroring ``PyInt``.
+``ZeroDivisionError`` for a zero denominator. The
+Python-reading counterpart is ``PyFloat`` in ``py_float.py``, a
+separate class that does not reference this one: the two may
+eventually point at separate declarations, so neither is built
+on the other.
 """
 from __future__ import annotations
 
@@ -203,47 +203,36 @@ class Float(Inductive):
         """Construct Float.abs a (sign bit cleared, NaN included)."""
         return cls(cls._unary(FLOAT_ABS_SPEC.name, a))
 
-    def __neg__(self) -> Self:
+    def __neg__(self) -> Float:
         """Allow `-a` syntax (Float.neg) in Python DSL."""
-        return type(self).neg(self)
+        return Float.neg(self)
 
-    def __abs__(self) -> Self:
+    def __abs__(self) -> Float:
         """Allow `abs(a)` syntax (Float.abs) in Python DSL."""
-        return type(self).abs(self)
+        return Float.abs(self)
 
-    def __add__(self, other: Float | Expr) -> Self:
+    def __add__(self, other: Float | Expr) -> Float:
         """Allow `a + b` syntax in Python DSL."""
-        return type(self).add(self, other)
+        return Float.add(self, other)
 
-    def __sub__(self, other: Float | Expr) -> Self:
+    def __sub__(self, other: Float | Expr) -> Float:
         """Allow `a - b` syntax in Python DSL."""
-        return type(self).sub(self, other)
+        return Float.sub(self, other)
 
-    def __mul__(self, other: Float | Expr) -> Self:
+    def __mul__(self, other: Float | Expr) -> Float:
         """Allow `a * b` syntax in Python DSL."""
-        return type(self).mul(self, other)
+        return Float.mul(self, other)
 
     def __truediv__(self, other: Float | Expr) -> Expr:
         """Allow `a / b` syntax (Float.div, a Result expression)."""
-        return type(self).div(self, other)
+        return Float.div(self, other)
 
     def __floordiv__(self, other: Float | Expr) -> Expr:
         """Allow `a // b` syntax (Float.floorDiv, a Result expression)."""
-        return type(self).floorDiv(self, other)
+        return Float.floorDiv(self, other)
 
     def __mod__(self, other: Float | Expr) -> Expr:
         """Allow `a % b` syntax (Float.mod, a Result expression)."""
-        return type(self).mod(self, other)
+        return Float.mod(self, other)
 
 
-class PyFloat(Float):
-    """A ``Float`` read as a Python ``float``.
-
-    Same type and specification as ``Float``; construction is the
-    same. The ``Float`` definitions already follow Python
-    semantics (including ``Float.div`` / ``Float.floorDiv`` /
-    ``Float.mod`` returning ``Result``), so
-    every operation currently calls the same definition as
-    ``Float``. The class exists so Python-program descriptions
-    can name the reading, mirroring ``PyInt``.
-    """

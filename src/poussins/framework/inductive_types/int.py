@@ -1,15 +1,11 @@
-"""Int and PyInt: public-facing integer DSL.
+"""Int: public-facing integer DSL.
 
 ``Int`` wraps the mathematical integer operations (``Int.div`` /
-``Int.mod`` are floor division with ``Int.div a 0 = 0``).
-``PyInt`` is the same ``Int`` type and specification, but the
-operations whose Python reading differs -- division, modulo, and
-shifts -- call the Python-semantics definitions (``Int.pyDiv`` /
-``Int.pyMod`` / ``Int.pyShiftLeft`` / ``Int.pyShiftRight``), which
-return ``Result Int PyException``. The method names on ``PyInt``
-carry no ``py`` prefix: the class name already says which reading
-is meant. This split is the foothold for describing Python
-programs; the underlying type does not change.
+``Int.mod`` are floor division with ``Int.div a 0 = 0``). The
+Python-reading counterpart is ``PyInt`` in ``py_int.py``, a
+separate class that does not reference this one: the two may
+eventually point at separate declarations, so neither is built
+on the other.
 """
 from __future__ import annotations
 
@@ -34,10 +30,6 @@ from ...library import (
     INT_NEG_SPEC,
     INT_NEQB_SPEC,
     INT_POW_SPEC,
-    INT_PY_DIV_SPEC,
-    INT_PY_MOD_SPEC,
-    INT_PY_SHIFT_LEFT_SPEC,
-    INT_PY_SHIFT_RIGHT_SPEC,
     INT_SHIFT_LEFT_SPEC,
     INT_SHIFT_RIGHT_SPEC,
     INT_SPEC,
@@ -72,9 +64,9 @@ class Int(Inductive):
             raise TypeError("Int does not accept bool.")
         if isinstance(value, int):
             if value >= 0:
-                expr = type(self).ofNat(Nat(value)).value
+                expr = Int.ofNat(Nat(value)).value
             else:
-                expr = type(self).negSucc(Nat(-value - 1)).value
+                expr = Int.negSucc(Nat(-value - 1)).value
             value = expr
         super().__init__(value)
 
@@ -248,97 +240,56 @@ class Int(Inductive):
         """Construct Int.shiftRight a n, with a Nat shift amount."""
         return cls(cls._binary(INT_SHIFT_RIGHT_SPEC.name, a, n))
 
-    def __add__(self, other: Int | Expr) -> Self:
+    def __add__(self, other: Int | Expr) -> Int:
         """Allow `a + b` syntax in Python DSL."""
-        return type(self).add(self, other)
+        return Int.add(self, other)
 
-    def __sub__(self, other: Int | Expr) -> Self:
+    def __sub__(self, other: Int | Expr) -> Int:
         """Allow `a - b` syntax in Python DSL."""
-        return type(self).sub(self, other)
+        return Int.sub(self, other)
 
-    def __mul__(self, other: Int | Expr) -> Self:
+    def __mul__(self, other: Int | Expr) -> Int:
         """Allow `a * b` syntax in Python DSL."""
-        return type(self).mul(self, other)
+        return Int.mul(self, other)
 
-    def __floordiv__(self, other: Int | Expr) -> Self | Expr:
-        """Allow `a // b` syntax; on PyInt this is the Python reading."""
-        return type(self).div(self, other)
+    def __floordiv__(self, other: Int | Expr) -> Int:
+        """Allow `a // b` syntax in Python DSL."""
+        return Int.div(self, other)
 
-    def __mod__(self, other: Int | Expr) -> Self | Expr:
-        """Allow `a % b` syntax; on PyInt this is the Python reading."""
-        return type(self).mod(self, other)
+    def __mod__(self, other: Int | Expr) -> Int:
+        """Allow `a % b` syntax in Python DSL."""
+        return Int.mod(self, other)
 
-    def __pow__(self, other: Nat | Expr) -> Self:
+    def __pow__(self, other: Nat | Expr) -> Int:
         """Allow `a ** n` syntax, with a Nat exponent."""
-        return type(self).pow(self, other)
+        return Int.pow(self, other)
 
-    def __neg__(self) -> Self:
+    def __neg__(self) -> Int:
         """Allow `-a` syntax (Int.neg) in Python DSL."""
-        return type(self).neg(self)
+        return Int.neg(self)
 
-    def __abs__(self) -> Self:
+    def __abs__(self) -> Int:
         """Allow `abs(a)` syntax (Int.abs) in Python DSL."""
-        return type(self).abs(self)
+        return Int.abs(self)
 
-    def __and__(self, other: Int | Expr) -> Self:
+    def __and__(self, other: Int | Expr) -> Int:
         """Allow `a & b` syntax (Int.land) in Python DSL."""
-        return type(self).land(self, other)
+        return Int.land(self, other)
 
-    def __or__(self, other: Int | Expr) -> Self:
+    def __or__(self, other: Int | Expr) -> Int:
         """Allow `a | b` syntax (Int.lor) in Python DSL."""
-        return type(self).lor(self, other)
+        return Int.lor(self, other)
 
-    def __xor__(self, other: Int | Expr) -> Self:
+    def __xor__(self, other: Int | Expr) -> Int:
         """Allow `a ^ b` syntax (Int.xor) in Python DSL."""
-        return type(self).xor(self, other)
+        return Int.xor(self, other)
 
-    def __lshift__(self, other: Nat | Int | Expr) -> Self | Expr:
-        """Allow `a << n` syntax; on PyInt n is an Int amount."""
-        return type(self).shiftLeft(self, other)  # type: ignore[arg-type]
+    def __lshift__(self, other: Nat | Expr) -> Int:
+        """Allow `a << n` syntax, with a Nat shift amount."""
+        return Int.shiftLeft(self, other)
 
-    def __rshift__(self, other: Nat | Int | Expr) -> Self | Expr:
-        """Allow `a >> n` syntax; on PyInt n is an Int amount."""
-        return type(self).shiftRight(self, other)  # type: ignore[arg-type]
+    def __rshift__(self, other: Nat | Expr) -> Int:
+        """Allow `a >> n` syntax, with a Nat shift amount."""
+        return Int.shiftRight(self, other)
 
 
-class PyInt(Int):
-    """An ``Int`` read with Python semantics where they differ.
-
-    Same type and specification as ``Int``; construction is the
-    same. ``div`` / ``mod`` / ``shiftLeft`` / ``shiftRight`` call
-    the Python-semantics definitions and return a ``Result``
-    expression (``Result Int PyException``), since Python raises
-    on a zero divisor and on a negative shift count. ``pow``
-    stays ``Int.pow`` with a ``Nat`` exponent: Python ``**`` with
-    a negative exponent returns a ``float``, so there is no
-    Python-reading power inside ``Int``. The remaining operations
-    agree between the two readings and share the definitions.
-    """
-
-    @classmethod
-    def div(cls, a: Int | Expr, b: Int | Expr) -> Expr:  # type: ignore[override]
-        """Construct Int.pyDiv a b, returning Result Int PyException."""
-        return cls._binary(INT_PY_DIV_SPEC.name, a, b)
-
-    @classmethod
-    def mod(cls, a: Int | Expr, b: Int | Expr) -> Expr:  # type: ignore[override]
-        """Construct Int.pyMod a b, returning Result Int PyException."""
-        return cls._binary(INT_PY_MOD_SPEC.name, a, b)
-
-    @classmethod
-    def shiftLeft(cls, a: Int | Expr, n: Int | Expr) -> Expr:  # type: ignore[override]  # noqa: N802 - named after the definition
-        """Construct Int.pyShiftLeft a n, with an Int shift amount.
-
-        Returns ``Result Int PyException``; a negative shift count
-        is the ``PyException.valueError`` result.
-        """
-        return cls._binary(INT_PY_SHIFT_LEFT_SPEC.name, a, n)
-
-    @classmethod
-    def shiftRight(cls, a: Int | Expr, n: Int | Expr) -> Expr:  # type: ignore[override]  # noqa: N802 - named after the definition
-        """Construct Int.pyShiftRight a n, with an Int shift amount.
-
-        Returns ``Result Int PyException``; a negative shift count
-        is the ``PyException.valueError`` result.
-        """
-        return cls._binary(INT_PY_SHIFT_RIGHT_SPEC.name, a, n)

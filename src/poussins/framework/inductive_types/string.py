@@ -152,7 +152,7 @@ class UnicodeCodePoint(Inductive):
             value_expr = self.to_expr(value)
             proof_expr = self.to_expr(le_max)
 
-        env = type(self).env()
+        env = UnicodeCodePoint.env()
         object.__setattr__(
             self,
             "value",

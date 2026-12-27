@@ -2,12 +2,14 @@
 from .bool import Bool
 from .empty import Empty
 from .fin import Fin
-from .float import Float, PyFloat
-from .int import Int, PyInt
+from .float import Float
+from .int import Int
 from .list import List
 from .nat import Nat
 from .option import Option
 from .prod import Prod
+from .py_float import PyFloat
+from .py_int import PyInt
 from .sigma import Sigma
 from .string import String, UnicodeCodePoint
 from .sum import Sum
