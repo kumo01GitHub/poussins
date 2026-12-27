@@ -12,9 +12,7 @@ from .._core import (
     AdmittedSpec,
     AxiomDecl,
     AxiomSpec,
-    BuilderError,
     ConstructorDecl,
-    CoreError,
     DefinitionDecl,
     DefinitionSpec,
     EApp,
@@ -31,10 +29,6 @@ from .._core import (
     Goal,
     InductiveDecl,
     InductiveSpec,
-    KernelError,
-    KernelStateError,
-    KernelTypeError,
-    KernelValueError,
     LocalDecl,
     ProofManager,
     RecursorDecl,
@@ -240,13 +234,6 @@ __all__ = [
     "ind_rec_on_name",
     # ProofManager class
     "ProofManager",
-    # Error classes
-    "CoreError",
-    "KernelError",
-    "KernelTypeError",
-    "KernelStateError",
-    "KernelValueError",
-    "BuilderError",
 ]
 
 setup_core_logger()
