@@ -3,9 +3,10 @@
 Software wraps the base type: ``PyString`` is its own
 declaration, ``PyString.mk (value : String)``, wrapping
 ``String`` (a coded character sequence, ``string.py``). It is a
-separate class, not a subclass. The surface is the usual one --
-``PyString("abc")``, ``PyString(String.lit("abc"))``,
-``PyString.lit("abc")`` -- while inside, the Python-specific
+separate class, not a subclass. Construction follows ``String``:
+``PyString("s")`` is a variable, ``PyString.lit("abc")`` is the
+literal, and ``PyString(String.lit("abc"))`` wraps a ``String``
+value. Inside, the Python-specific
 operations (indexing, slicing, repetition) follow Python
 semantics exactly: negative indices count from the end, slices
 clamp, and an out-of-range index or a zero slice step is a
@@ -45,17 +46,12 @@ from .string import String
 class PyString(Inductive):
     """Immutable wrapper for Python-string expressions.
 
-    - ``PyString("abc")``: ``PyString.mk`` over a ``String``
+    - ``PyString("s")``: a variable, like ``String("s")``.
+    - ``PyString.lit("abc")``: ``PyString.mk`` over a ``String``
       literal. ``PyString(String.lit("abc"))`` wraps a
       ``String`` value the same way.
-    - ``PyString.lit("abc")``: the same literal construction,
-      named like the other ``lit`` entry points.
-    - ``PyString.var("s")``: a variable. ``PyString(expr)``
-      wraps a ``PyString`` expression.
-
-    Unlike ``String("s")``, which is a variable, a Python
-    string given to ``PyString`` is the value itself, like
-    ``PyInt(3)``.
+    - ``PyString.var("s")``: a variable, explicitly.
+      ``PyString(expr)`` wraps a ``PyString`` expression.
     """
 
     MK_IDX: ClassVar[int] = 0
@@ -63,7 +59,7 @@ class PyString(Inductive):
     def __init__(self, value: str | String | Expr) -> None:
         """Initialize a Python string."""
         if isinstance(value, str):
-            value = PyString.mk(lit(value, as_="String")).value
+            value = var(value)
         elif isinstance(value, String):
             value = PyString.mk(value).value
         super().__init__(value)

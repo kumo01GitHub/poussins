@@ -358,7 +358,8 @@ constructor argument. The framework classes
 `float.py`, `py_float.py`, `string.py`, and `py_string.py`) are
 separate classes, not subclasses; the construction surface is the
 usual one (`PyInt(3)`, `PyInt(Int(3))`, `PyInt.lit(3)`,
-`PyString("abc")`), and display shows the wrapper, as in
+`PyString("s")` a variable, `PyString.lit("abc")` the literal),
+and display shows the wrapper, as in
 `PyInt.mk Int(3)`. `PyInt.toInt` / `PyInt.ofInt`,
 `PyFloat.toFloat` / `PyFloat.ofFloat`, and
 `PyString.toString` / `PyString.ofString` are the bridges.
