@@ -1,6 +1,13 @@
 """Error classes for Poussins."""
 
-from .core_error import CoreError, KernelError, KernelTypeError, KernelStateError, KernelValueError, BuilderError
+from .core_error import (
+    BuilderError,
+    CoreError,
+    KernelError,
+    KernelStateError,
+    KernelTypeError,
+    KernelValueError,
+)
 from .framework_error import FrameworkError
 from .integration_error import IntegrationError, SparkIntegrationError
 from .proof_error import ProofError
