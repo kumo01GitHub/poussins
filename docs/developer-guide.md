@@ -454,6 +454,24 @@ because intermediate snapshots are not history entries. Spark plan execution
 dispatches to the same `TacticMixin` methods, so each planned tactic is one
 transaction there as well.
 
+Transactions also provide isolation within one session, enforced by the
+session itself rather than by locks in the manager or Python layer.
+`begin_transaction()` returns an opaque token. Called without arguments it
+begins a new outermost transaction and is rejected if one is already open on
+that session, whether the second attempt comes from the same thread, another
+thread, or an interleaved execution context; nesting is explicit, by passing
+the innermost open token as `parent_token`. `commit_transaction(token)` and
+`rollback_transaction(token)` likewise require the innermost token. Each
+transaction records its owning thread, and transitions or commit/rollback
+from another thread are rejected while it is open. The `log_tactic`
+decorator tracks the current token per manager in a context variable, so
+nested tactic method calls nest correctly and tactics on different managers
+stay independent. Parallel trial therefore uses separate managers (separate
+sessions), each with its own history; there is no adopt/merge step. Manual
+`begin_transaction` use must keep and pass the token, and a tactic method
+called while a manual transaction is open on the same manager is rejected as
+a double begin unless it runs inside the decorator's nesting.
+
 Direct `ProofManager` calls outside a transaction keep the low-level
 behaviour: each mutating call (`close_goal`, `refine_goal`, `change_goal`,
 `change_hypothesis`) appends its own history entry, and calling the

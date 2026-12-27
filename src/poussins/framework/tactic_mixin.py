@@ -1,6 +1,7 @@
 """Mixin class providing method-style tactic access for Theorems."""
 from __future__ import annotations
 
+import contextvars
 import functools
 import logging
 from abc import ABC
@@ -53,6 +54,14 @@ from .prop import Prop
 
 type ExprLike = Expr | Prop | Inductive | str
 
+# Innermost open transaction token per ProofManager (by identity), for the
+# current execution context. A nested tactic call passes the token as the
+# parent, making the nesting explicit to the session; a tactic on a
+# different manager starts its own outermost transaction.
+_current_transaction_tokens: contextvars.ContextVar[dict[int, int] | None] = (
+    contextvars.ContextVar("poussins_transaction_tokens", default=None)
+)
+
 
 def log_tactic[**TacticParams](
     func: Callable[Concatenate[TacticMixin, TacticParams], None],
@@ -77,13 +86,20 @@ def log_tactic[**TacticParams](
             args,
             kwargs,
         )
-        self.manager.begin_transaction()
+        tokens = dict(_current_transaction_tokens.get() or {})
+        parent_token = tokens.get(id(self.manager))
+        token = self.manager.begin_transaction(parent_token)
+        tokens[id(self.manager)] = token
+        reset = _current_transaction_tokens.set(tokens)
         try:
-            result = func(self, *args, **kwargs)
-        except BaseException:
-            self.manager.rollback_transaction()
-            raise
-        self.manager.commit_transaction()
+            try:
+                result = func(self, *args, **kwargs)
+            except BaseException:
+                self.manager.rollback_transaction(token)
+                raise
+            self.manager.commit_transaction(token)
+        finally:
+            _current_transaction_tokens.reset(reset)
         if self.logger.isEnabledFor(logging.INFO):
             current_goal = self.manager.current_goal()
             if current_goal is None:

@@ -153,12 +153,13 @@ impl ProofManager {
 
     /// Close the current active goal with a complete `assignment` expression.
     pub fn close_goal(&mut self, assignment: Expr) -> PyResult<()> {
+        self.session.ensure_transition_allowed()?;
         let next = {
             let env_guard = read_env(&self.env)?;
             engine_close_goal(self.session.current_snapshot(), assignment, &env_guard)?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next);
+        self.session.update_snapshot(next)?;
         emit_event("DEBUG", "proof_manager.close_goal", &[]);
         Ok(())
     }
@@ -169,6 +170,7 @@ impl ProofManager {
         assignment: Expr,
         subgoals: Vec<PyRef<'_, Goal>>,
     ) -> PyResult<()> {
+        self.session.ensure_transition_allowed()?;
         let owned_subgoals: Vec<Goal> = subgoals.into_iter().map(|g| (*g).clone()).collect();
         let subgoal_count = owned_subgoals.len().to_string();
         let next = {
@@ -181,7 +183,7 @@ impl ProofManager {
             )?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next);
+        self.session.update_snapshot(next)?;
         emit_event(
             "DEBUG",
             "proof_manager.refine_goal",
@@ -192,6 +194,7 @@ impl ProofManager {
 
     /// Replace the current goal statement with a definitionally equal expression.
     pub fn change_goal(&mut self, new_statement: Expr) -> PyResult<()> {
+        self.session.ensure_transition_allowed()?;
         let next = {
             let env_guard = read_env(&self.env)?;
             change(
@@ -202,13 +205,14 @@ impl ProofManager {
             )?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next);
+        self.session.update_snapshot(next)?;
         emit_event("DEBUG", "proof_manager.change_goal", &[]);
         Ok(())
     }
 
     /// Replace a local hypothesis type with a definitionally equal expression.
     pub fn change_hypothesis(&mut self, hyp_name: String, new_ty: Expr) -> PyResult<()> {
+        self.session.ensure_transition_allowed()?;
         let updates = [(hyp_name, new_ty)];
         let hyp_name = updates[0].0.clone();
         let next = {
@@ -216,7 +220,7 @@ impl ProofManager {
             change(self.session.current_snapshot(), None, &updates, &env_guard)?
         };
         self.validate_completed_snapshot(&next)?;
-        self.session.update_snapshot(next);
+        self.session.update_snapshot(next)?;
         emit_event(
             "DEBUG",
             "proof_manager.change_hypothesis",
@@ -226,24 +230,31 @@ impl ProofManager {
     }
 
     /// Open a transaction grouping subsequent transitions into one history
-    /// entry. Transactions nest as savepoints.
-    pub fn begin_transaction(&mut self) {
-        self.session.begin_transaction();
+    /// entry, and return its opaque token.
+    ///
+    /// Without `parent_token` this begins a new outermost transaction and
+    /// fails if one is already open on this session. Passing the innermost
+    /// open transaction's token nests a savepoint under it.
+    #[pyo3(signature = (parent_token=None))]
+    pub fn begin_transaction(&mut self, parent_token: Option<u64>) -> PyResult<u64> {
+        let token = self.session.begin_transaction(parent_token)?;
         emit_event("DEBUG", "proof_manager.begin_transaction", &[]);
+        Ok(token)
     }
 
-    /// Commit the innermost transaction, discarding intermediate snapshots
-    /// and keeping only the final state as one history entry. A transaction
-    /// with no transitions appends nothing.
-    pub fn commit_transaction(&mut self) -> PyResult<()> {
-        self.session.commit_transaction()?;
+    /// Commit the transaction identified by `token`, discarding intermediate
+    /// snapshots and keeping only the final state as one history entry. A
+    /// transaction with no transitions appends nothing.
+    pub fn commit_transaction(&mut self, token: u64) -> PyResult<()> {
+        self.session.commit_transaction(token)?;
         emit_event("DEBUG", "proof_manager.commit_transaction", &[]);
         Ok(())
     }
 
-    /// Roll back the innermost transaction, discarding all its transitions.
-    pub fn rollback_transaction(&mut self) -> PyResult<()> {
-        self.session.rollback_transaction()?;
+    /// Roll back the transaction identified by `token`, discarding all its
+    /// transitions.
+    pub fn rollback_transaction(&mut self, token: u64) -> PyResult<()> {
+        self.session.rollback_transaction(token)?;
         emit_event("DEBUG", "proof_manager.rollback_transaction", &[]);
         Ok(())
     }

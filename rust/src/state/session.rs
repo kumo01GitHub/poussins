@@ -10,20 +10,52 @@
 //! Transactions group several transitions into one history entry: `begin`
 //! records the history length, `commit` discards intermediate snapshots and
 //! keeps only the final state, and `rollback` truncates back to the recorded
-//! length. Nested transactions form a stack of savepoints, so an inner
-//! rollback undoes only the inner segment while an outer rollback undoes
-//! everything since the outer `begin`.
+//! length. A transaction is identified by an opaque token returned from
+//! `begin`; nesting is explicit, by passing the innermost open token as the
+//! parent. Beginning without a parent while a transaction is open is
+//! rejected, so two independent executions cannot interleave on one session,
+//! and each savepoint records its owning thread: transitions and
+//! commit/rollback from another thread are rejected while a transaction is
+//! open. Parallel trial uses separate sessions (separate managers).
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread::{self, ThreadId};
 
 use crate::error::KernelError;
 use crate::state::snapshot::Snapshot;
+
+/// Source of per-session identifiers, embedded in transaction tokens so a
+/// token from one session cannot accidentally match another session's.
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+
+/// One open transaction (savepoint) on a session.
+#[derive(Debug, Clone)]
+struct Savepoint {
+    /// History length recorded when the transaction began.
+    base: usize,
+    /// Opaque token identifying this transaction.
+    token: u64,
+    /// Thread that began the transaction; only it may transition or close it.
+    owner: ThreadId,
+}
+
+fn invalid(message: &str) -> KernelError {
+    KernelError::InvalidValue {
+        message: message.to_string(),
+        expr: None,
+    }
+}
 
 /// Proof session that manages the history of proof snapshots.
 #[derive(Debug, Clone)]
 pub struct Session {
     history: Vec<Snapshot>,
-    /// History lengths recorded by enclosing `begin_transaction` calls,
-    /// outermost first. Empty when no transaction is open.
-    transaction_bases: Vec<usize>,
+    /// Open transactions, outermost first. Empty when none is open.
+    savepoints: Vec<Savepoint>,
+    /// Identifier of this session, embedded in transaction tokens.
+    session_id: u64,
+    /// Sequence number of the next transaction token within this session.
+    next_token_seq: u64,
 }
 
 impl Session {
@@ -31,7 +63,9 @@ impl Session {
     pub fn new(initial_snapshot: Snapshot) -> Self {
         Self {
             history: vec![initial_snapshot],
-            transaction_bases: Vec::new(),
+            savepoints: Vec::new(),
+            session_id: NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed),
+            next_token_seq: 1,
         }
     }
 
@@ -52,58 +86,129 @@ impl Session {
         self.current_snapshot().is_closed()
     }
 
+    /// Check that the calling thread may perform a transition: while a
+    /// transaction is open, only its owning thread may.
+    pub fn ensure_transition_allowed(&self) -> Result<(), KernelError> {
+        if let Some(savepoint) = self.savepoints.last()
+            && savepoint.owner != thread::current().id()
+        {
+            return Err(invalid(
+                "Cannot transition: a transaction owned by another thread is open.",
+            ));
+        }
+        Ok(())
+    }
+
     /// Update the proof session with a new snapshot, appending it to the history.
-    pub fn update_snapshot(&mut self, next_snapshot: Snapshot) {
-        self.history.push(next_snapshot);
-    }
-
-    /// Open a transaction, recording the current history length.
     ///
-    /// Transactions nest: each `begin_transaction` pushes a savepoint that a
-    /// matching `commit_transaction` or `rollback_transaction` pops.
-    pub fn begin_transaction(&mut self) {
-        self.transaction_bases.push(self.history.len());
+    /// Rejected while a transaction owned by another thread is open.
+    pub fn update_snapshot(&mut self, next_snapshot: Snapshot) -> Result<(), KernelError> {
+        self.ensure_transition_allowed()?;
+        self.history.push(next_snapshot);
+        Ok(())
     }
 
-    /// Close the innermost transaction, keeping only its final state.
+    /// Open a transaction, recording the current history length, and return
+    /// its opaque token.
+    ///
+    /// With `parent_token: None` this begins a new outermost transaction and
+    /// fails if one is already open, so independent executions cannot
+    /// interleave on one session. With `parent_token: Some(parent)` this
+    /// nests a savepoint under the innermost open transaction, which must be
+    /// `parent` and owned by the calling thread.
+    pub fn begin_transaction(&mut self, parent_token: Option<u64>) -> Result<u64, KernelError> {
+        let owner = thread::current().id();
+        match (parent_token, self.savepoints.last()) {
+            (None, Some(_)) => {
+                return Err(invalid(
+                    "Cannot begin: a transaction is already open on this session.                      Pass its token to nest, or use a separate session.",
+                ));
+            }
+            (Some(_), None) => {
+                return Err(invalid(
+                    "Cannot begin a nested transaction: no transaction is open.",
+                ));
+            }
+            (Some(parent), Some(innermost)) => {
+                if innermost.owner != owner {
+                    return Err(invalid(
+                        "Cannot begin: the open transaction is owned by another thread.",
+                    ));
+                }
+                if innermost.token != parent {
+                    return Err(invalid(
+                        "Cannot begin: parent token does not match the innermost                          open transaction.",
+                    ));
+                }
+            }
+            (None, None) => {}
+        }
+        let seq = self.next_token_seq;
+        self.next_token_seq = seq
+            .checked_add(1)
+            .ok_or_else(|| invalid("Transaction token space exhausted."))?;
+        let token = (self.session_id << 32) | seq;
+        self.savepoints.push(Savepoint {
+            base: self.history.len(),
+            token,
+            owner,
+        });
+        Ok(token)
+    }
+
+    /// Pop the innermost savepoint after checking token and owning thread.
+    fn close_savepoint(&mut self, token: u64, action: &str) -> Result<Savepoint, KernelError> {
+        let Some(innermost) = self.savepoints.last() else {
+            return Err(invalid(&format!(
+                "Cannot {action}: no transaction is open."
+            )));
+        };
+        if innermost.owner != thread::current().id() {
+            return Err(invalid(&format!(
+                "Cannot {action}: the open transaction is owned by another thread."
+            )));
+        }
+        if innermost.token != token {
+            return Err(invalid(&format!(
+                "Cannot {action}: token does not match the innermost open transaction."
+            )));
+        }
+        Ok(self.savepoints.pop().expect("savepoint checked above"))
+    }
+
+    /// Close the transaction identified by `token`, keeping only its final
+    /// state.
     ///
     /// Intermediate snapshots recorded since the matching
     /// `begin_transaction` are discarded, so the whole transaction appends
     /// exactly one history entry. A transaction with no transitions appends
-    /// nothing. Fails if no transaction is open.
-    pub fn commit_transaction(&mut self) -> Result<(), KernelError> {
-        let Some(base) = self.transaction_bases.pop() else {
-            return Err(KernelError::InvalidValue {
-                message: "Cannot commit: no transaction is open.".to_string(),
-                expr: None,
-            });
-        };
-        if self.history.len() > base + 1 {
+    /// nothing. Fails if `token` is not the innermost open transaction or
+    /// the calling thread does not own it.
+    pub fn commit_transaction(&mut self, token: u64) -> Result<(), KernelError> {
+        let savepoint = self.close_savepoint(token, "commit")?;
+        if self.history.len() > savepoint.base + 1 {
             let final_snapshot = self.history.pop().expect("history cannot be empty");
-            self.history.truncate(base);
+            self.history.truncate(savepoint.base);
             self.history.push(final_snapshot);
         }
         Ok(())
     }
 
-    /// Abort the innermost transaction, discarding all its transitions.
+    /// Abort the transaction identified by `token`, discarding all its
+    /// transitions.
     ///
     /// History is truncated back to the length recorded by the matching
-    /// `begin_transaction`. Fails if no transaction is open.
-    pub fn rollback_transaction(&mut self) -> Result<(), KernelError> {
-        let Some(base) = self.transaction_bases.pop() else {
-            return Err(KernelError::InvalidValue {
-                message: "Cannot roll back: no transaction is open.".to_string(),
-                expr: None,
-            });
-        };
-        self.history.truncate(base);
+    /// `begin_transaction`. Fails under the same conditions as
+    /// [`Session::commit_transaction`].
+    pub fn rollback_transaction(&mut self, token: u64) -> Result<(), KernelError> {
+        let savepoint = self.close_savepoint(token, "roll back")?;
+        self.history.truncate(savepoint.base);
         Ok(())
     }
 
     /// Return `true` while at least one transaction is open.
     pub fn in_transaction(&self) -> bool {
-        !self.transaction_bases.is_empty()
+        !self.savepoints.is_empty()
     }
 
     /// Revert to the previous snapshot, returning the popped snapshot.
