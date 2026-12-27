@@ -10,6 +10,8 @@
 
 use std::sync::LazyLock;
 
+use pyo3::prelude::*;
+
 use crate::ast::expr::Expr;
 use crate::builders::expr::spec_expr::{
     bool_cases_on_to, bool_ty, const_, fvar, lam, pi, sort_type,
@@ -94,3 +96,15 @@ pub(crate) static BOOL_XOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         ),
     )
 });
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("BOOL_SPEC", BOOL_SPEC.clone())?;
+    m.add("BOOL_AND_SPEC", BOOL_AND_SPEC.clone())?;
+    m.add("BOOL_OR_SPEC", BOOL_OR_SPEC.clone())?;
+    m.add("BOOL_NOT_SPEC", BOOL_NOT_SPEC.clone())?;
+    m.add("BOOL_XOR_SPEC", BOOL_XOR_SPEC.clone())?;
+    Ok(())
+}

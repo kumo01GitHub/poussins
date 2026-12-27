@@ -9,6 +9,8 @@
 
 use std::sync::LazyLock;
 
+use pyo3::prelude::*;
+
 use crate::ast::expr::{Expr, Literal, UNICODE_CODE_POINT_MAX};
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
@@ -95,3 +97,14 @@ pub(crate) static STRING_LENGTH_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|
     ),
     is_opaque: false,
 });
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("UNICODE_CODE_POINT_SPEC", UNICODE_CODE_POINT_SPEC.clone())?;
+    m.add("STRING_SPEC", STRING_SPEC.clone())?;
+    m.add("STRING_APPEND_SPEC", STRING_APPEND_SPEC.clone())?;
+    m.add("STRING_LENGTH_SPEC", STRING_LENGTH_SPEC.clone())?;
+    Ok(())
+}

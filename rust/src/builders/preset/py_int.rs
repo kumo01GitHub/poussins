@@ -21,6 +21,8 @@
 //! inside `PyInt`. The bridges to the mathematical side are
 //! `PyInt.toInt` and `PyInt.ofInt`.
 
+use pyo3::prelude::*;
+
 use std::sync::LazyLock;
 
 use crate::ast::expr::Expr;
@@ -320,3 +322,33 @@ pub(crate) static PY_INT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::
         binary_result("Int.pyShiftRight"),
     )
 });
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("PY_INT_SPEC", PY_INT_SPEC.clone())?;
+    m.add("PY_INT_TO_INT_SPEC", PY_INT_TO_INT_SPEC.clone())?;
+    m.add("PY_INT_OF_INT_SPEC", PY_INT_OF_INT_SPEC.clone())?;
+    m.add("PY_INT_ADD_SPEC", PY_INT_ADD_SPEC.clone())?;
+    m.add("PY_INT_SUB_SPEC", PY_INT_SUB_SPEC.clone())?;
+    m.add("PY_INT_MUL_SPEC", PY_INT_MUL_SPEC.clone())?;
+    m.add("PY_INT_EQB_SPEC", PY_INT_EQB_SPEC.clone())?;
+    m.add("PY_INT_LEB_SPEC", PY_INT_LEB_SPEC.clone())?;
+    m.add("PY_INT_LTB_SPEC", PY_INT_LTB_SPEC.clone())?;
+    m.add("PY_INT_GEB_SPEC", PY_INT_GEB_SPEC.clone())?;
+    m.add("PY_INT_GTB_SPEC", PY_INT_GTB_SPEC.clone())?;
+    m.add("PY_INT_NEQB_SPEC", PY_INT_NEQB_SPEC.clone())?;
+    m.add("PY_INT_GCD_SPEC", PY_INT_GCD_SPEC.clone())?;
+    m.add("PY_INT_LAND_SPEC", PY_INT_LAND_SPEC.clone())?;
+    m.add("PY_INT_LOR_SPEC", PY_INT_LOR_SPEC.clone())?;
+    m.add("PY_INT_XOR_SPEC", PY_INT_XOR_SPEC.clone())?;
+    m.add("PY_INT_POW_SPEC", PY_INT_POW_SPEC.clone())?;
+    m.add("PY_INT_NEG_SPEC", PY_INT_NEG_SPEC.clone())?;
+    m.add("PY_INT_ABS_SPEC", PY_INT_ABS_SPEC.clone())?;
+    m.add("PY_INT_DIV_SPEC", PY_INT_DIV_SPEC.clone())?;
+    m.add("PY_INT_MOD_SPEC", PY_INT_MOD_SPEC.clone())?;
+    m.add("PY_INT_SHIFT_LEFT_SPEC", PY_INT_SHIFT_LEFT_SPEC.clone())?;
+    m.add("PY_INT_SHIFT_RIGHT_SPEC", PY_INT_SHIFT_RIGHT_SPEC.clone())?;
+    Ok(())
+}

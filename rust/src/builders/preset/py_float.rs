@@ -20,6 +20,8 @@
 //! `Result PyFloat PyException`. The bridges to the mathematical
 //! side are `PyFloat.toFloat` and `PyFloat.ofFloat`.
 
+use pyo3::prelude::*;
+
 use std::sync::LazyLock;
 
 use crate::ast::expr::Expr;
@@ -286,3 +288,27 @@ pub(crate) static PY_FLOAT_FLOOR_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::
 
 pub(crate) static PY_FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> =
     LazyLock::new(|| def_spec("PyFloat.mod", result_ty(), binary_result("Float.mod")));
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("PY_FLOAT_SPEC", PY_FLOAT_SPEC.clone())?;
+    m.add("PY_FLOAT_TO_FLOAT_SPEC", PY_FLOAT_TO_FLOAT_SPEC.clone())?;
+    m.add("PY_FLOAT_OF_FLOAT_SPEC", PY_FLOAT_OF_FLOAT_SPEC.clone())?;
+    m.add("PY_FLOAT_ADD_SPEC", PY_FLOAT_ADD_SPEC.clone())?;
+    m.add("PY_FLOAT_SUB_SPEC", PY_FLOAT_SUB_SPEC.clone())?;
+    m.add("PY_FLOAT_MUL_SPEC", PY_FLOAT_MUL_SPEC.clone())?;
+    m.add("PY_FLOAT_EQB_SPEC", PY_FLOAT_EQB_SPEC.clone())?;
+    m.add("PY_FLOAT_LEB_SPEC", PY_FLOAT_LEB_SPEC.clone())?;
+    m.add("PY_FLOAT_LTB_SPEC", PY_FLOAT_LTB_SPEC.clone())?;
+    m.add("PY_FLOAT_GEB_SPEC", PY_FLOAT_GEB_SPEC.clone())?;
+    m.add("PY_FLOAT_GTB_SPEC", PY_FLOAT_GTB_SPEC.clone())?;
+    m.add("PY_FLOAT_NEQB_SPEC", PY_FLOAT_NEQB_SPEC.clone())?;
+    m.add("PY_FLOAT_NEG_SPEC", PY_FLOAT_NEG_SPEC.clone())?;
+    m.add("PY_FLOAT_ABS_SPEC", PY_FLOAT_ABS_SPEC.clone())?;
+    m.add("PY_FLOAT_DIV_SPEC", PY_FLOAT_DIV_SPEC.clone())?;
+    m.add("PY_FLOAT_FLOOR_DIV_SPEC", PY_FLOAT_FLOOR_DIV_SPEC.clone())?;
+    m.add("PY_FLOAT_MOD_SPEC", PY_FLOAT_MOD_SPEC.clone())?;
+    Ok(())
+}

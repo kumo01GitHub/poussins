@@ -2,6 +2,8 @@
 
 use std::sync::LazyLock;
 
+use pyo3::prelude::*;
+
 use crate::ast::expr::Expr;
 use crate::builders::expr::spec_expr::{
     app, const_at, fvar, level_uv, pi, sort_u, sort_v, univ_max_u_v,
@@ -34,3 +36,11 @@ pub(crate) static RESULT_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| {
         ],
     }
 });
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("RESULT_SPEC", RESULT_SPEC.clone())?;
+    Ok(())
+}

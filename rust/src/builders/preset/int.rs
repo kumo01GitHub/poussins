@@ -30,6 +30,8 @@
 
 use std::sync::LazyLock;
 
+use pyo3::prelude::*;
+
 use crate::ast::expr::{Expr, Literal};
 use crate::builders::expr::spec_expr::{
     app, bool_cases_on_to, bool_ty, const_, const_at, fvar, int_binary_ty, int_cases_on,
@@ -742,3 +744,35 @@ pub(crate) static INT_PY_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::
         py_shift_body("Int.shiftRight"),
     )
 });
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("INT_SPEC", INT_SPEC.clone())?;
+    m.add("INT_ADD_SPEC", INT_ADD_SPEC.clone())?;
+    m.add("INT_SUB_SPEC", INT_SUB_SPEC.clone())?;
+    m.add("INT_MUL_SPEC", INT_MUL_SPEC.clone())?;
+    m.add("INT_MOD_SPEC", INT_MOD_SPEC.clone())?;
+    m.add("INT_DIV_SPEC", INT_DIV_SPEC.clone())?;
+    m.add("INT_PY_DIV_SPEC", INT_PY_DIV_SPEC.clone())?;
+    m.add("INT_PY_MOD_SPEC", INT_PY_MOD_SPEC.clone())?;
+    m.add("INT_POW_SPEC", INT_POW_SPEC.clone())?;
+    m.add("INT_EQB_SPEC", INT_EQB_SPEC.clone())?;
+    m.add("INT_LEB_SPEC", INT_LEB_SPEC.clone())?;
+    m.add("INT_LTB_SPEC", INT_LTB_SPEC.clone())?;
+    m.add("INT_GEB_SPEC", INT_GEB_SPEC.clone())?;
+    m.add("INT_GTB_SPEC", INT_GTB_SPEC.clone())?;
+    m.add("INT_NEQB_SPEC", INT_NEQB_SPEC.clone())?;
+    m.add("INT_NEG_SPEC", INT_NEG_SPEC.clone())?;
+    m.add("INT_ABS_SPEC", INT_ABS_SPEC.clone())?;
+    m.add("INT_GCD_SPEC", INT_GCD_SPEC.clone())?;
+    m.add("INT_LAND_SPEC", INT_LAND_SPEC.clone())?;
+    m.add("INT_LOR_SPEC", INT_LOR_SPEC.clone())?;
+    m.add("INT_XOR_SPEC", INT_XOR_SPEC.clone())?;
+    m.add("INT_SHIFT_LEFT_SPEC", INT_SHIFT_LEFT_SPEC.clone())?;
+    m.add("INT_SHIFT_RIGHT_SPEC", INT_SHIFT_RIGHT_SPEC.clone())?;
+    m.add("INT_PY_SHIFT_LEFT_SPEC", INT_PY_SHIFT_LEFT_SPEC.clone())?;
+    m.add("INT_PY_SHIFT_RIGHT_SPEC", INT_PY_SHIFT_RIGHT_SPEC.clone())?;
+    Ok(())
+}

@@ -35,6 +35,8 @@
 //! (so the smallest exponent arising, -2148, is 0), which keeps
 //! the model on `Nat` arithmetic alone.
 
+use pyo3::prelude::*;
+
 use std::sync::{Arc, LazyLock};
 
 use crate::ast::expr::{Expr, Literal};
@@ -1610,3 +1612,25 @@ pub(crate) static FLOAT_NEG_SPEC: LazyLock<DefinitionSpec> =
 /// with the exponent and fraction fields unchanged.
 pub(crate) static FLOAT_ABS_SPEC: LazyLock<DefinitionSpec> =
     LazyLock::new(|| unary_op("Float.abs", mk(bool_lit(false), v("ea"), v("fa"))));
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("FLOAT_SPEC", FLOAT_SPEC.clone())?;
+    m.add("FLOAT_ADD_SPEC", FLOAT_ADD_SPEC.clone())?;
+    m.add("FLOAT_SUB_SPEC", FLOAT_SUB_SPEC.clone())?;
+    m.add("FLOAT_MUL_SPEC", FLOAT_MUL_SPEC.clone())?;
+    m.add("FLOAT_DIV_SPEC", FLOAT_DIV_SPEC.clone())?;
+    m.add("FLOAT_FLOOR_DIV_SPEC", FLOAT_FLOOR_DIV_SPEC.clone())?;
+    m.add("FLOAT_MOD_SPEC", FLOAT_MOD_SPEC.clone())?;
+    m.add("FLOAT_EQB_SPEC", FLOAT_EQB_SPEC.clone())?;
+    m.add("FLOAT_LEB_SPEC", FLOAT_LEB_SPEC.clone())?;
+    m.add("FLOAT_LTB_SPEC", FLOAT_LTB_SPEC.clone())?;
+    m.add("FLOAT_GEB_SPEC", FLOAT_GEB_SPEC.clone())?;
+    m.add("FLOAT_GTB_SPEC", FLOAT_GTB_SPEC.clone())?;
+    m.add("FLOAT_NEQB_SPEC", FLOAT_NEQB_SPEC.clone())?;
+    m.add("FLOAT_NEG_SPEC", FLOAT_NEG_SPEC.clone())?;
+    m.add("FLOAT_ABS_SPEC", FLOAT_ABS_SPEC.clone())?;
+    Ok(())
+}

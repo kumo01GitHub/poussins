@@ -10,6 +10,8 @@
 
 use std::sync::LazyLock;
 
+use pyo3::prelude::*;
+
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
 use crate::builders::expr::spec_expr::{
@@ -474,3 +476,31 @@ pub(crate) static NAT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new
         ),
     )
 });
+
+/// Register this module's specifications with Python. The
+/// specifications are public and re-exported from the Python
+/// library; a specification carries no primitive information.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("NAT_SPEC", NAT_SPEC.clone())?;
+    m.add("NAT_ADD_SPEC", NAT_ADD_SPEC.clone())?;
+    m.add("NAT_SUB_SPEC", NAT_SUB_SPEC.clone())?;
+    m.add("NAT_MUL_SPEC", NAT_MUL_SPEC.clone())?;
+    m.add("NAT_MOD_SPEC", NAT_MOD_SPEC.clone())?;
+    m.add("NAT_DIV_SPEC", NAT_DIV_SPEC.clone())?;
+    m.add("NAT_LE_SPEC", NAT_LE_SPEC.clone())?;
+    m.add("NAT_POW_SPEC", NAT_POW_SPEC.clone())?;
+    m.add("NAT_EQB_SPEC", NAT_EQB_SPEC.clone())?;
+    m.add("NAT_LEB_SPEC", NAT_LEB_SPEC.clone())?;
+    m.add("NAT_LTB_SPEC", NAT_LTB_SPEC.clone())?;
+    m.add("NAT_GEB_SPEC", NAT_GEB_SPEC.clone())?;
+    m.add("NAT_GTB_SPEC", NAT_GTB_SPEC.clone())?;
+    m.add("NAT_NEQB_SPEC", NAT_NEQB_SPEC.clone())?;
+    m.add("NAT_PRED_SPEC", NAT_PRED_SPEC.clone())?;
+    m.add("NAT_GCD_SPEC", NAT_GCD_SPEC.clone())?;
+    m.add("NAT_LAND_SPEC", NAT_LAND_SPEC.clone())?;
+    m.add("NAT_LOR_SPEC", NAT_LOR_SPEC.clone())?;
+    m.add("NAT_XOR_SPEC", NAT_XOR_SPEC.clone())?;
+    m.add("NAT_SHIFT_LEFT_SPEC", NAT_SHIFT_LEFT_SPEC.clone())?;
+    m.add("NAT_SHIFT_RIGHT_SPEC", NAT_SHIFT_RIGHT_SPEC.clone())?;
+    Ok(())
+}
