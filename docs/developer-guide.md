@@ -439,6 +439,29 @@ Tactics should raise domain-specific Python exceptions and leave proof-state
 ownership to `ProofManager`. Method-style wrappers belong in
 `TacticMixin` and should be exported from `src/poussins/tactics/__init__.py`.
 
+One tactic execution is one transaction. The `log_tactic` decorator on
+`TacticMixin` methods opens a transaction on the `ProofManager` before the
+tactic runs, commits it on success, and rolls it back on any exception.
+However many manager transitions a tactic performs internally (for example
+`obtain` runs `have`, `exact`, and `rcases`), the proof history grows by
+exactly one entry, one `undo()` reverts the whole tactic, and a tactic that
+fails midway leaves the proof state exactly as it was. Nested tactic method
+calls nest as savepoints: an inner failure rolls back only the inner segment
+if the outer tactic catches it, and the outermost commit still folds
+everything into one history entry. A tactic that performs no transition
+appends no history entry. `undo()` is rejected while a transaction is open,
+because intermediate snapshots are not history entries. Spark plan execution
+dispatches to the same `TacticMixin` methods, so each planned tactic is one
+transaction there as well.
+
+Direct `ProofManager` calls outside a transaction keep the low-level
+behaviour: each mutating call (`close_goal`, `refine_goal`, `change_goal`,
+`change_hypothesis`) appends its own history entry, and calling the
+functional tactics in `src/poussins/tactics/` directly with a manager
+bypasses the transaction boundary. Composite tactics should therefore be
+written as compositions of existing tactics and exposed through a
+`TacticMixin` method, rather than relying on per-call history entries.
+
 ## End-to-End Proof Flow
 
 1. A proof object converts a `Prop`, `Type`, or low-level `Expr` to an expression.

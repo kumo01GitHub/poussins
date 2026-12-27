@@ -225,7 +225,30 @@ impl ProofManager {
         Ok(())
     }
 
-    /// Revert the last proof transition.
+    /// Open a transaction grouping subsequent transitions into one history
+    /// entry. Transactions nest as savepoints.
+    pub fn begin_transaction(&mut self) {
+        self.session.begin_transaction();
+        emit_event("DEBUG", "proof_manager.begin_transaction", &[]);
+    }
+
+    /// Commit the innermost transaction, discarding intermediate snapshots
+    /// and keeping only the final state as one history entry. A transaction
+    /// with no transitions appends nothing.
+    pub fn commit_transaction(&mut self) -> PyResult<()> {
+        self.session.commit_transaction()?;
+        emit_event("DEBUG", "proof_manager.commit_transaction", &[]);
+        Ok(())
+    }
+
+    /// Roll back the innermost transaction, discarding all its transitions.
+    pub fn rollback_transaction(&mut self) -> PyResult<()> {
+        self.session.rollback_transaction()?;
+        emit_event("DEBUG", "proof_manager.rollback_transaction", &[]);
+        Ok(())
+    }
+
+    /// Revert the last proof transition. Fails while a transaction is open.
     pub fn undo(&mut self) -> PyResult<()> {
         self.session.undo()?;
         emit_event("DEBUG", "proof_manager.undo", &[]);
