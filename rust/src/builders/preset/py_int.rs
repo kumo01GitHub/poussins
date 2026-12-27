@@ -15,7 +15,9 @@
 //! Python reading differs -- division, modulo, and shifts --
 //! the wrapper definition itself carries the deviation: it
 //! checks the denominator or shift count and returns
-//! `Result PyInt PyException`, composing the mathematical
+//! `Result PyInt PyException` (`PyInt.divmod` returns the
+//! pair as `Result (Prod PyInt PyInt) PyException`), composing
+//! the mathematical
 //! `Int` operation underneath. There are no Python-semantics
 //! operations on `Int`; primitive operations live only on the
 //! canonical side.
@@ -45,6 +47,20 @@ fn result_py_int_exception_ty() -> Expr {
     app(
         const_at("Result", vec![type_level(), type_level()]),
         vec![py_int_ty(), const_("PyException")],
+    )
+}
+
+fn prod_py_int_ty() -> Expr {
+    app(
+        const_at("Prod", vec![type_level(), type_level()]),
+        vec![py_int_ty(), py_int_ty()],
+    )
+}
+
+fn result_prod_py_int_exception_ty() -> Expr {
+    app(
+        const_at("Result", vec![type_level(), type_level()]),
+        vec![prod_py_int_ty(), const_("PyException")],
     )
 }
 
@@ -116,12 +132,12 @@ fn binary_bool(int_op_name: &str) -> Expr {
 }
 
 /// `Result.error` carrying the named `PyException` constructor
-/// with the given message, at `Result PyInt PyException`.
-fn result_error(constructor: &str, message: &str) -> Expr {
+/// with the given message, at `Result ok_ty PyException`.
+fn result_error(ok_ty: Expr, constructor: &str, message: &str) -> Expr {
     app(
         const_at("Result.error", vec![type_level(), type_level()]),
         vec![
-            py_int_ty(),
+            ok_ty,
             const_("PyException"),
             app(
                 const_(constructor),
@@ -153,8 +169,51 @@ fn binary_checked(int_op_name: &str, message: &str) -> Expr {
                 bool_cases_on_to(
                     result_py_int_exception_ty(),
                     int_op("Int.eqb", fvar("y"), zero),
-                    result_error("PyException.zeroDivisionError", message),
+                    result_error(py_int_ty(), "PyException.zeroDivisionError", message),
                     result_ok(py_int_ty(), wrap(int_op(int_op_name, fvar("x"), fvar("y")))),
+                ),
+            ),
+        ),
+    )
+}
+
+/// `fun a b => if Int.eqb b.value 0 then error else
+/// ok (Prod.mk (PyInt.mk (Int.div a.value b.value))
+/// (PyInt.mk (Int.mod a.value b.value)))`, returning
+/// `Result (Prod PyInt PyInt) PyException`: Python `divmod`.
+/// The pair is built from the same mathematical operations
+/// `PyInt.div` / `PyInt.mod` compose, so acceleration fires
+/// through the unfolding on both components.
+fn binary_divmod() -> Expr {
+    let zero = app(const_("Int.ofNat"), vec![const_("Nat.zero")]);
+    let pair = app(
+        const_at("Prod.mk", vec![type_level(), type_level()]),
+        vec![
+            py_int_ty(),
+            py_int_ty(),
+            wrap(int_op("Int.div", fvar("x"), fvar("y"))),
+            wrap(int_op("Int.mod", fvar("x"), fvar("y"))),
+        ],
+    );
+    lam(
+        vec![("a", py_int_ty()), ("b", py_int_ty())],
+        peel(
+            result_prod_py_int_exception_ty(),
+            fvar("a"),
+            "x",
+            peel(
+                result_prod_py_int_exception_ty(),
+                fvar("b"),
+                "y",
+                bool_cases_on_to(
+                    result_prod_py_int_exception_ty(),
+                    int_op("Int.eqb", fvar("y"), zero),
+                    result_error(
+                        prod_py_int_ty(),
+                        "PyException.zeroDivisionError",
+                        "integer division or modulo by zero",
+                    ),
+                    result_ok(prod_py_int_ty(), pair),
                 ),
             ),
         ),
@@ -186,7 +245,11 @@ fn binary_shift(int_op_name: &str) -> Expr {
                     ),
                     lam(
                         vec![("_", nat_ty())],
-                        result_error("PyException.valueError", "negative shift count"),
+                        result_error(
+                            py_int_ty(),
+                            "PyException.valueError",
+                            "negative shift count",
+                        ),
                     ),
                 ),
             ),
@@ -333,6 +396,17 @@ pub(crate) static PY_INT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     )
 });
 
+pub(crate) static PY_INT_DIVMOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "PyInt.divmod",
+        pi(
+            vec![("a", py_int_ty()), ("b", py_int_ty())],
+            result_prod_py_int_exception_ty(),
+        ),
+        binary_divmod(),
+    )
+});
+
 pub(crate) static PY_INT_SHIFT_LEFT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     def_spec(
         "PyInt.shiftLeft",
@@ -374,6 +448,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PY_INT_ABS_SPEC", PY_INT_ABS_SPEC.clone())?;
     m.add("PY_INT_DIV_SPEC", PY_INT_DIV_SPEC.clone())?;
     m.add("PY_INT_MOD_SPEC", PY_INT_MOD_SPEC.clone())?;
+    m.add("PY_INT_DIVMOD_SPEC", PY_INT_DIVMOD_SPEC.clone())?;
     m.add("PY_INT_SHIFT_LEFT_SPEC", PY_INT_SHIFT_LEFT_SPEC.clone())?;
     m.add("PY_INT_SHIFT_RIGHT_SPEC", PY_INT_SHIFT_RIGHT_SPEC.clone())?;
     Ok(())

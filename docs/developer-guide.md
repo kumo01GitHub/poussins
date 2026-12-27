@@ -351,10 +351,14 @@ calls the base operation, and wraps the result back. Where the
 Python reading differs, the wrapper definition carries the
 deviation, composing the canonical operations underneath:
 the zero-denominator and negative-shift checks in `PyInt.div` /
-`PyInt.mod` / `PyInt.shiftLeft` / `PyInt.shiftRight` over
-`Int.div` / `Int.mod` / `Int.shiftLeft` / `Int.shiftRight`, the
+`PyInt.mod` / `PyInt.divmod` / `PyInt.shiftLeft` /
+`PyInt.shiftRight` over `Int.div` / `Int.mod` /
+`Int.shiftLeft` / `Int.shiftRight` (`PyInt.divmod` returns the
+quotient/remainder pair as `Result (Prod PyInt PyInt)
+PyException`; `Prod` accompanies the Int bundle), the
 zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
-`PyFloat.mod` (floor division and modulo following the Python
+`PyFloat.mod` / `PyFloat.divmod` (the pair as
+`Result (Prod PyFloat PyFloat) PyException`) (floor division and modulo following the Python
 computation step by step over `Float.rem` / `Float.div` /
 `Float.sub` / `Float.add` / `Float.floor`, which can differ in
 the last bit from the exact `Float.floorDiv` / `Float.mod`

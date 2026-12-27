@@ -9,7 +9,8 @@ the standard environment) as ordinary, non-primitive
 declarations, and acceleration fires underneath on the wrapped
 ``Int`` literals.
 
-``PyInt.div`` / ``PyInt.mod`` / ``PyInt.shiftLeft`` /
+``PyInt.div`` / ``PyInt.mod`` / ``PyInt.divmod`` (the pair,
+``Result (Prod PyInt PyInt) PyException``) / ``PyInt.shiftLeft`` /
 ``PyInt.shiftRight`` return ``Result PyInt PyException``,
 following Python. ``PyInt.toInt`` / ``PyInt.ofInt`` are the
 bridges to and from the mathematical side. The framework
@@ -20,6 +21,7 @@ from .._core import (
     PY_INT_ABS_SPEC,
     PY_INT_ADD_SPEC,
     PY_INT_DIV_SPEC,
+    PY_INT_DIVMOD_SPEC,
     PY_INT_EQB_SPEC,
     PY_INT_GCD_SPEC,
     PY_INT_GEB_SPEC,
@@ -51,6 +53,7 @@ __all__ = [
     "PY_INT_MUL_SPEC",
     "PY_INT_DIV_SPEC",
     "PY_INT_MOD_SPEC",
+    "PY_INT_DIVMOD_SPEC",
     "PY_INT_POW_SPEC",
     "PY_INT_EQB_SPEC",
     "PY_INT_LEB_SPEC",
