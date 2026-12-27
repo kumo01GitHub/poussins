@@ -1,7 +1,7 @@
 //! The Int primitive bundle.
 
 use crate::builders::preset::{
-    bool_, eq, exists, int, list, nat, py_exception, py_int, result, string,
+    bool_, eq, exists, int, list, nat, prod, py_exception, py_int, result, string,
 };
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
@@ -53,6 +53,7 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(string::STRING_SPEC.clone(), true),
         definition(string::STRING_APPEND_SPEC.clone(), true),
         definition(string::STRING_LENGTH_SPEC.clone(), true),
+        inductive(prod::PROD_SPEC.clone(), false),
         inductive(result::RESULT_SPEC.clone(), false),
         inductive(py_exception::PY_EXCEPTION_SPEC.clone(), false),
         inductive(int::INT_SPEC.clone(), true),
@@ -97,6 +98,7 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(py_int::PY_INT_ABS_SPEC.clone(), false),
         definition(py_int::PY_INT_DIV_SPEC.clone(), false),
         definition(py_int::PY_INT_MOD_SPEC.clone(), false),
+        definition(py_int::PY_INT_DIVMOD_SPEC.clone(), false),
         definition(py_int::PY_INT_SHIFT_LEFT_SPEC.clone(), false),
         definition(py_int::PY_INT_SHIFT_RIGHT_SPEC.clone(), false),
     ]

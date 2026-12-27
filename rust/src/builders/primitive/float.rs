@@ -91,5 +91,6 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(py_float::PY_FLOAT_DIV_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_FLOOR_DIV_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_MOD_SPEC.clone(), false));
+    entries.push(definition(py_float::PY_FLOAT_DIVMOD_SPEC.clone(), false));
     entries
 }

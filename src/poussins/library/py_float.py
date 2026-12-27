@@ -10,7 +10,9 @@ declarations, and acceleration fires underneath on the wrapped
 ``Float`` literals.
 
 ``PyFloat.div`` / ``PyFloat.floorDiv`` / ``PyFloat.mod``
-return ``Result PyFloat PyException``, following Python: the
+return ``Result PyFloat PyException`` and ``PyFloat.divmod``
+the pair ``Result (Prod PyFloat PyFloat) PyException``,
+following Python: the
 wrapper definitions check the denominator, since IEEE ``Float``
 division is closed and floor division and modulo have no IEEE
 counterpart. ``PyFloat.toFloat`` / ``PyFloat.ofFloat`` are the
@@ -22,6 +24,7 @@ from .._core import (
     PY_FLOAT_ABS_SPEC,
     PY_FLOAT_ADD_SPEC,
     PY_FLOAT_DIV_SPEC,
+    PY_FLOAT_DIVMOD_SPEC,
     PY_FLOAT_EQB_SPEC,
     PY_FLOAT_FLOOR_DIV_SPEC,
     PY_FLOAT_GEB_SPEC,
@@ -48,6 +51,7 @@ __all__ = [
     "PY_FLOAT_DIV_SPEC",
     "PY_FLOAT_FLOOR_DIV_SPEC",
     "PY_FLOAT_MOD_SPEC",
+    "PY_FLOAT_DIVMOD_SPEC",
     "PY_FLOAT_EQB_SPEC",
     "PY_FLOAT_LEB_SPEC",
     "PY_FLOAT_LTB_SPEC",

@@ -58,6 +58,20 @@ fn result_py_float_exception_ty() -> Expr {
     )
 }
 
+fn prod_py_float_ty() -> Expr {
+    app(
+        const_at("Prod", vec![type_level(), type_level()]),
+        vec![py_float_ty(), py_float_ty()],
+    )
+}
+
+fn result_prod_py_float_exception_ty() -> Expr {
+    app(
+        const_at("Result", vec![type_level(), type_level()]),
+        vec![prod_py_float_ty(), const_("PyException")],
+    )
+}
+
 pub(crate) static PY_FLOAT_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| InductiveSpec {
     name: "PyFloat".to_string(),
     ty: sort_type(),
@@ -126,20 +140,24 @@ fn binary_bool(float_op_name: &str) -> Expr {
 }
 
 /// `fun a b => if Float.eqb b.value 0.0 then error else
-/// ok (PyFloat.mk <value>)`, returning
-/// `Result PyFloat PyException`, where `value` is built from
-/// the peeled operands `x` and `y`. The zero-denominator check
-/// is the Python deviation; `Float.eqb` identifies `-0.0` with
-/// `0.0` and is false for NaN, matching Python's check.
-fn binary_checked(value: Expr, message: &str) -> Expr {
+/// ok <value>`, returning `Result ok_ty PyException`, where
+/// `value` is built from the peeled operands `x` and `y`. The
+/// zero-denominator check is the Python deviation; `Float.eqb`
+/// identifies `-0.0` with `0.0` and is false for NaN, matching
+/// Python's check.
+fn binary_checked(ok_ty: Expr, value: Expr, message: &str) -> Expr {
     let zero = app(
         const_("Float.mk"),
         vec![const_("Bool.false"), const_("Nat.zero"), const_("Nat.zero")],
     );
+    let result_ty = app(
+        const_at("Result", vec![type_level(), type_level()]),
+        vec![ok_ty.clone(), const_("PyException")],
+    );
     let error = app(
         const_at("Result.error", vec![type_level(), type_level()]),
         vec![
-            py_float_ty(),
+            ok_ty.clone(),
             const_("PyException"),
             app(
                 const_("PyException.zeroDivisionError"),
@@ -152,18 +170,18 @@ fn binary_checked(value: Expr, message: &str) -> Expr {
     lam(
         vec![("a", py_float_ty()), ("b", py_float_ty())],
         peel(
-            result_py_float_exception_ty(),
+            result_ty.clone(),
             fvar("a"),
             "x",
             peel(
-                result_py_float_exception_ty(),
+                result_ty.clone(),
                 fvar("b"),
                 "y",
                 bool_cases_on_to(
-                    result_py_float_exception_ty(),
+                    result_ty,
                     float_op("Float.eqb", fvar("y"), zero),
                     error,
-                    result_ok(py_float_ty(), wrap(value)),
+                    result_ok(ok_ty, value),
                 ),
             ),
         ),
@@ -414,7 +432,8 @@ pub(crate) static PY_FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(||
         "PyFloat.div",
         result_ty(),
         binary_checked(
-            float_op("Float.div", fvar("x"), fvar("y")),
+            py_float_ty(),
+            wrap(float_op("Float.div", fvar("x"), fvar("y"))),
             "float division by zero",
         ),
     )
@@ -424,7 +443,11 @@ pub(crate) static PY_FLOAT_FLOOR_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::
     def_spec(
         "PyFloat.floorDiv",
         result_ty(),
-        binary_checked(floor_div_value(), "float floor division by zero"),
+        binary_checked(
+            py_float_ty(),
+            wrap(floor_div_value()),
+            "float floor division by zero",
+        ),
     )
 });
 
@@ -432,7 +455,30 @@ pub(crate) static PY_FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(||
     def_spec(
         "PyFloat.mod",
         result_ty(),
-        binary_checked(mod_value(), "float modulo"),
+        binary_checked(py_float_ty(), wrap(mod_value()), "float modulo"),
+    )
+});
+
+pub(crate) static PY_FLOAT_DIVMOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "PyFloat.divmod",
+        pi(
+            vec![("a", py_float_ty()), ("b", py_float_ty())],
+            result_prod_py_float_exception_ty(),
+        ),
+        binary_checked(
+            prod_py_float_ty(),
+            app(
+                const_at("Prod.mk", vec![type_level(), type_level()]),
+                vec![
+                    py_float_ty(),
+                    py_float_ty(),
+                    wrap(floor_div_value()),
+                    wrap(mod_value()),
+                ],
+            ),
+            "float divmod()",
+        ),
     )
 });
 
@@ -457,5 +503,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PY_FLOAT_DIV_SPEC", PY_FLOAT_DIV_SPEC.clone())?;
     m.add("PY_FLOAT_FLOOR_DIV_SPEC", PY_FLOAT_FLOOR_DIV_SPEC.clone())?;
     m.add("PY_FLOAT_MOD_SPEC", PY_FLOAT_MOD_SPEC.clone())?;
+    m.add("PY_FLOAT_DIVMOD_SPEC", PY_FLOAT_DIVMOD_SPEC.clone())?;
     Ok(())
 }

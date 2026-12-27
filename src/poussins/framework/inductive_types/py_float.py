@@ -27,6 +27,7 @@ from ...library import (
     PY_FLOAT_ABS_SPEC,
     PY_FLOAT_ADD_SPEC,
     PY_FLOAT_DIV_SPEC,
+    PY_FLOAT_DIVMOD_SPEC,
     PY_FLOAT_EQB_SPEC,
     PY_FLOAT_FLOOR_DIV_SPEC,
     PY_FLOAT_GEB_SPEC,
@@ -178,6 +179,16 @@ class PyFloat(Inductive):
     def mod(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Expr:
         """Construct PyFloat.mod a b (Python ``a % b``), a Result."""
         return cls._binary(PY_FLOAT_MOD_SPEC.name, a, b)
+
+    @classmethod
+    def divmod(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Expr:
+        """Construct PyFloat.divmod a b, Python ``divmod(a, b)``.
+
+        Returns a ``Result (Prod PyFloat PyFloat) PyException``
+        expression: the floor quotient and remainder as a pair,
+        or the zero-divisor error.
+        """
+        return cls._binary(PY_FLOAT_DIVMOD_SPEC.name, a, b)
 
     @classmethod
     def eqb(cls, a: PyFloat | Expr, b: PyFloat | Expr) -> Bool:

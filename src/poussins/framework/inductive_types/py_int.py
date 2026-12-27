@@ -26,6 +26,7 @@ from ...library import (
     PY_INT_ABS_SPEC,
     PY_INT_ADD_SPEC,
     PY_INT_DIV_SPEC,
+    PY_INT_DIVMOD_SPEC,
     PY_INT_EQB_SPEC,
     PY_INT_GCD_SPEC,
     PY_INT_GEB_SPEC,
@@ -187,6 +188,16 @@ class PyInt(Inductive):
     def mod(cls, a: PyInt | Expr, b: PyInt | Expr) -> Expr:
         """Construct PyInt.mod a b, returning Result PyInt PyException."""
         return cls._binary(PY_INT_MOD_SPEC.name, a, b)
+
+    @classmethod
+    def divmod(cls, a: PyInt | Expr, b: PyInt | Expr) -> Expr:
+        """Construct PyInt.divmod a b, Python ``divmod(a, b)``.
+
+        Returns a ``Result (Prod PyInt PyInt) PyException``
+        expression: the quotient and remainder as a pair, or
+        the zero-divisor error.
+        """
+        return cls._binary(PY_INT_DIVMOD_SPEC.name, a, b)
 
     @classmethod
     def pow(cls, a: PyInt | Expr, n: Nat | Expr) -> Self:

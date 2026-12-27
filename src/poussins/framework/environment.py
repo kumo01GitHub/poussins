@@ -14,7 +14,6 @@ from ..library import (
     FIN_SPEC,
     NOT_SPEC,
     OR_SPEC,
-    PROD_SPEC,
     QUOT_LIFT_SPEC,
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
@@ -37,7 +36,7 @@ def create_standard_environment() -> Environment:
     ``Nat``, ``String``, ``Int``, and ``Float`` enter as primitive
     bundles, named separately from the ordinary specifications.
     The bundles also provide ``Eq``, ``Exists``, ``Bool``,
-    ``List``, ``Result``, ``PyException``, ``Option``, and the
+    ``List``, ``Result``, ``PyException``, ``Option``, ``Prod``, and the
     software wrappers ``PyInt``, ``PyFloat``, and ``PyString``.
     """
     return environment(
@@ -63,8 +62,7 @@ def create_standard_environment() -> Environment:
             # Finite
             FIN_SPEC,
             # Product
-            PROD_SPEC,
-            # Sigma
+                    # Sigma
             SIGMA_SPEC,
             # Sum
             SUM_SPEC,

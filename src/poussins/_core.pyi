@@ -409,6 +409,7 @@ PY_INT_OF_INT_SPEC: Final[DefinitionSpec]
 PY_INT_ADD_SPEC: Final[DefinitionSpec]
 PY_INT_SUB_SPEC: Final[DefinitionSpec]
 PY_INT_MUL_SPEC: Final[DefinitionSpec]
+PY_INT_DIVMOD_SPEC: Final[DefinitionSpec]
 PY_INT_DIV_SPEC: Final[DefinitionSpec]
 PY_INT_MOD_SPEC: Final[DefinitionSpec]
 PY_INT_POW_SPEC: Final[DefinitionSpec]
@@ -432,6 +433,7 @@ PY_FLOAT_OF_FLOAT_SPEC: Final[DefinitionSpec]
 PY_FLOAT_ADD_SPEC: Final[DefinitionSpec]
 PY_FLOAT_SUB_SPEC: Final[DefinitionSpec]
 PY_FLOAT_MUL_SPEC: Final[DefinitionSpec]
+PY_FLOAT_DIVMOD_SPEC: Final[DefinitionSpec]
 PY_FLOAT_DIV_SPEC: Final[DefinitionSpec]
 PY_FLOAT_FLOOR_DIV_SPEC: Final[DefinitionSpec]
 PY_FLOAT_MOD_SPEC: Final[DefinitionSpec]
@@ -705,6 +707,7 @@ __all__ = [
     "PY_INT_ADD_SPEC",
     "PY_INT_SUB_SPEC",
     "PY_INT_MUL_SPEC",
+    "PY_INT_DIVMOD_SPEC",
     "PY_INT_DIV_SPEC",
     "PY_INT_MOD_SPEC",
     "PY_INT_POW_SPEC",
@@ -728,6 +731,7 @@ __all__ = [
     "PY_FLOAT_ADD_SPEC",
     "PY_FLOAT_SUB_SPEC",
     "PY_FLOAT_MUL_SPEC",
+    "PY_FLOAT_DIVMOD_SPEC",
     "PY_FLOAT_DIV_SPEC",
     "PY_FLOAT_FLOOR_DIV_SPEC",
     "PY_FLOAT_MOD_SPEC",

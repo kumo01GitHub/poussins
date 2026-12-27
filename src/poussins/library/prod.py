@@ -1,33 +1,12 @@
-"""Direct-product declarations."""
-from __future__ import annotations
+"""Direct-product declarations.
 
-from ..core import InductiveSpec, app, const_, pi, sort, univ_level_max
+The specification is held in Rust and re-exported here. It
+accompanies the Int bundle (``PyInt.divmod`` returns a
+``Prod PyInt PyInt``; the Float bundle builds on it through
+the String and Int bundles), so it is part of the standard
+environment as an ordinary declaration.
+"""
 
-PROD_SPEC = InductiveSpec(
-    name="Prod",
-    ty=pi(
-        (
-            ("A", sort("u")),
-            ("B", sort("v")),
-        ),
-        sort(univ_level_max("u", "v")),
-    ),
-    constructors=(
-        (
-            "Prod.mk",
-            pi(
-                (
-                    ("A", sort("u")),
-                    ("B", sort("v")),
-                    ("fst", "A"),
-                    ("snd", "B"),
-                ),
-                app(
-                    const_("Prod", univ_levels=("u", "v")),
-                    "A",
-                    "B",
-                ),
-            ),
-        ),
-    ),
-)
+from .._core import PROD_SPEC
+
+__all__ = ["PROD_SPEC"]
