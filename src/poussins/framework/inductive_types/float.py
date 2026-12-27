@@ -1,14 +1,11 @@
 """Float: public-facing floating-point DSL.
 
-``Float`` follows Python ``float`` semantics: arithmetic rounds
-to nearest even, and ``Float.div`` / ``Float.floorDiv`` /
-``Float.mod`` (Python ``/`` / ``//`` / ``%``) return
-``Result Float PyException`` because Python raises
-``ZeroDivisionError`` for a zero denominator. The
-Python-reading counterpart is ``PyFloat`` in ``py_float.py``, a
-separate class that does not reference this one: the two may
-eventually point at separate declarations, so neither is built
-on the other.
+``Float`` is IEEE 754 binary64 pure: arithmetic rounds to
+nearest even and every operation is closed, so ``Float.div``
+by zero gives a signed infinity (NaN for ``0.0 / 0.0``). There
+is no floor division or modulo here; those exist only on
+``PyFloat`` in ``py_float.py``, the Python-reading counterpart,
+a separate class that does not reference this one.
 """
 from __future__ import annotations
 
@@ -21,12 +18,10 @@ from ...library import (
     FLOAT_ADD_SPEC,
     FLOAT_DIV_SPEC,
     FLOAT_EQB_SPEC,
-    FLOAT_FLOOR_DIV_SPEC,
     FLOAT_GEB_SPEC,
     FLOAT_GTB_SPEC,
     FLOAT_LEB_SPEC,
     FLOAT_LTB_SPEC,
-    FLOAT_MOD_SPEC,
     FLOAT_MUL_SPEC,
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
@@ -149,19 +144,9 @@ class Float(Inductive):
         return cls(cls._binary(FLOAT_MUL_SPEC.name, a, b))
 
     @classmethod
-    def div(cls, a: Float | Expr, b: Float | Expr) -> Expr:
-        """Construct Float.div a b, returning Result Float PyException."""
-        return cls._binary(FLOAT_DIV_SPEC.name, a, b)
-
-    @classmethod
-    def floor_div(cls, a: Float | Expr, b: Float | Expr) -> Expr:
-        """Construct Float.floorDiv a b (Python ``a // b``), a Result."""
-        return cls._binary(FLOAT_FLOOR_DIV_SPEC.name, a, b)
-
-    @classmethod
-    def mod(cls, a: Float | Expr, b: Float | Expr) -> Expr:
-        """Construct Float.mod a b (Python ``a % b``), a Result."""
-        return cls._binary(FLOAT_MOD_SPEC.name, a, b)
+    def div(cls, a: Float | Expr, b: Float | Expr) -> Self:
+        """Construct Float.div a b (IEEE division, closed)."""
+        return cls(cls._binary(FLOAT_DIV_SPEC.name, a, b))
 
     @classmethod
     def eqb(cls, a: Float | Expr, b: Float | Expr) -> Bool:
@@ -223,16 +208,12 @@ class Float(Inductive):
         """Allow `a * b` syntax in Python DSL."""
         return Float.mul(self, other)
 
-    def __truediv__(self, other: Float | Expr) -> Expr:
-        """Allow `a / b` syntax (Float.div, a Result expression)."""
+    def __truediv__(self, other: Float | Expr) -> Float:
+        """Allow `a / b` syntax (Float.div, IEEE division)."""
         return Float.div(self, other)
 
-    def __floordiv__(self, other: Float | Expr) -> Expr:
-        """Allow `a // b` syntax (Float.floorDiv, a Result expression)."""
-        return Float.floor_div(self, other)
-
-    def __mod__(self, other: Float | Expr) -> Expr:
-        """Allow `a % b` syntax (Float.mod, a Result expression)."""
-        return Float.mod(self, other)
+    # No ``__floordiv__`` / ``__mod__``: floor division and
+    # modulo have no IEEE counterpart and exist only on
+    # ``PyFloat``.
 
 

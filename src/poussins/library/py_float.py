@@ -1,8 +1,8 @@
 """Python-float wrapper declarations.
 
-Software wraps mathematics: ``PyFloat`` is its own inductive
-declaration, ``PyFloat.mk (value : Float)``, wrapping the
-mathematical ``Float``. The specifications are held in Rust
+Software wraps the base specification: ``PyFloat`` is its own
+inductive declaration, ``PyFloat.mk (value : Float)``, wrapping
+the IEEE 754 binary64 ``Float``. The specifications are held in Rust
 and re-exported here. A specification carries no primitive
 information; the wrapper accompanies the Float bundle (part of
 the standard environment) as ordinary, non-primitive
@@ -10,9 +10,11 @@ declarations, and acceleration fires underneath on the wrapped
 ``Float`` literals.
 
 ``PyFloat.div`` / ``PyFloat.floorDiv`` / ``PyFloat.mod``
-return ``Result PyFloat PyException``, following Python.
-``PyFloat.toFloat`` / ``PyFloat.ofFloat`` are the bridges to
-and from the mathematical side. The framework wrapper is
+return ``Result PyFloat PyException``, following Python: the
+wrapper definitions check the denominator, since IEEE ``Float``
+division is closed and floor division and modulo have no IEEE
+counterpart. ``PyFloat.toFloat`` / ``PyFloat.ofFloat`` are the
+bridges to and from the base side. The framework wrapper is
 ``PyFloat`` in ``poussins.framework.inductive_types``.
 """
 

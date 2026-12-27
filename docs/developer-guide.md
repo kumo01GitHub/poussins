@@ -251,13 +251,14 @@ Definitional equality also includes:
   comparison operations) compute directly on literals, agreeing with their bundle definitions on every input
   (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`, floor division for
   `Int.div` / `Int.mod` with a zero denominator giving `0`, and
-  `Int.pyDiv` / `Int.pyMod` and `Float.div` / `Float.floorDiv` /
-  `Float.mod` returning
+  `Int.pyDiv` / `Int.pyMod` returning
   `Result.error (PyException.zeroDivisionError message)` for a zero
-  denominator, matching Python; Boolean comparisons on the numeric
+  denominator, matching Python, and `Float.div` giving a signed
+  infinity (NaN for `0.0 / 0.0`), as IEEE 754 specifies; Boolean
+  comparisons on the numeric
   types carry a `b` suffix (`eqb` / `leb` / `ltb` / `geb` / `gtb` /
   `neqb`), with `Float`
-  comparisons following Python, so every comparison with a NaN
+  comparisons being the IEEE comparisons, so every comparison with a NaN
   operand is false except `neqb`, which is true, and `-0.0`
   compares equal to `0.0`, while
   definitional equality of literals stays bit equality; `Int`
@@ -317,37 +318,51 @@ points fix it to `false`) to mark the root type and accelerated
 operations `is_prim`. Bundles register before `specs`,
 overlapping entries deduplicate, and a conflicting same-name
 declaration is an error. The String bundle depends on the Nat
-bundle: naming `STRING_PRIMITIVE` also brings the whole Nat bundle
-in as primitive. `List` and `UnicodeCodePoint` accompany the
-String bundle without being primitive; `String` itself, a definition,
-is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) and the
+bundle: naming `STRING_PRIMITIVE` also brings the whole Int bundle
+(and with it the Nat bundle) in as primitive, because the
+`PyString` wrapper operations take `PyInt` indices and counts.
+`List`, `UnicodeCodePoint`, `Option`, and `PyString` with its
+operations accompany the String bundle without being primitive;
+`String` itself, a definition, is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) and the
 `Float` bundle (`FLOAT_PRIMITIVE`) are part of the standard
 environment, alongside the `Nat` and `String` bundles; they also
 bring the `Nat` / `String` declarations they depend on, with
 `Result` and `PyException` accompanying as ordinary declarations.
-Software wraps mathematics: `PyInt` and `PyFloat` are their own
-inductive declarations, `PyInt.mk (value : Int)` and
-`PyFloat.mk (value : Float)`, wrapping the mathematical `Int` /
-`Float` rather than reading the same declaration two ways.
+Software wraps the base type: `PyInt`, `PyFloat`, and `PyString`
+are their own inductive declarations, `PyInt.mk (value : Int)`,
+`PyFloat.mk (value : Float)`, and `PyString.mk (value : String)`,
+wrapping the mathematical `Int`, the IEEE 754 binary64 `Float`,
+and the coded-character-sequence `String` rather than reading the
+same declaration two ways.
 Splitting only the operations would tangle the dependency
 reading needed for software correspondence, so the declaration
-itself is split. The wrappers accompany the Int / Float bundles
-as ordinary, non-primitive declarations (preset specifications in
-`rust/src/builders/preset/py_int.rs` and `py_float.rs`); every
-`PyInt.*` / `PyFloat.*` operation peels the wrapper, calls the
-`Int` / `Float` operation (the `Int.pyDiv` family where the
-Python reading differs, returning `Result PyInt PyException`),
-and wraps the result back. Acceleration still fires underneath:
+itself is split. The wrappers accompany the Int / Float / String
+bundles as ordinary, non-primitive declarations (preset
+specifications in `rust/src/builders/preset/py_int.rs`,
+`py_float.rs`, and `py_string.rs`); every wrapper operation peels,
+calls the base operation, and wraps the result back. Where the
+Python reading differs, the wrapper definition carries the
+deviation: the `Int.pyDiv` family for `PyInt`, the
+zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
+`PyFloat.mod` (floor division and modulo exist only on `PyFloat`;
+the internal `Float.floorDivValue` / `Float.modValue` value
+computations are primitive so acceleration fires underneath), and
+indexing / slicing / repetition on `PyString`
+(`PyString.getItem` / `PyString.slice` return
+`Result PyString PyException`). Acceleration still fires underneath:
 unfolding and peeling reach the primitive operations on the
 wrapped literals, so normalization and definitional equality
 accelerate, although `whnf` does not evaluate inside the
 constructor argument. The framework classes
 (`src/poussins/framework/inductive_types/int.py`, `py_int.py`,
-`float.py`, and `py_float.py`) are separate classes, not
-subclasses; the construction surface is unchanged (`PyInt(3)`,
-`PyInt(Int(3))`, `PyInt.lit(3)`), and display shows the wrapper,
-as in `PyInt.mk Int(3)`. `PyInt.toInt` / `PyInt.ofInt` and
-`PyFloat.toFloat` / `PyFloat.ofFloat` are the bridges. `Float` follows Python `float` semantics: its preset
+`float.py`, `py_float.py`, `string.py`, and `py_string.py`) are
+separate classes, not subclasses; the construction surface is the
+usual one (`PyInt(3)`, `PyInt(Int(3))`, `PyInt.lit(3)`,
+`PyString("abc")`), and display shows the wrapper, as in
+`PyInt.mk Int(3)`. `PyInt.toInt` / `PyInt.ofInt`,
+`PyFloat.toFloat` / `PyFloat.ofFloat`, and
+`PyString.toString` / `PyString.ofString` are the bridges.
+`Float` is IEEE 754 binary64 pure: its preset
 specifications are the reference model (the binary64 fields as an
 inductive type, arithmetic computed exactly and rounded to nearest
 even, a NaN result canonicalized to a quiet NaN with the sign of the

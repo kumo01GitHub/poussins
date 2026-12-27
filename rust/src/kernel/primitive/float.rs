@@ -1,21 +1,24 @@
 //! `Float` primitive operations and constructor-form synthesis.
 //!
-//! `Float` follows Python `float` semantics: the payload is the
-//! binary64 bit pattern, arithmetic rounds to nearest even, and
-//! division by zero is a `Result` error rather than an infinity or
-//! NaN. Floor division and modulo follow the Python computation
-//! (truncated remainder, rounded quotient, sign adjustment,
-//! floor stage), not the exact floor rounded. Each evaluator
-//! mirrors the bundle definition of the same
-//! name. A NaN result is canonicalized to the quiet NaN with the
-//! sign of the first NaN operand (negative for an invalid
-//! operation with no NaN operand), matching the bundle definition;
-//! payloads are not propagated.
+//! `Float` is IEEE 754 binary64 pure: the payload is the binary64
+//! bit pattern, arithmetic rounds to nearest even, and every
+//! operation is closed -- division by zero gives a signed
+//! infinity or NaN. The Python deviations live on `PyFloat`,
+//! whose wrapper definitions check the denominator and return a
+//! `Result` error; the internal `Float.floorDivValue` /
+//! `Float.modValue` evaluators here are the value computations
+//! those definitions call, following the Python floor-division
+//! and modulo computation (truncated remainder, rounded
+//! quotient, sign adjustment, floor stage), not the exact floor
+//! rounded. Each evaluator mirrors the bundle definition of the
+//! same name. A NaN result is canonicalized to the quiet NaN with
+//! the sign of the first NaN operand (negative for an invalid
+//! operation with no NaN operand), matching the bundle
+//! definition; payloads are not propagated.
 
 use std::sync::Arc;
 
 use crate::ast::expr::{Expr, Literal};
-use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
 use crate::kernel::equality::is_def_eq_arc_ref;
 use crate::kernel::primitive::prim::is_prim_decl;
@@ -78,60 +81,12 @@ fn mul(values: &[Literal]) -> Option<Arc<Expr>> {
     binary(values, |a, b| a * b)
 }
 
-fn result_ok(bits: u64) -> Arc<Expr> {
-    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
-    Arc::new(Expr::app(
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::const_(
-                    "Result.ok",
-                    [type_level(), type_level()].concat(),
-                )),
-                Arc::new(Expr::const_("Float", vec![])),
-            )),
-            Arc::new(Expr::const_("PyException", vec![])),
-        )),
-        lit_expr(bits),
-    ))
-}
-
-fn result_zero_division_error(message: &str) -> Arc<Expr> {
-    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
-    Arc::new(Expr::app(
-        Arc::new(Expr::app(
-            Arc::new(Expr::app(
-                Arc::new(Expr::const_(
-                    "Result.error",
-                    [type_level(), type_level()].concat(),
-                )),
-                Arc::new(Expr::const_("Float", vec![])),
-            )),
-            Arc::new(Expr::const_("PyException", vec![])),
-        )),
-        Arc::new(Expr::app(
-            Arc::new(Expr::const_("PyException.zeroDivisionError", vec![])),
-            Arc::new(Expr::lit(Literal::String(
-                message.chars().map(|ch| ch as u32).collect(),
-            ))),
-        )),
-    ))
-}
-
-/// Python float division: a zero denominator (either sign, any
-/// numerator including NaN and infinity) raises
-/// `ZeroDivisionError`, represented as a `Result` error.
+/// IEEE 754 division: closed, with a signed infinity for a
+/// non-zero numerator over a zero denominator and NaN for
+/// `0.0 / 0.0`. The `f64` division already gives exactly that;
+/// the NaN result is canonicalized as the definition specifies.
 fn div(values: &[Literal]) -> Option<Arc<Expr>> {
-    match values {
-        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
-            Some(result_zero_division_error("float division by zero"))
-        }
-        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
-            *a,
-            *b,
-            f64::from_bits(*a) / f64::from_bits(*b),
-        ))),
-        _ => None,
-    }
+    binary(values, |a, b| a / b)
 }
 
 /// The Python floor-division and modulo computation on finite
@@ -168,32 +123,18 @@ fn floor_div_mod(a: f64, b: f64) -> (f64, f64) {
     (floor_div, modulo)
 }
 
-fn floor_div(values: &[Literal]) -> Option<Arc<Expr>> {
-    match values {
-        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
-            Some(result_zero_division_error("float floor division by zero"))
-        }
-        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
-            *a,
-            *b,
-            floor_div_mod(f64::from_bits(*a), f64::from_bits(*b)).0,
-        ))),
-        _ => None,
-    }
+/// The floor-division value computation `PyFloat.floorDiv`
+/// calls after rejecting a zero denominator. A zero denominator
+/// here gives the canonical NaN, matching the definition.
+fn floor_div_value(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| floor_div_mod(a, b).0)
 }
 
-fn modulo(values: &[Literal]) -> Option<Arc<Expr>> {
-    match values {
-        [Literal::Float(_), Literal::Float(b)] if b & 0x7fff_ffff_ffff_ffff == 0 => {
-            Some(result_zero_division_error("float modulo"))
-        }
-        [Literal::Float(a), Literal::Float(b)] => Some(result_ok(result_bits(
-            *a,
-            *b,
-            floor_div_mod(f64::from_bits(*a), f64::from_bits(*b)).1,
-        ))),
-        _ => None,
-    }
+/// The modulo value computation `PyFloat.mod` calls after
+/// rejecting a zero denominator. A zero denominator here gives
+/// the canonical NaN, matching the definition.
+fn mod_value(values: &[Literal]) -> Option<Arc<Expr>> {
+    binary(values, |a, b| floor_div_mod(a, b).1)
 }
 
 fn bool_expr(value: bool) -> Arc<Expr> {
@@ -203,7 +144,7 @@ fn bool_expr(value: bool) -> Arc<Expr> {
     ))
 }
 
-/// Python comparison semantics: every comparison with a NaN
+/// IEEE comparison semantics: every comparison with a NaN
 /// operand is false except `neqb`, which is true, and `-0.0`
 /// compares equal to `0.0`. The `f64` comparisons already give
 /// exactly that.
@@ -275,12 +216,12 @@ pub(crate) const OPS: &[PrimOp] = &[
         eval: div,
     },
     PrimOp {
-        name: "Float.floorDiv",
-        eval: floor_div,
+        name: "Float.floorDivValue",
+        eval: floor_div_value,
     },
     PrimOp {
-        name: "Float.mod",
-        eval: modulo,
+        name: "Float.modValue",
+        eval: mod_value,
     },
     PrimOp {
         name: "Float.eqb",

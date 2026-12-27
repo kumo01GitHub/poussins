@@ -5,7 +5,8 @@ use crate::builders::primitive::string;
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
 
-/// `Float` and its accelerated operations are primitive. The
+/// `Float` (IEEE 754 binary64, all operations closed) and its
+/// accelerated operations are primitive. The
 /// bundle builds on the String bundle (which brings the Nat
 /// bundle; the reference model computes with `Nat` arithmetic and
 /// the zero-division error carries a `String` literal message)
@@ -54,21 +55,25 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(float::FLOAT_NEQB_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_NEG_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_ABS_SPEC.clone(), true));
-    // Helpers for division, floor division, and modulo. The
-    // floor stage is defined through the comparison and
-    // arithmetic operations above, so it registers after them.
+    // Helpers for the floor-division and modulo value
+    // computations. The floor stage is defined through the
+    // comparison and arithmetic operations above, so it
+    // registers after them.
     for spec in [
         &*float::FLOAT_REMAINDER_ALIGNED_SPEC,
         &*float::FLOAT_REMAINDER_FINITE_SPEC,
         &*float::FLOAT_FMOD_SPEC,
-        &*float::FLOAT_DIV_VALUE_SPEC,
         &*float::FLOAT_FLOOR_ADJUST_SPEC,
     ] {
         entries.push(definition(spec.clone(), false));
     }
     entries.push(definition(float::FLOAT_DIV_SPEC.clone(), true));
-    entries.push(definition(float::FLOAT_FLOOR_DIV_SPEC.clone(), true));
-    entries.push(definition(float::FLOAT_MOD_SPEC.clone(), true));
+    // The internal value computations behind `PyFloat.floorDiv`
+    // and `PyFloat.mod` are primitive so acceleration fires
+    // underneath the wrapper; floor division and modulo
+    // themselves exist only on `PyFloat`.
+    entries.push(definition(float::FLOAT_FLOOR_DIV_VALUE_SPEC.clone(), true));
+    entries.push(definition(float::FLOAT_MOD_VALUE_SPEC.clone(), true));
     entries.push(inductive(py_float::PY_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_TO_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_OF_FLOAT_SPEC.clone(), false));

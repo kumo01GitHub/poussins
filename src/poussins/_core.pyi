@@ -443,6 +443,15 @@ PY_FLOAT_GTB_SPEC: Final[DefinitionSpec]
 PY_FLOAT_NEQB_SPEC: Final[DefinitionSpec]
 PY_FLOAT_NEG_SPEC: Final[DefinitionSpec]
 PY_FLOAT_ABS_SPEC: Final[DefinitionSpec]
+OPTION_SPEC: Final[InductiveSpec]
+PY_STRING_SPEC: Final[InductiveSpec]
+PY_STRING_TO_STRING_SPEC: Final[DefinitionSpec]
+PY_STRING_OF_STRING_SPEC: Final[DefinitionSpec]
+PY_STRING_APPEND_SPEC: Final[DefinitionSpec]
+PY_STRING_LENGTH_SPEC: Final[DefinitionSpec]
+PY_STRING_GET_ITEM_SPEC: Final[DefinitionSpec]
+PY_STRING_SLICE_SPEC: Final[DefinitionSpec]
+PY_STRING_REPEAT_SPEC: Final[DefinitionSpec]
 
 class Environment:
     def has(self, name: str) -> bool: ...
@@ -730,6 +739,15 @@ __all__ = [
     "PY_FLOAT_NEQB_SPEC",
     "PY_FLOAT_NEG_SPEC",
     "PY_FLOAT_ABS_SPEC",
+    "OPTION_SPEC",
+    "PY_STRING_SPEC",
+    "PY_STRING_TO_STRING_SPEC",
+    "PY_STRING_OF_STRING_SPEC",
+    "PY_STRING_APPEND_SPEC",
+    "PY_STRING_LENGTH_SPEC",
+    "PY_STRING_GET_ITEM_SPEC",
+    "PY_STRING_SLICE_SPEC",
+    "PY_STRING_REPEAT_SPEC",
     # ProofManager class
     "ProofManager",
     # Error classes

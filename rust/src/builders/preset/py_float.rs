@@ -1,9 +1,9 @@
 //! `PyFloat` bundle specifications: the software wrapper over
 //! `Float`.
 //!
-//! The architecture is that software wraps mathematics:
-//! `PyFloat` is its own inductive declaration,
-//! `PyFloat.mk (value : Float)`, wrapping the mathematical
+//! The architecture is that software wraps the base
+//! specification: `PyFloat` is its own inductive declaration,
+//! `PyFloat.mk (value : Float)`, wrapping the IEEE 754 binary64
 //! `Float`, rather than the same declaration read two ways.
 //! Splitting only the operations would tangle the dependency
 //! reading needed for software correspondence, so the
@@ -13,21 +13,26 @@
 //! primitive `Float` operations on literals.
 //!
 //! Every operation is defined by peeling both operands, calling
-//! the `Float` operation, and wrapping the result back. The
-//! `Float` definitions already follow Python semantics, so
-//! `PyFloat.div` / `PyFloat.floorDiv` / `PyFloat.mod` wrap the
-//! `Result Float PyException` bridge results into
-//! `Result PyFloat PyException`. The bridges to the mathematical
-//! side are `PyFloat.toFloat` and `PyFloat.ofFloat`.
+//! the `Float` operation, and wrapping the result back. Where
+//! Python deviates from IEEE -- division, floor division, and
+//! modulo raise on a zero denominator, and floor division and
+//! modulo have no IEEE counterpart at all -- the wrapper
+//! definition checks the denominator and returns
+//! `Result PyFloat PyException`, calling the internal value
+//! computations `Float.div` / `Float.floorDivValue` /
+//! `Float.modValue` underneath. The bridges to the base side
+//! are `PyFloat.toFloat` and `PyFloat.ofFloat`.
 
 use pyo3::prelude::*;
 
 use std::sync::LazyLock;
 
-use super::helper::def_spec;
+use super::helper::{def_spec, result_ok};
 use crate::ast::expr::Expr;
+use crate::ast::expr::Literal;
 use crate::builders::expr::spec_expr::{
-    app, bool_ty, const_, const_at, float_ty, fvar, lam, pi, sort_type, type_level,
+    app, bool_cases_on_to, bool_ty, const_, const_at, float_ty, fvar, lam, pi, sort_type,
+    type_level,
 };
 use crate::elaborator::declaration::cases_on_name;
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
@@ -110,49 +115,29 @@ fn binary_bool(float_op_name: &str) -> Expr {
     )
 }
 
-/// Map a `Result Float PyException` to `Result PyFloat PyException`
-/// by wrapping the `ok` value.
-fn map_result(major: Expr) -> Expr {
-    app(
-        const_at(
-            &cases_on_name("Result"),
-            vec![type_level(), type_level(), type_level()],
-        ),
+/// `fun a b => if Float.eqb b.value 0.0 then error else
+/// ok (PyFloat.mk (Float.<op> a.value b.value))`, returning
+/// `Result PyFloat PyException`. The zero-denominator check is
+/// the Python deviation; `Float.eqb` identifies `-0.0` with
+/// `0.0` and is false for NaN, matching Python's check.
+fn binary_checked(float_op_name: &str, message: &str) -> Expr {
+    let zero = app(
+        const_("Float.mk"),
+        vec![const_("Bool.false"), const_("Nat.zero"), const_("Nat.zero")],
+    );
+    let error = app(
+        const_at("Result.error", vec![type_level(), type_level()]),
         vec![
-            float_ty(),
+            py_float_ty(),
             const_("PyException"),
-            lam(
-                vec![(
-                    "_",
-                    app(
-                        const_at("Result", vec![type_level(), type_level()]),
-                        vec![float_ty(), const_("PyException")],
-                    ),
-                )],
-                result_py_float_exception_ty(),
-            ),
-            major,
-            lam(
-                vec![("value", float_ty())],
-                app(
-                    const_at("Result.ok", vec![type_level(), type_level()]),
-                    vec![py_float_ty(), const_("PyException"), wrap(fvar("value"))],
-                ),
-            ),
-            lam(
-                vec![("error", const_("PyException"))],
-                app(
-                    const_at("Result.error", vec![type_level(), type_level()]),
-                    vec![py_float_ty(), const_("PyException"), fvar("error")],
-                ),
+            app(
+                const_("PyException.zeroDivisionError"),
+                vec![Expr::lit(Literal::String(
+                    message.chars().map(|c| c as u32).collect(),
+                ))],
             ),
         ],
-    )
-}
-
-/// `fun a b => map (Float.<op> a.value b.value)`, returning
-/// `Result PyFloat PyException`.
-fn binary_result(float_op_name: &str) -> Expr {
+    );
     lam(
         vec![("a", py_float_ty()), ("b", py_float_ty())],
         peel(
@@ -163,7 +148,15 @@ fn binary_result(float_op_name: &str) -> Expr {
                 result_py_float_exception_ty(),
                 fvar("b"),
                 "y",
-                map_result(float_op(float_op_name, fvar("x"), fvar("y"))),
+                bool_cases_on_to(
+                    result_py_float_exception_ty(),
+                    float_op("Float.eqb", fvar("y"), zero),
+                    error,
+                    result_ok(
+                        py_float_ty(),
+                        wrap(float_op(float_op_name, fvar("x"), fvar("y"))),
+                    ),
+                ),
             ),
         ),
     )
@@ -187,7 +180,7 @@ fn result_ty() -> Expr {
     )
 }
 
-/// The bridge to the mathematical side: peel the wrapper.
+/// The bridge to the base side: peel the wrapper.
 pub(crate) static PY_FLOAT_TO_FLOAT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     def_spec(
         "PyFloat.toFloat",
@@ -199,7 +192,7 @@ pub(crate) static PY_FLOAT_TO_FLOAT_SPEC: LazyLock<DefinitionSpec> = LazyLock::n
     )
 });
 
-/// The bridge from the mathematical side: wrap the value.
+/// The bridge from the base side: wrap the value.
 pub(crate) static PY_FLOAT_OF_FLOAT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     def_spec(
         "PyFloat.ofFloat",
@@ -267,19 +260,29 @@ pub(crate) static PY_FLOAT_ABS_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(||
     )
 });
 
-pub(crate) static PY_FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> =
-    LazyLock::new(|| def_spec("PyFloat.div", result_ty(), binary_result("Float.div")));
+pub(crate) static PY_FLOAT_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "PyFloat.div",
+        result_ty(),
+        binary_checked("Float.div", "float division by zero"),
+    )
+});
 
 pub(crate) static PY_FLOAT_FLOOR_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     def_spec(
         "PyFloat.floorDiv",
         result_ty(),
-        binary_result("Float.floorDiv"),
+        binary_checked("Float.floorDivValue", "float floor division by zero"),
     )
 });
 
-pub(crate) static PY_FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> =
-    LazyLock::new(|| def_spec("PyFloat.mod", result_ty(), binary_result("Float.mod")));
+pub(crate) static PY_FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "PyFloat.mod",
+        result_ty(),
+        binary_checked("Float.modValue", "float modulo"),
+    )
+});
 
 /// Register this module's specifications with Python. The
 /// specifications are public and re-exported from the Python
