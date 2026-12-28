@@ -34,10 +34,12 @@ fn read_env(
 ///
 /// The handle remembers which transaction node it is currently in (if any);
 /// transitions rewrite that node's working snapshot. Cloning the handle
-/// shares the session and inherits the current node, so parallel trial is
-/// several handles branching child nodes off the same parent line. A handle
-/// binds to the first thread that mutates through it; mutating through the
-/// same handle from another thread is rejected (clone the handle instead).
+/// branches a child node off the current line, duplicating the working
+/// snapshot, so each handle owns its own branch: rollback discards only
+/// that branch, commit folds only that branch into its parent line, and no
+/// handle ever shares a working snapshot with another. A handle binds to
+/// the first thread that mutates through it; mutating through the same
+/// handle from another thread is rejected (clone the handle instead).
 #[pyclass(name = "ProofManager", module = "poussins._core")]
 pub struct ProofManager {
     session: Arc<Mutex<Session>>,
@@ -66,11 +68,14 @@ impl ProofManager {
 
     /// Snapshot this handle currently sees: its transaction node's working
     /// snapshot, or the current history state outside any transaction.
-    pub(crate) fn current_snapshot(&self) -> Snapshot {
-        self.lock_session()
-            .expect("session lock poisoned")
+    pub(crate) fn current_snapshot(&self) -> Result<Snapshot, KernelError> {
+        self.session
+            .lock()
+            .map_err(|_| KernelError::InvalidValue {
+                message: "Session lock poisoned".to_string(),
+                expr: None,
+            })?
             .snapshot_for(self.current_transaction_id)
-            .expect("current transaction node must exist")
     }
 
     /// Bind this handle to the calling thread on first mutation, and reject
@@ -103,8 +108,12 @@ impl ProofManager {
             });
         }
         let initial_snapshot = self
-            .lock_session()
-            .expect("session lock poisoned")
+            .session
+            .lock()
+            .map_err(|_| KernelError::InvalidValue {
+                message: "Session lock poisoned".to_string(),
+                expr: None,
+            })?
             .initial_snapshot();
         let Some(root_id) = initial_snapshot.goal_queue.first() else {
             return Err(KernelError::InvalidValue {
@@ -153,7 +162,7 @@ impl ProofManager {
 
     /// Reconstruct and revalidate the current proof term.
     pub fn build_current_term(&self) -> Result<Expr, KernelError> {
-        self.build_term_from_snapshot(&self.current_snapshot())
+        self.build_term_from_snapshot(&self.current_snapshot()?)
     }
 }
 
@@ -182,13 +191,13 @@ impl ProofManager {
     }
 
     /// Return the current active [`Goal`], or `None` if all goals are closed.
-    pub fn current_goal(&self) -> Option<Goal> {
-        self.current_snapshot().current_goal().cloned()
+    pub fn current_goal(&self) -> PyResult<Option<Goal>> {
+        Ok(self.current_snapshot()?.current_goal().cloned())
     }
 
     /// Return `true` if all goals in the current snapshot are closed.
-    pub fn is_closed(&self) -> bool {
-        self.current_snapshot().is_closed()
+    pub fn is_closed(&self) -> PyResult<bool> {
+        Ok(self.current_snapshot()?.is_closed())
     }
 
     /// Return the number of snapshots stored in undo history (always >= 1).
@@ -204,17 +213,24 @@ impl ProofManager {
         self.current_transaction_id
     }
 
-    /// Clone this handle, sharing the session and inheriting the current
-    /// transaction node. The clone is unbound to any thread, so it can be
-    /// handed to a worker thread that branches its own child transaction.
+    /// Clone this handle for parallel trial, branching a child transaction
+    /// node off this handle's current line and duplicating its working
+    /// snapshot. The clone owns that branch alone: its transitions and
+    /// rollback touch only the branch, and its commit folds the branch
+    /// into the parent line (or rejects on conflict if the parent line
+    /// advanced). The clone is unbound to any thread, so it can be handed
+    /// to a worker thread, which claims the branch on first mutation.
     #[pyo3(name = "clone")]
-    pub fn clone_handle(&self) -> Self {
-        Self {
+    pub fn clone_handle(&self) -> PyResult<Self> {
+        let branch_transaction_id = self
+            .lock_session()?
+            .branch_for_clone(self.current_transaction_id)?;
+        Ok(Self {
             session: Arc::clone(&self.session),
             env: Arc::clone(&self.env),
-            current_transaction_id: self.current_transaction_id,
+            current_transaction_id: Some(branch_transaction_id),
             owner: None,
-        }
+        })
     }
 
     /// Close the current active goal with a complete `assignment` expression.
@@ -222,7 +238,7 @@ impl ProofManager {
         self.ensure_owner()?;
         let next = {
             let env_guard = read_env(&self.env)?;
-            engine_close_goal(&self.current_snapshot(), assignment, &env_guard)?
+            engine_close_goal(&self.current_snapshot()?, assignment, &env_guard)?
         };
         self.validate_completed_snapshot(&next)?;
         self.lock_session()?
@@ -243,7 +259,7 @@ impl ProofManager {
         let next = {
             let env_guard = read_env(&self.env)?;
             engine_refine_goal(
-                &self.current_snapshot(),
+                &self.current_snapshot()?,
                 assignment,
                 owned_subgoals,
                 &env_guard,
@@ -266,7 +282,7 @@ impl ProofManager {
         let next = {
             let env_guard = read_env(&self.env)?;
             change(
-                &self.current_snapshot(),
+                &self.current_snapshot()?,
                 Some(new_statement),
                 &[],
                 &env_guard,
@@ -286,7 +302,7 @@ impl ProofManager {
         let hyp_name = updates[0].0.clone();
         let next = {
             let env_guard = read_env(&self.env)?;
-            change(&self.current_snapshot(), None, &updates, &env_guard)?
+            change(&self.current_snapshot()?, None, &updates, &env_guard)?
         };
         self.validate_completed_snapshot(&next)?;
         self.lock_session()?

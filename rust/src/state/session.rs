@@ -7,8 +7,9 @@
 //!   transitions inside a transaction rewrite that working snapshot only.
 //! - `ProofManager` is a handle: it remembers which transaction node it is
 //!   currently in (if any) and routes transitions there. Cloning a manager
-//!   shares the session, so parallel trial is several handles branching
-//!   child nodes off the same parent line.
+//!   branches a child node off the handle's current line, duplicating the
+//!   working snapshot, so every handle owns its own branch and parallel
+//!   trial never shares a working snapshot between handles.
 //!
 //! `begin(parent_transaction_id)` duplicates the parent line: the child node
 //! starts from a copy of the parent's working snapshot (or of the current
@@ -21,10 +22,11 @@
 //! `rollback` discards the node. Closing a node that still has open
 //! children is rejected; children close first.
 //!
-//! Each node records its owning thread. Transitions, commit, and rollback
-//! from another thread are rejected, so one manager handle cannot be
-//! interleaved across threads; parallel work clones the handle and branches
-//! its own child node.
+//! Each node records its owning thread once claimed. Transitions, commit,
+//! and rollback from another thread are rejected, so one manager handle
+//! cannot be interleaved across threads; parallel work clones the handle,
+//! which branches its own child node. A clone's branch is unclaimed until
+//! the worker thread first mutates through it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -52,14 +54,31 @@ struct TransactionNode {
     working: Snapshot,
     /// Whether any transition (or child commit) changed `working`.
     dirty: bool,
-    /// Thread that began the transaction; only it may transition or close it.
-    owner: ThreadId,
+    /// Thread that claimed the transaction; only it may transition or close
+    /// it. `None` for a freshly cloned branch not yet handed to a worker.
+    owner: Option<ThreadId>,
 }
 
 fn invalid(message: &str) -> KernelError {
     KernelError::InvalidValue {
         message: message.to_string(),
         expr: None,
+    }
+}
+
+/// Claim `node` for the calling thread if unclaimed; reject mutation from
+/// a thread other than the recorded owner.
+fn claim_owner(node: &mut TransactionNode, action: &str) -> Result<(), KernelError> {
+    let current = thread::current().id();
+    match node.owner {
+        None => {
+            node.owner = Some(current);
+            Ok(())
+        }
+        Some(owner) if owner == current => Ok(()),
+        Some(_) => Err(invalid(&format!(
+            "Cannot {action}: the transaction is owned by another thread."
+        ))),
     }
 }
 
@@ -94,11 +113,11 @@ impl Session {
     /// transaction.
     pub fn snapshot_for(&self, transaction_id: Option<u64>) -> Result<Snapshot, KernelError> {
         match transaction_id {
-            None => Ok(self
+            None => self
                 .history
                 .last()
-                .expect("Session history cannot be empty")
-                .clone()),
+                .cloned()
+                .ok_or_else(|| invalid("Session history is empty.")),
             Some(id) => self
                 .nodes
                 .get(&id)
@@ -142,11 +161,7 @@ impl Session {
                     .nodes
                     .get_mut(&id)
                     .ok_or_else(|| invalid("Unknown transaction id."))?;
-                if node.owner != thread::current().id() {
-                    return Err(invalid(
-                        "Cannot transition: the transaction is owned by another thread.",
-                    ));
-                }
+                claim_owner(node, "transition")?;
                 node.working = next_snapshot;
                 node.dirty = true;
                 node.version = node.version.wrapping_add(1);
@@ -163,12 +178,31 @@ impl Session {
     /// Parallel transactions may begin freely; conflict is detected at
     /// commit, not here.
     pub fn begin(&mut self, parent_transaction_id: Option<u64>) -> Result<u64, KernelError> {
+        self.begin_with_owner(parent_transaction_id, Some(thread::current().id()))
+    }
+
+    /// Branch a child node for a cloned manager handle, duplicating the
+    /// working snapshot of the handle's current line (or the history state
+    /// when the handle is outside any transaction). The branch is unclaimed
+    /// until the worker thread first mutates through the clone.
+    pub fn branch_for_clone(
+        &mut self,
+        current_transaction_id: Option<u64>,
+    ) -> Result<u64, KernelError> {
+        self.begin_with_owner(current_transaction_id, None)
+    }
+
+    fn begin_with_owner(
+        &mut self,
+        parent_transaction_id: Option<u64>,
+        owner: Option<ThreadId>,
+    ) -> Result<u64, KernelError> {
         let (working, base_parent_version) = match parent_transaction_id {
             None => (
                 self.history
                     .last()
-                    .expect("Session history cannot be empty")
-                    .clone(),
+                    .cloned()
+                    .ok_or_else(|| invalid("Session history is empty."))?,
                 self.history_version,
             ),
             Some(parent) => {
@@ -192,22 +226,18 @@ impl Session {
                 version: 0,
                 working,
                 dirty: false,
-                owner: thread::current().id(),
+                owner,
             },
         );
         Ok(transaction_id)
     }
 
-    fn ensure_closable(&self, transaction_id: u64, action: &str) -> Result<(), KernelError> {
+    fn ensure_closable(&mut self, transaction_id: u64, action: &str) -> Result<(), KernelError> {
         let node = self
             .nodes
-            .get(&transaction_id)
+            .get_mut(&transaction_id)
             .ok_or_else(|| invalid(&format!("Cannot {action}: unknown transaction id.")))?;
-        if node.owner != thread::current().id() {
-            return Err(invalid(&format!(
-                "Cannot {action}: the transaction is owned by another thread."
-            )));
-        }
+        claim_owner(node, action)?;
         if self
             .nodes
             .values()
@@ -234,7 +264,7 @@ impl Session {
         let node = self
             .nodes
             .remove(&transaction_id)
-            .expect("node checked above");
+            .ok_or_else(|| invalid("Cannot commit: unknown transaction id."))?;
         let parent_version = match node.parent {
             None => self.history_version,
             Some(parent) => match self.nodes.get(&parent) {
@@ -260,7 +290,9 @@ impl Session {
                     self.history_version = self.history_version.wrapping_add(1);
                 }
                 Some(parent) => {
-                    let parent_node = self.nodes.get_mut(&parent).expect("parent checked above");
+                    let parent_node = self.nodes.get_mut(&parent).ok_or_else(|| {
+                        invalid("Cannot commit: the parent transaction is no longer open.")
+                    })?;
                     parent_node.working = node.working;
                     parent_node.dirty = true;
                     parent_node.version = parent_node.version.wrapping_add(1);
@@ -277,7 +309,7 @@ impl Session {
         let node = self
             .nodes
             .remove(&transaction_id)
-            .expect("node checked above");
+            .ok_or_else(|| invalid("Cannot roll back: unknown transaction id."))?;
         Ok(node.parent)
     }
 
@@ -294,7 +326,9 @@ impl Session {
             Err(invalid("Cannot undo while a transaction is open."))
         } else if self.history.len() > 1 {
             self.history_version = self.history_version.wrapping_add(1);
-            Ok(self.history.pop().unwrap())
+            self.history
+                .pop()
+                .ok_or_else(|| invalid("Cannot undo beyond the initial proof state."))
         } else {
             Err(invalid("Cannot undo beyond the initial proof state."))
         }

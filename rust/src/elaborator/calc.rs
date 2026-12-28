@@ -679,7 +679,7 @@ where
 #[pyfunction]
 #[pyo3(name = "instantiate_mvars")]
 pub fn py_instantiate_mvars(expr: Expr, manager: &ProofManager) -> PyResult<Expr> {
-    let snapshot = manager.current_snapshot();
+    let snapshot = manager.current_snapshot()?;
     Ok(instantiate_mvars(&expr, &snapshot)?)
 }
 
@@ -687,7 +687,7 @@ pub fn py_instantiate_mvars(expr: Expr, manager: &ProofManager) -> PyResult<Expr
 #[pyfunction]
 #[pyo3(name = "whnf")]
 pub fn py_whnf(expr: Expr, manager: &ProofManager) -> PyResult<Expr> {
-    let snapshot = manager.current_snapshot();
+    let snapshot = manager.current_snapshot()?;
     with_env(manager, |env| whnf(&expr, env, &snapshot))
 }
 
@@ -695,7 +695,7 @@ pub fn py_whnf(expr: Expr, manager: &ProofManager) -> PyResult<Expr> {
 #[pyfunction]
 #[pyo3(name = "is_def_eq")]
 pub fn py_is_def_eq(t: Expr, s: Expr, manager: &ProofManager) -> PyResult<bool> {
-    let snapshot = manager.current_snapshot();
+    let snapshot = manager.current_snapshot()?;
     with_env(manager, |env| is_def_eq(&t, &s, env, &snapshot))
 }
 
@@ -704,7 +704,7 @@ pub fn py_is_def_eq(t: Expr, s: Expr, manager: &ProofManager) -> PyResult<bool> 
 #[pyfunction]
 #[pyo3(name = "infer", signature = (expr, manager, goal = None))]
 pub fn py_infer(expr: Expr, manager: &ProofManager, goal: Option<&Goal>) -> PyResult<Expr> {
-    let snapshot = manager.current_snapshot();
+    let snapshot = manager.current_snapshot()?;
     let local_context: &[LocalDecl] = match goal {
         Some(g) => g.local_context.as_slice(),
         None => current_goal_local_context(&snapshot),
@@ -722,7 +722,7 @@ pub fn py_rewrite_def_eq(
     manager: &ProofManager,
     goal: Option<&Goal>,
 ) -> PyResult<(Expr, bool)> {
-    let snapshot = manager.current_snapshot();
+    let snapshot = manager.current_snapshot()?;
     let local_context: &[LocalDecl] = match goal {
         Some(g) => &g.local_context,
         None => current_goal_local_context(&snapshot),
@@ -740,7 +740,7 @@ pub fn py_normalize(
     manager: &ProofManager,
     unfolding: Option<Vec<String>>,
 ) -> PyResult<Expr> {
-    let snapshot = manager.current_snapshot();
+    let snapshot = manager.current_snapshot()?;
     let allowed: Option<HashSet<String>> = unfolding.map(|names| names.into_iter().collect());
     with_env(manager, |env| {
         normalize(&expr, env, &snapshot, allowed.as_ref())

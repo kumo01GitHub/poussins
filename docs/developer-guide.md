@@ -471,10 +471,12 @@ since the node branched, the commit is rejected and the node discarded.
 has open children is rejected; children close first. Each node records its
 owning thread, and transitions or commit/rollback from another thread are
 rejected. A `ProofManager` is a handle onto the shared session:
-`manager.clone()` shares the session and inherits the current node, so
-parallel trial clones the handle per worker, each clone branches its own
-child node, and the first commit wins while later conflicting commits are
-rejected. A handle binds to the first thread that mutates through it;
+`manager.clone()` shares the session but branches a child node off the
+handle's current line, duplicating the working snapshot, so each handle
+owns its own branch and no two handles share a working snapshot. Parallel
+trial clones the handle per worker; a clone's rollback discards only its
+branch, its commit folds only its branch into the parent line, and the
+first commit wins while later conflicting commits are rejected. A handle binds to the first thread that mutates through it;
 mutating through the same handle from another thread is rejected, so
 parallel work clones instead of sharing a handle. Manual `begin` use must
 keep and pass the transaction id to `commit`/`rollback`.
