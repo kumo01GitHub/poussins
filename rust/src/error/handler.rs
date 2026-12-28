@@ -22,9 +22,7 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::prelude::*;
 
-use crate::error::domain::{
-    ErrorCategory, KernelError as DomainKernelError, StateError as DomainStateError,
-};
+use crate::error::domain::{ErrorCategory, KernelError as DomainKernelError, StateError};
 
 create_exception!(
     poussins._core,
@@ -275,15 +273,15 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
     }
 }
 
-impl From<DomainStateError> for PyErr {
-    fn from(err: DomainStateError) -> PyErr {
+impl From<StateError> for PyErr {
+    fn from(err: StateError) -> PyErr {
         Python::attach(|py| build_state_py_err(py, err))
     }
 }
 
-fn build_state_py_err(py: Python<'_>, err: DomainStateError) -> PyErr {
+fn build_state_py_err(py: Python<'_>, err: StateError) -> PyErr {
     let (message, code) = match &err {
-        DomainStateError::Transaction {
+        StateError::Transaction {
             transaction_id,
             reason,
             message,
@@ -296,7 +294,7 @@ fn build_state_py_err(py: Python<'_>, err: DomainStateError) -> PyErr {
             };
             (message, "transaction_error")
         }
-        DomainStateError::InvalidProofState { message, .. } => (
+        StateError::InvalidProofState { message, .. } => (
             format!("Invalid proof state: {message}"),
             "invalid_proof_state",
         ),
@@ -307,7 +305,7 @@ fn build_state_py_err(py: Python<'_>, err: DomainStateError) -> PyErr {
     };
     let _ = exc_inst.setattr("code", code);
     match &err {
-        DomainStateError::Transaction {
+        StateError::Transaction {
             transaction_id,
             reason,
             ..
@@ -315,7 +313,7 @@ fn build_state_py_err(py: Python<'_>, err: DomainStateError) -> PyErr {
             let _ = exc_inst.setattr("transaction_id", *transaction_id);
             let _ = exc_inst.setattr("reason", reason.as_str());
         }
-        DomainStateError::InvalidProofState { goal_id, .. } => {
+        StateError::InvalidProofState { goal_id, .. } => {
             let _ = exc_inst.setattr("goal_id", goal_id.as_deref());
         }
     }
