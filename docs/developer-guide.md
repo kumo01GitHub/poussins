@@ -453,8 +453,10 @@ the current node: an inner commit folds into the parent node's working
 snapshot, an inner failure rolls back only the inner segment if the outer
 tactic catches it, and the outermost commit still appends one history
 entry. A tactic that performs no transition appends no history entry.
-`undo()` is rejected while any transaction node is open, because working
-snapshots are not history entries. Spark plan execution dispatches to the
+`undo()` reverts committed history only, so open transaction nodes do not
+block it; branches based on the reverted line become invalid and are
+pruned, descendants included, at that undo.
+Spark plan execution dispatches to the
 same `TacticMixin` methods, so each planned tactic is one transaction there
 as well.
 
@@ -467,8 +469,13 @@ transactions may begin freely — there is no double-begin rejection — and
 conflict is detected at `commit(transaction_id)` with optimistic
 concurrency: if the parent line (the history for a root node) has advanced
 since the node branched, the commit is rejected and the node discarded.
-`rollback(transaction_id)` discards the node. Closing a node that still
-has open children is rejected; children close first. Each node records its
+`rollback(transaction_id)` discards the node. A node may close while
+children are still open; those children's parent line is then gone, so
+they are invalid and are pruned, descendants included, at the next commit
+or undo — abandoned clones are collected there. Operating through a
+handle left in a pruned node is an unknown-transaction error. Abandoned
+branches therefore block neither `undo()` nor a parent close. Each node
+records its
 owning thread, and transitions or commit/rollback from another thread are
 rejected. A `ProofManager` is a handle onto the shared session:
 `manager.clone()` shares the session but branches a child node off the

@@ -365,8 +365,9 @@ impl ProofManager {
         Ok(())
     }
 
-    /// Revert the last committed history entry. Fails while any transaction
-    /// node is open.
+    /// Revert the last committed history entry. Open transaction nodes do
+    /// not block this; branches based on the reverted line conflict at
+    /// commit.
     pub fn undo(&mut self) -> PyResult<()> {
         self.ensure_owner()?;
         self.lock_session()?.undo()?;

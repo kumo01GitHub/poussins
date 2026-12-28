@@ -19,8 +19,13 @@
 //! child branched, the commit is rejected and the node discarded. A
 //! successful commit replaces the parent node's working snapshot with the
 //! child's final state, or appends one history entry for a root node.
-//! `rollback` discards the node. Closing a node that still has open
-//! children is rejected; children close first.
+//! `rollback` discards the node. A node may close while children are still
+//! open, and `undo` may revert committed history while nodes are open:
+//! neither blocks on abandoned branches. The orphaned or stale branches
+//! are invalid — their parent line is gone or its version has moved — and
+//! are pruned, descendants included, at the next commit or undo, so
+//! abandoned clones are collected there. Operating through a handle left
+//! in a pruned node is an unknown-transaction error.
 //!
 //! Each node records its owning thread once claimed. Transitions, commit,
 //! and rollback from another thread are rejected, so one manager handle
@@ -232,22 +237,40 @@ impl Session {
         Ok(transaction_id)
     }
 
-    fn ensure_closable(&mut self, transaction_id: u64, action: &str) -> Result<(), KernelError> {
+    fn ensure_owned(&mut self, transaction_id: u64, action: &str) -> Result<(), KernelError> {
         let node = self
             .nodes
             .get_mut(&transaction_id)
             .ok_or_else(|| invalid(&format!("Cannot {action}: unknown transaction id.")))?;
-        claim_owner(node, action)?;
-        if self
-            .nodes
-            .values()
-            .any(|other| other.parent == Some(transaction_id))
-        {
-            return Err(invalid(&format!(
-                "Cannot {action}: child transactions are still open."
-            )));
+        claim_owner(node, action)
+    }
+
+    /// Drop every node that can no longer commit: its parent is gone, its
+    /// parent line's version has moved since it branched, or an ancestor
+    /// is itself invalid. Called at commit and undo, the moments a parent
+    /// line moves or disappears, so abandoned branches are collected
+    /// instead of accumulating.
+    fn prune_invalid_nodes(&mut self) {
+        loop {
+            let invalid: Vec<u64> = self
+                .nodes
+                .iter()
+                .filter(|(_, node)| {
+                    let parent_version = match node.parent {
+                        None => Some(self.history_version),
+                        Some(parent) => self.nodes.get(&parent).map(|p| p.version),
+                    };
+                    parent_version != Some(node.base_parent_version)
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            if invalid.is_empty() {
+                break;
+            }
+            for id in invalid {
+                self.nodes.remove(&id);
+            }
         }
-        Ok(())
     }
 
     /// Commit the transaction identified by `transaction_id`, returning its
@@ -260,7 +283,7 @@ impl Session {
     /// history entry is appended. A transaction with no transitions changes
     /// nothing.
     pub fn commit(&mut self, transaction_id: u64) -> Result<Option<u64>, KernelError> {
-        self.ensure_closable(transaction_id, "commit")?;
+        self.ensure_owned(transaction_id, "commit")?;
         let node = self
             .nodes
             .remove(&transaction_id)
@@ -269,9 +292,10 @@ impl Session {
             None => self.history_version,
             Some(parent) => match self.nodes.get(&parent) {
                 Some(parent_node) => parent_node.version,
-                // Parent was closed first; closable checks normally prevent
-                // this, but treat a missing parent as a conflict.
+                // Parent closed while this child was still open: the parent
+                // line is gone, so this branch can never commit.
                 None => {
+                    self.prune_invalid_nodes();
                     return Err(invalid(
                         "Cannot commit: the parent transaction is no longer open.",
                     ));
@@ -279,6 +303,7 @@ impl Session {
             },
         };
         if parent_version != node.base_parent_version {
+            self.prune_invalid_nodes();
             return Err(invalid(
                 "Cannot commit: the parent line has advanced since this transaction began.",
             ));
@@ -299,13 +324,14 @@ impl Session {
                 }
             }
         }
+        self.prune_invalid_nodes();
         Ok(node.parent)
     }
 
     /// Roll back the transaction identified by `transaction_id`, discarding
     /// its working snapshot, and return its parent id.
     pub fn rollback(&mut self, transaction_id: u64) -> Result<Option<u64>, KernelError> {
-        self.ensure_closable(transaction_id, "roll back")?;
+        self.ensure_owned(transaction_id, "roll back")?;
         let node = self
             .nodes
             .remove(&transaction_id)
@@ -313,22 +339,20 @@ impl Session {
         Ok(node.parent)
     }
 
-    /// Return `true` while at least one transaction node is open.
-    pub fn in_transaction(&self) -> bool {
-        !self.nodes.is_empty()
-    }
-
     /// Revert the last committed history entry, returning the popped
-    /// snapshot. Fails at the initial state or while any transaction node
-    /// is open (working snapshots are not history entries).
+    /// snapshot. Open transaction nodes do not block this: undo touches
+    /// committed history only, and bumping the history version makes every
+    /// root branch based on the reverted line conflict at commit. Fails
+    /// only at the initial state.
     pub fn undo(&mut self) -> Result<Snapshot, KernelError> {
-        if self.in_transaction() {
-            Err(invalid("Cannot undo while a transaction is open."))
-        } else if self.history.len() > 1 {
+        if self.history.len() > 1 {
             self.history_version = self.history_version.wrapping_add(1);
-            self.history
+            let popped = self
+                .history
                 .pop()
-                .ok_or_else(|| invalid("Cannot undo beyond the initial proof state."))
+                .ok_or_else(|| invalid("Cannot undo beyond the initial proof state."))?;
+            self.prune_invalid_nodes();
+            Ok(popped)
         } else {
             Err(invalid("Cannot undo beyond the initial proof state."))
         }
