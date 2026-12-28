@@ -486,16 +486,22 @@ happens at the `ProofManager` boundary. Abandoned
 branches therefore block neither `undo()` nor a parent close. Each node
 records its
 owning thread, and transitions or commit/rollback from another thread are
-rejected. A `ProofManager` is a handle onto the shared session:
-`manager.clone()` shares the session but branches a child node off the
-handle's current line, duplicating the working snapshot, so each handle
-owns its own branch and no two handles share a working snapshot. Parallel
-trial clones the handle per worker; a clone's rollback discards only its
-branch, its commit folds only its branch into the parent line, and the
-first commit wins while later conflicting commits are rejected. A handle binds to the first thread that mutates through it;
-mutating through the same handle from another thread is rejected, so
-parallel work clones instead of sharing a handle. Manual `begin` use must
-keep and pass the transaction id to `commit`/`rollback`.
+rejected. A `ProofManager` is a handle onto the shared session, and
+`manager.clone()` is the low-level mechanism underneath parallel trial:
+it shares the session but branches a child node off the handle's current
+line, duplicating only the working snapshot, so each handle owns its own
+branch, no two handles share a working snapshot, and history and
+environment are shared rather than multiplied per trial. A clone's
+rollback discards only its branch, its commit folds only its branch into
+the parent line, and the first commit wins while later conflicting
+commits are rejected. A handle binds to the first thread that mutates
+through it; mutating through the same handle from another thread is
+rejected. This is not the user-facing parallel-execution surface: users
+touch `Theorem` (`TacticMixin`), which holds exactly one manager, so the
+parallel etiquette belongs on the Theorem side and is deferred to issue
+#74, to be settled with the PyTorch integration (#22). The session-level
+mechanism here is the foundation for that surface. Manual `begin` use
+must keep and pass the transaction id to `commit`/`rollback`.
 
 Direct `ProofManager` calls outside a transaction keep the low-level
 behaviour: each mutating call (`close_goal`, `refine_goal`, `change_goal`,
