@@ -471,6 +471,80 @@ Tactics should raise domain-specific Python exceptions and leave proof-state
 ownership to `ProofManager`. Method-style wrappers belong in
 `TacticMixin` and should be exported from `src/poussins/tactics/__init__.py`.
 
+One tactic execution is one transaction. The `log_tactic` decorator on
+`TacticMixin` methods opens a transaction node on the `ProofManager` before
+the tactic runs, commits it on success, and rolls it back on any exception.
+A transaction node holds a working snapshot that is not on the proof
+history: transitions inside the tactic rewrite only that working snapshot,
+however many manager transitions the tactic performs internally (for
+example `obtain` runs `have`, `exact`, and `rcases`). Commit appends the
+final state as exactly one history entry, one `undo()` reverts the whole
+tactic, and a tactic that fails midway discards its node, leaving the proof
+state exactly as it was. Nested tactic method calls branch child nodes off
+the current node: an inner commit folds into the parent node's working
+snapshot, an inner failure rolls back only the inner segment if the outer
+tactic catches it, and the outermost commit still appends one history
+entry. A tactic that performs no transition appends no history entry.
+`undo()` reverts committed history only, so open transaction nodes do not
+block it; branches based on the reverted line become invalid and are
+pruned, descendants included, at that undo.
+Spark plan execution dispatches to the
+same `TacticMixin` methods, so each planned tactic is one transaction there
+as well.
+
+The session owns a tree of transaction nodes. `begin()` returns a
+transaction id and moves the manager handle into the new node. Called
+without arguments it branches a root node from the current history state;
+called with `parent_transaction_id` it duplicates the parent line,
+starting the child from a copy of the parent's working snapshot. Parallel
+transactions may begin freely — there is no double-begin rejection — and
+conflict is detected at `commit(transaction_id)` with optimistic
+concurrency: if the parent line (the history for a root node) has advanced
+since the node branched, the commit is rejected and the node discarded.
+`rollback(transaction_id)` discards the node. A node may close while
+children are still open; those children's parent line is then gone, so
+they are invalid and are pruned, descendants included, at the next commit
+or undo — abandoned clones are collected there. Operating through a
+handle left in a pruned node raises `ElaborationStateError`, naming the
+transaction id and the reason. Transaction failures are elaboration
+errors, not kernel errors: the hierarchy is `CoreError` ->
+`ElaborationError` -> `ElaborationStateError`, beside `KernelError` and
+`BuilderError`. `ElaborationStateError` also covers invalid
+session/proof-manager state such as undoing beyond the initial state or
+extracting a proof term before the proof is complete. The state layer
+itself never raises Python exceptions: `Session` returns a domain error
+in `Result`, and conversion into `ElaborationStateError`
+happens at the `ProofManager` boundary. Abandoned
+branches therefore block neither `undo()` nor a parent close. Each node
+records its
+owning thread, and transitions or commit/rollback from another thread are
+rejected. A `ProofManager` is a handle onto the shared session, and
+`manager.clone()` is the low-level mechanism underneath parallel trial:
+it shares the session but branches a child node off the handle's current
+line, duplicating only the working snapshot, so each handle owns its own
+branch, no two handles share a working snapshot, and history and
+environment are shared rather than multiplied per trial. A clone's
+rollback discards only its branch, its commit folds only its branch into
+the parent line, and the first commit wins while later conflicting
+commits are rejected. A handle binds to the first thread that mutates
+through it; mutating through the same handle from another thread is
+rejected. This is not the user-facing parallel-execution surface: users
+touch `Theorem` (`TacticMixin`), which holds exactly one manager, so the
+parallel etiquette belongs on the Theorem side and is deferred to issue
+#74, to be settled with the PyTorch integration (#22). The session-level
+mechanism here is the foundation for that surface. Manual `begin` use
+must keep and pass the transaction id to `commit`/`rollback`.
+
+Direct `ProofManager` calls outside a transaction keep the low-level
+behaviour: each mutating call (`close_goal`, `refine_goal`, `change_goal`,
+`change_hypothesis`) appends its own history entry — which advances the
+history line, so root transactions branched earlier conflict at commit —
+and calling the functional tactics in `src/poussins/tactics/` directly with
+a manager bypasses the transaction boundary. Composite tactics should
+therefore be written as compositions of existing tactics and exposed
+through a `TacticMixin` method, rather than relying on per-call history
+entries.
+
 ## End-to-End Proof Flow
 
 1. A proof object converts a `Prop`, `Type`, or low-level `Expr` to an expression.

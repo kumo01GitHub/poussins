@@ -6,7 +6,8 @@
 //! - **Pure Rust Core**: MUST NOT depend on PyO3 (`Py`, `Bound`, `PyErr`, etc.) or acquire
 //!   the Python GIL.
 //! - **Boundary Conversion**: Translation into Python exception classes (`CoreError` ->
-//!   `KernelError` -> `KernelTypeError` / `KernelStateError` / `KernelValueError`, and
+//!   `KernelError` -> `KernelTypeError` / `KernelStateError` / `KernelValueError`,
+//!   `CoreError` -> `ElaborationError` -> `ElaborationStateError`, and
 //!   `CoreError` -> `BuilderError`) belongs exclusively in `crate::error::handler`.
 
 use crate::ast::expr::Expr;
@@ -18,6 +19,7 @@ pub enum ErrorCategory {
     KernelType,
     KernelState,
     KernelValue,
+    ElaborationState,
     Builder,
 }
 
@@ -81,11 +83,6 @@ pub enum KernelError {
         name: String,
         goal_id: Option<String>,
     },
-    InvalidProofState {
-        message: String,
-        goal_id: Option<String>,
-    },
-
     // KernelValueError family
     UnboundBVar {
         idx: usize,
@@ -139,8 +136,7 @@ impl KernelError {
             | Self::MVarAlreadyAssigned { .. }
             | Self::UnassignedMVar { .. }
             | Self::HypothesisNotFound { .. }
-            | Self::DuplicateHypothesis { .. }
-            | Self::InvalidProofState { .. } => ErrorCategory::KernelState,
+            | Self::DuplicateHypothesis { .. } => ErrorCategory::KernelState,
 
             Self::UnboundBVar { .. }
             | Self::UnknownFVar { .. }
@@ -149,6 +145,56 @@ impl KernelError {
             | Self::InvalidValue { .. } => ErrorCategory::KernelValue,
 
             Self::BuilderFailure { .. } => ErrorCategory::Builder,
+        }
+    }
+}
+
+/// Domain error of the state layer: proof-session transaction failures and
+/// invalid proof-session / proof-manager state.
+///
+/// The state layer (`Session`) returns this type in `Result` and never
+/// raises Python exceptions itself. Conversion into the Python
+/// `ElaborationStateError` exception class happens only
+/// at the elaboration-layer boundary (`ProofManager`), through
+/// `crate::error::handler`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StateError {
+    /// A transaction operation failed; surfaces as `ElaborationStateError`.
+    Transaction {
+        transaction_id: Option<u64>,
+        reason: String,
+        message: String,
+    },
+    /// The proof session / manager state is invalid; surfaces as
+    /// `ElaborationStateError`.
+    InvalidProofState {
+        message: String,
+        goal_id: Option<String>,
+    },
+}
+
+impl StateError {
+    pub fn transaction(transaction_id: Option<u64>, reason: &str, message: String) -> Self {
+        Self::Transaction {
+            transaction_id,
+            reason: reason.to_string(),
+            message,
+        }
+    }
+
+    pub fn proof_state(message: String) -> Self {
+        Self::InvalidProofState {
+            message,
+            goal_id: None,
+        }
+    }
+
+    /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
+    pub const fn category(&self) -> ErrorCategory {
+        match self {
+            Self::Transaction { .. } | Self::InvalidProofState { .. } => {
+                ErrorCategory::ElaborationState
+            }
         }
     }
 }

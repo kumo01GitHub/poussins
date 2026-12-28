@@ -53,11 +53,18 @@ from .prop import Prop
 
 type ExprLike = Expr | Prop | Inductive | str
 
-
 def log_tactic[**TacticParams](
     func: Callable[Concatenate[TacticMixin, TacticParams], None],
 ) -> Callable[Concatenate[TacticMixin, TacticParams], None]:
-    """Log the execution of a tactic method in ProofScript."""
+    """Run a tactic method as one transaction, with execution logging.
+
+    The tactic runs in a transaction node whose working snapshot is not on
+    the proof history: however many manager transitions the tactic performs
+    internally, success appends exactly one history entry (or folds into
+    the parent transaction when nested), and failure discards the node,
+    leaving the proof state unchanged. Nested tactic method calls branch
+    child nodes off the current node.
+    """
 
     @functools.wraps(func)
     def wrapper(
@@ -71,7 +78,13 @@ def log_tactic[**TacticParams](
             args,
             kwargs,
         )
-        result = func(self, *args, **kwargs)
+        transaction_id = self.manager.begin(self.manager.current_transaction_id)
+        try:
+            result = func(self, *args, **kwargs)
+        except BaseException:
+            self.manager.rollback(transaction_id)
+            raise
+        self.manager.commit(transaction_id)
         if self.logger.isEnabledFor(logging.INFO):
             current_goal = self.manager.current_goal()
             if current_goal is None:
