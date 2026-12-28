@@ -49,17 +49,6 @@ pub struct ProofManager {
 }
 
 impl ProofManager {
-    /// Internal Rust constructor from an already-constructed [`Session`] and shared [`Environment`].
-    #[allow(dead_code)]
-    pub(crate) fn from_session(session: Session, env: Arc<RwLock<Environment>>) -> Self {
-        Self {
-            session: Arc::new(Mutex::new(session)),
-            env,
-            current_transaction_id: None,
-            owner: None,
-        }
-    }
-
     fn lock_session(&self) -> PyResult<std::sync::MutexGuard<'_, Session>> {
         self.session
             .lock()
@@ -93,12 +82,6 @@ impl ProofManager {
             )
             .into()),
         }
-    }
-
-    /// Return a cloned handle to the shared [`Environment`].
-    #[allow(dead_code)]
-    pub(crate) fn shared_env(&self) -> Arc<RwLock<Environment>> {
-        Arc::clone(&self.env)
     }
 
     fn build_term_from_snapshot(&self, snapshot: &Snapshot) -> PyResult<Expr> {
