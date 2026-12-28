@@ -11,7 +11,8 @@
 //!             |     |-- KernelStateError
 //!             |     -- KernelValueError
 //!             |-- ElaborationError
-//!             |     `-- ElaborationStateError
+//!             |     |-- ElaborationStateError
+//!             |     `-- ElaborationValueError
 //!             -- BuilderError
 //!   ```
 //! - **Boundary Only**: This module is the ONLY place where domain errors are translated
@@ -22,7 +23,10 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::prelude::*;
 
-use crate::error::domain::{ErrorCategory, KernelError as DomainKernelError, StateError};
+use crate::error::domain::{
+    ElaborationError as DomainElaborationError, ErrorCategory, KernelError as DomainKernelError,
+    StateError,
+};
 
 create_exception!(
     poussins._core,
@@ -68,6 +72,12 @@ create_exception!(
 );
 create_exception!(
     poussins._core,
+    ElaborationValueError,
+    ElaborationError,
+    "Raised when a value supplied to the elaborator is invalid: metavariables where none may appear, subgoal mismatch, out-of-scope free variables, or a type mismatch judged by unification."
+);
+create_exception!(
+    poussins._core,
     BuilderError,
     CoreError,
     "Raised when AST, environment, or declaration spec construction fails in `_core`."
@@ -86,6 +96,10 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "ElaborationStateError",
         py.get_type::<ElaborationStateError>(),
     )?;
+    m.add(
+        "ElaborationValueError",
+        py.get_type::<ElaborationValueError>(),
+    )?;
     m.add("BuilderError", py.get_type::<BuilderError>())?;
     Ok(())
 }
@@ -99,11 +113,13 @@ impl From<DomainKernelError> for PyErr {
 fn build_py_err(py: Python<'_>, err: DomainKernelError) -> PyErr {
     let message = format_message(&err);
     let cls = match err.category() {
-        ErrorCategory::KernelType => py.get_type::<KernelTypeError>(),
-        ErrorCategory::KernelState => py.get_type::<KernelStateError>(),
-        ErrorCategory::KernelValue => py.get_type::<KernelValueError>(),
-        ErrorCategory::ElaborationState => py.get_type::<ElaborationStateError>(),
-        ErrorCategory::Builder => py.get_type::<BuilderError>(),
+        ErrorCategory::KernelTypeError => py.get_type::<KernelTypeError>(),
+        ErrorCategory::KernelStateError => py.get_type::<KernelStateError>(),
+        ErrorCategory::KernelValueError => py.get_type::<KernelValueError>(),
+        ErrorCategory::ElaborationError => py.get_type::<ElaborationError>(),
+        ErrorCategory::ElaborationStateError => py.get_type::<ElaborationStateError>(),
+        ErrorCategory::ElaborationValueError => py.get_type::<ElaborationValueError>(),
+        ErrorCategory::BuilderError => py.get_type::<BuilderError>(),
     };
 
     let Ok(exc_inst) = cls.call1((message.clone(),)) else {
@@ -124,18 +140,16 @@ fn error_code(err: &DomainKernelError) -> &'static str {
         DomainKernelError::UniverseMismatch { .. } => "universe_mismatch",
         DomainKernelError::UnificationFailed { .. } => "unification_failed",
         DomainKernelError::OccursCheckFailed { .. } => "occurs_check_failed",
-        DomainKernelError::GoalNotFound { .. } => "goal_not_found",
         DomainKernelError::MVarNotFound { .. } => "mvar_not_found",
         DomainKernelError::MVarAlreadyAssigned { .. } => "mvar_already_assigned",
         DomainKernelError::UnassignedMVar { .. } => "unassigned_mvar",
-        DomainKernelError::HypothesisNotFound { .. } => "hypothesis_not_found",
         DomainKernelError::DuplicateHypothesis { .. } => "duplicate_hypothesis",
         DomainKernelError::UnboundBVar { .. } => "unbound_bvar",
         DomainKernelError::UnknownFVar { .. } => "unknown_fvar",
         DomainKernelError::UnknownConstant { .. } => "unknown_constant",
         DomainKernelError::InvalidUniverseArity { .. } => "invalid_universe_arity",
-        DomainKernelError::InvalidValue { .. } => "invalid_value",
-        DomainKernelError::BuilderFailure { .. } => "builder_failure",
+        DomainKernelError::KernelValueError { .. } => "kernel_value_error",
+        DomainKernelError::BuilderError { .. } => "builder_error",
     }
 }
 
@@ -163,7 +177,6 @@ fn format_message(err: &DomainKernelError) -> String {
         DomainKernelError::OccursCheckFailed { mvar_id, candidate } => {
             format!("Occurs check failed for ?{mvar_id} in {candidate}")
         }
-        DomainKernelError::GoalNotFound { goal_id } => format!("Goal not found: {goal_id}"),
         DomainKernelError::MVarNotFound { mvar_id } => {
             format!("Metavariable not found: ?{mvar_id}")
         }
@@ -173,10 +186,6 @@ fn format_message(err: &DomainKernelError) -> String {
         DomainKernelError::UnassignedMVar { mvar_id } => {
             format!("Metavariable ?{mvar_id} is unassigned")
         }
-        DomainKernelError::HypothesisNotFound { name, goal_id } => match goal_id {
-            Some(gid) => format!("Hypothesis '{name}' not found in goal {gid}"),
-            None => format!("Hypothesis '{name}' not found"),
-        },
         DomainKernelError::DuplicateHypothesis { name, goal_id } => match goal_id {
             Some(gid) => format!("Duplicate hypothesis '{name}' in goal {gid}"),
             None => format!("Duplicate hypothesis '{name}'"),
@@ -193,8 +202,10 @@ fn format_message(err: &DomainKernelError) -> String {
         } => {
             format!("Invalid universe level count for '{name}': expected {expected}, got {actual}")
         }
-        DomainKernelError::InvalidValue { message, .. } => format!("Invalid value: {message}"),
-        DomainKernelError::BuilderFailure { message, target } => match target {
+        DomainKernelError::KernelValueError { message, .. } => {
+            format!("Kernel value error: {message}")
+        }
+        DomainKernelError::BuilderError { message, target } => match target {
             Some(t) => format!("Builder error for '{t}': {message}"),
             None => format!("Builder error: {message}"),
         },
@@ -235,16 +246,12 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
             let _ = exc.setattr("mvar_id", mvar_id.as_str());
             let _ = exc.setattr("expr", candidate.clone());
         }
-        DomainKernelError::GoalNotFound { goal_id } => {
-            let _ = exc.setattr("goal_id", goal_id.as_str());
-        }
         DomainKernelError::MVarNotFound { mvar_id }
         | DomainKernelError::MVarAlreadyAssigned { mvar_id }
         | DomainKernelError::UnassignedMVar { mvar_id } => {
             let _ = exc.setattr("mvar_id", mvar_id.as_str());
         }
-        DomainKernelError::HypothesisNotFound { name, goal_id }
-        | DomainKernelError::DuplicateHypothesis { name, goal_id } => {
+        DomainKernelError::DuplicateHypothesis { name, goal_id } => {
             let _ = exc.setattr("name", name.as_str());
             let _ = exc.setattr("goal_id", goal_id.as_deref());
         }
@@ -264,10 +271,10 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
             let _ = exc.setattr("expected", *expected);
             let _ = exc.setattr("actual", *actual);
         }
-        DomainKernelError::InvalidValue { expr, .. } => {
+        DomainKernelError::KernelValueError { expr, .. } => {
             let _ = exc.setattr("expr", expr.clone());
         }
-        DomainKernelError::BuilderFailure { target, .. } => {
+        DomainKernelError::BuilderError { target, .. } => {
             let _ = exc.setattr("name", target.as_deref());
         }
     }
@@ -281,7 +288,7 @@ impl From<StateError> for PyErr {
 
 fn build_state_py_err(py: Python<'_>, err: StateError) -> PyErr {
     let (message, code) = match &err {
-        StateError::Transaction {
+        StateError::TransactionError {
             transaction_id,
             reason,
             message,
@@ -305,7 +312,7 @@ fn build_state_py_err(py: Python<'_>, err: StateError) -> PyErr {
     };
     let _ = exc_inst.setattr("code", code);
     match &err {
-        StateError::Transaction {
+        StateError::TransactionError {
             transaction_id,
             reason,
             ..
@@ -315,6 +322,77 @@ fn build_state_py_err(py: Python<'_>, err: StateError) -> PyErr {
         }
         StateError::InvalidProofState { goal_id, .. } => {
             let _ = exc_inst.setattr("goal_id", goal_id.as_deref());
+        }
+    }
+    PyErr::from_value(exc_inst)
+}
+
+impl From<DomainElaborationError> for PyErr {
+    fn from(err: DomainElaborationError) -> PyErr {
+        Python::attach(|py| build_elaboration_py_err(py, err))
+    }
+}
+
+fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyErr {
+    // A kernel-judged failure is only wrapped: it surfaces as the parent
+    // `ElaborationError` (no State/Value child), with the original kernel
+    // exception chained as `__cause__` so the traceback keeps both.
+    if let DomainElaborationError::KernelError(kernel) = &err {
+        let cause = build_py_err(py, (**kernel).clone());
+        let message = format_message(kernel);
+        let cls = py.get_type::<ElaborationError>();
+        let Ok(exc_inst) = cls.call1((message.clone(),)) else {
+            return PyRuntimeError::new_err(message);
+        };
+        let _ = exc_inst.setattr("code", error_code(kernel));
+        let _ = exc_inst.setattr("__cause__", cause.value(py));
+        let _ = exc_inst.setattr("__suppress_context__", true);
+        return PyErr::from_value(exc_inst);
+    }
+    let (message, code) = match &err {
+        DomainElaborationError::StateError(state) => return build_state_py_err(py, state.clone()),
+        DomainElaborationError::KernelError(_) => unreachable!("handled above"),
+        DomainElaborationError::InvalidValue { message, .. } => {
+            (format!("Invalid value: {message}"), "invalid_value")
+        }
+        DomainElaborationError::TypeMismatch(details) => (
+            format!(
+                "Type mismatch: expected {}, got {}",
+                details.expected, details.actual
+            ),
+            "type_mismatch",
+        ),
+        DomainElaborationError::UnknownFVar { name } => {
+            (format!("Unknown free variable: {name}"), "unknown_fvar")
+        }
+        DomainElaborationError::NotASort { inferred_type, .. } => {
+            (format!("Expected Sort, got {inferred_type}"), "not_a_sort")
+        }
+    };
+    let cls = py.get_type::<ElaborationValueError>();
+    let Ok(exc_inst) = cls.call1((message.clone(),)) else {
+        return PyRuntimeError::new_err(message);
+    };
+    let _ = exc_inst.setattr("code", code);
+    match &err {
+        DomainElaborationError::StateError(_) | DomainElaborationError::KernelError(_) => {}
+        DomainElaborationError::InvalidValue { expr, .. } => {
+            let _ = exc_inst.setattr("expr", expr.clone());
+        }
+        DomainElaborationError::TypeMismatch(details) => {
+            let _ = exc_inst.setattr("expected", details.expected.clone());
+            let _ = exc_inst.setattr("actual", details.actual.clone());
+            let _ = exc_inst.setattr("expr", details.context_expr.clone());
+        }
+        DomainElaborationError::UnknownFVar { name } => {
+            let _ = exc_inst.setattr("name", name.as_str());
+        }
+        DomainElaborationError::NotASort {
+            expr,
+            inferred_type,
+        } => {
+            let _ = exc_inst.setattr("expr", expr.clone());
+            let _ = exc_inst.setattr("inferred_type", inferred_type.clone());
         }
     }
     PyErr::from_value(exc_inst)
@@ -331,6 +409,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add(
         "ElaborationStateError",
         py.get_type::<ElaborationStateError>(),
+    )?;
+    m.add(
+        "ElaborationValueError",
+        py.get_type::<ElaborationValueError>(),
     )?;
     m.add("BuilderError", py.get_type::<BuilderError>())?;
 

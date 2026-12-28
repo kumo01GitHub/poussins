@@ -578,6 +578,13 @@ class ElaborationStateError(ElaborationError):
     reason: str
     goal_id: str | None
 
+class ElaborationValueError(ElaborationError):
+    expr: Expr | None
+    expected: Expr
+    actual: Expr
+    name: str
+    inferred_type: Expr
+
 class BuilderError(CoreError):
     name: str | None
 
@@ -775,5 +782,6 @@ __all__ = [
     "KernelValueError",
     "ElaborationError",
     "ElaborationStateError",
+    "ElaborationValueError",
     "BuilderError",
 ]

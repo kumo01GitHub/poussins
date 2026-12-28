@@ -24,7 +24,7 @@ use crate::ast::ops::{bind, instantiate_bvar, shift};
 use crate::ast::univ_level::{UnivLevelInput, try_build_univ_level};
 use crate::elaborator::manager::ProofManager;
 use crate::environment::environment::{Environment, PyEnvironment};
-use crate::error::KernelError;
+use crate::error::ElaborationError;
 use crate::kernel::equality::{instantiate_univ_level, is_def_eq_arc};
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::kernel::reduction::{beta, delta, iota, whnf_arc as kernel_whnf_arc, zeta};
@@ -46,7 +46,7 @@ fn fvar_name_of(fvar: &Expr) -> String {
 /// Transitively instantiate all solved expression metavariables in `expr`.
 ///
 /// Reuses existing `Arc` nodes whenever subtrees contain no solved metavariables.
-pub fn instantiate_mvars(expr: &Expr, snapshot: &Snapshot) -> Result<Expr, KernelError> {
+pub fn instantiate_mvars(expr: &Expr, snapshot: &Snapshot) -> Result<Expr, ElaborationError> {
     let arc_res = instantiate_mvars_arc(&Arc::new(expr.clone()), snapshot)?;
     Ok(Arc::try_unwrap(arc_res).unwrap_or_else(|a| (*a).clone()))
 }
@@ -55,7 +55,7 @@ pub fn instantiate_mvars(expr: &Expr, snapshot: &Snapshot) -> Result<Expr, Kerne
 pub(crate) fn instantiate_mvars_arc(
     expr: &Arc<Expr>,
     snapshot: &Snapshot,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     let mut visited = HashSet::new();
     instantiate_mvars_inner(expr, snapshot, &mut visited)
 }
@@ -96,7 +96,7 @@ fn instantiate_mvar_binder_body(
     body: &Arc<Expr>,
     snapshot: &Snapshot,
     visited: &mut HashSet<String>,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     if !contains_solved_mvar(body, snapshot) {
         return Ok(Arc::clone(body));
     }
@@ -116,7 +116,7 @@ fn instantiate_mvars_inner(
     expr: &Arc<Expr>,
     snapshot: &Snapshot,
     visited: &mut HashSet<String>,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     match &**expr {
         Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) => Ok(Arc::clone(expr)),
         Expr::MVar(m) => {
@@ -126,10 +126,10 @@ fn instantiate_mvars_inner(
                 .and_then(|goal| goal.assignment.as_ref())
             {
                 if !visited.insert(m.id.clone()) {
-                    return Err(KernelError::InvalidValue {
-                        message: format!("Cyclic metavariable assignment detected for '?{}'", m.id),
-                        expr: Some((**expr).clone()),
-                    });
+                    return Err(ElaborationError::invalid_proof_state(format!(
+                        "Cyclic metavariable assignment detected for '?{}'",
+                        m.id
+                    )));
                 }
                 let res = instantiate_mvars_inner(&Arc::new(assigned.clone()), snapshot, visited);
                 visited.remove(&m.id);
@@ -196,7 +196,7 @@ fn current_goal_local_context(snapshot: &Snapshot) -> &[LocalDecl] {
 
 /// Reduce `expr` to Weak Head Normal Form after instantiating solved metavariables,
 /// using the active goal's local context (if any).
-pub fn whnf(expr: &Expr, env: &Environment, snapshot: &Snapshot) -> Result<Expr, KernelError> {
+pub fn whnf(expr: &Expr, env: &Environment, snapshot: &Snapshot) -> Result<Expr, ElaborationError> {
     let arc_res = whnf_arc(&Arc::new(expr.clone()), env, snapshot)?;
     Ok(Arc::try_unwrap(arc_res).unwrap_or_else(|a| (*a).clone()))
 }
@@ -206,10 +206,10 @@ pub(crate) fn whnf_arc(
     expr: &Arc<Expr>,
     env: &Environment,
     snapshot: &Snapshot,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     let inst = instantiate_mvars_arc(expr, snapshot)?;
     let local_context = current_goal_local_context(snapshot);
-    kernel_whnf_arc(inst, env, local_context, &[])
+    kernel_whnf_arc(inst, env, local_context, &[]).map_err(ElaborationError::from)
 }
 
 /// Check definitional equality of `t` and `s` after instantiating solved metavariables,
@@ -219,7 +219,7 @@ pub fn is_def_eq(
     s: &Expr,
     env: &Environment,
     snapshot: &Snapshot,
-) -> Result<bool, KernelError> {
+) -> Result<bool, ElaborationError> {
     let t_inst = instantiate_mvars_arc(&Arc::new(t.clone()), snapshot)?;
     let s_inst = instantiate_mvars_arc(&Arc::new(s.clone()), snapshot)?;
     let local_context = current_goal_local_context(snapshot);
@@ -249,7 +249,7 @@ pub fn normalize(
     env: &Environment,
     snapshot: &Snapshot,
     unfolding: Option<&HashSet<String>>,
-) -> Result<Expr, KernelError> {
+) -> Result<Expr, ElaborationError> {
     let local_context = current_goal_local_context(snapshot);
     let arc_res = normalize_arc(
         Arc::new(expr.clone()),
@@ -268,7 +268,7 @@ pub(crate) fn normalize_arc(
     local_context: &[LocalDecl],
     snapshot: &Snapshot,
     unfolding: Option<&HashSet<String>>,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     let inst = instantiate_mvars_arc(&expr, snapshot)?;
     normalize_inner(inst, env, local_context, snapshot, unfolding)
 }
@@ -285,9 +285,9 @@ fn reduce_head_arc(
     env: &Environment,
     local_context: &[LocalDecl],
     unfolding: Option<&HashSet<String>>,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     if unfolding.is_none() {
-        return kernel_whnf_arc(expr, env, local_context, &[]);
+        return kernel_whnf_arc(expr, env, local_context, &[]).map_err(ElaborationError::from);
     }
 
     let allowed = unfolding.unwrap();
@@ -345,7 +345,7 @@ fn normalize_binder_body(
     local_context: &[LocalDecl],
     snapshot: &Snapshot,
     unfolding: Option<&HashSet<String>>,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     let fvar = fresh_normalize_fvar();
     let fvar_name = fvar_name_of(&fvar);
     let opened_body = Arc::new(instantiate_bvar(body, &fvar));
@@ -365,7 +365,7 @@ fn normalize_inner(
     local_context: &[LocalDecl],
     snapshot: &Snapshot,
     unfolding: Option<&HashSet<String>>,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     let head_reduced = reduce_head_arc(expr, env, local_context, unfolding)?;
 
     match &*head_reduced {
@@ -487,17 +487,13 @@ pub fn infer(
     env: &Environment,
     local_context: &[LocalDecl],
     snapshot: &Snapshot,
-) -> Result<Expr, KernelError> {
+) -> Result<Expr, ElaborationError> {
     let inst = instantiate_mvars_arc(&Arc::new(expr.clone()), snapshot)?;
     let mut scope = InferScope::new(local_context);
-    let mut resolve_goal = |mvar_id: &str| -> Result<Arc<Expr>, KernelError> {
-        let goal = snapshot
-            .goals
-            .get(mvar_id)
-            .ok_or_else(|| KernelError::InvalidValue {
-                message: format!("Unknown goal/metavariable '?{mvar_id}'"),
-                expr: Some(Expr::mvar(mvar_id.to_string())),
-            })?;
+    let mut resolve_goal = |mvar_id: &str| -> Result<Arc<Expr>, ElaborationError> {
+        let goal = snapshot.goals.get(mvar_id).ok_or_else(|| {
+            ElaborationError::invalid_proof_state(format!("Unknown goal/metavariable '?{mvar_id}'"))
+        })?;
         instantiate_mvars_arc(&Arc::new(goal.statement.clone()), snapshot)
     };
     let ty = infer_arc_with_mvar(&inst, env, &mut scope, &mut resolve_goal)?;
@@ -543,7 +539,7 @@ pub fn rewrite_def_eq(
     local_context: &[LocalDecl],
     env: &Environment,
     snapshot: &Snapshot,
-) -> Result<(Expr, bool), KernelError> {
+) -> Result<(Expr, bool), ElaborationError> {
     let expr_inst = instantiate_mvars_arc(&Arc::new(expr.clone()), snapshot)?;
     let old_inst = instantiate_mvars_arc(&Arc::new(old.clone()), snapshot)?;
     let new_inst = instantiate_mvars_arc(&Arc::new(new.clone()), snapshot)?;
@@ -567,7 +563,7 @@ fn rewrite_binder_body(
     ty: &Arc<Expr>,
     let_val: Option<&Arc<Expr>>,
     ctx: &RewriteCtx<'_>,
-) -> Result<(Arc<Expr>, bool), KernelError> {
+) -> Result<(Arc<Expr>, bool), ElaborationError> {
     let fvar = fresh_rewrite_fvar();
     let fvar_name = fvar_name_of(&fvar);
     let opened_body = Arc::new(instantiate_bvar(body, &fvar));
@@ -589,7 +585,7 @@ fn rewrite_binder_body(
 fn rewrite_def_eq_arc(
     cur: Arc<Expr>,
     ctx: &RewriteCtx<'_>,
-) -> Result<(Arc<Expr>, bool), KernelError> {
+) -> Result<(Arc<Expr>, bool), ElaborationError> {
     let shifted_old = if ctx.depth > 0 && ctx.old.loose_bvar_range() > 0 {
         Arc::new(shift(ctx.old, ctx.depth as isize, 0))
     } else {
@@ -665,7 +661,7 @@ fn rewrite_def_eq_arc(
 
 fn with_env<T, F>(manager: &ProofManager, f: F) -> PyResult<T>
 where
-    F: FnOnce(&Environment) -> Result<T, KernelError>,
+    F: FnOnce(&Environment) -> Result<T, ElaborationError>,
 {
     let py_env: PyEnvironment = manager.env();
     let shared = py_env.shared();

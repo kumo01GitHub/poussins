@@ -198,7 +198,7 @@ pub(crate) fn infer_arc(
     scope: &mut InferScope<'_>,
 ) -> Result<Arc<Expr>, KernelError> {
     infer_arc_with_mvar(expr, env, scope, &mut |mvar_id| {
-        Err(KernelError::InvalidValue {
+        Err(KernelError::KernelValueError {
             message: format!(
                 "Cannot infer type of metavariable '?{mvar_id}' without a metavariable context"
             ),
@@ -208,16 +208,22 @@ pub(crate) fn infer_arc(
 }
 
 /// Infer the type of an `Arc<Expr>` node, resolving unassigned metavariables via `resolve_mvar`.
-pub(crate) fn infer_arc_with_mvar<F>(
+///
+/// The error type is generic over the caller's wrapping: kernel-judged
+/// failures convert through `From<KernelError>`, and the metavariable
+/// resolver may fail in the caller's own error type (for example the
+/// elaborator reporting an unknown goal as its own state error).
+pub(crate) fn infer_arc_with_mvar<E, F>(
     expr: &Arc<Expr>,
     env: &Environment,
     scope: &mut InferScope<'_>,
     resolve_mvar: &mut F,
-) -> Result<Arc<Expr>, KernelError>
+) -> Result<Arc<Expr>, E>
 where
-    F: FnMut(&str) -> Result<Arc<Expr>, KernelError>,
+    E: From<KernelError>,
+    F: FnMut(&str) -> Result<Arc<Expr>, E>,
 {
-    let _guard = InferDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
+    let _guard = InferDepthGuard::enter().ok_or_else(|| KernelError::KernelValueError {
         message: format!("Type inference exceeded maximum depth of {MAX_INFER_DEPTH}"),
         expr: Some((**expr).clone()),
     })?;
@@ -229,14 +235,16 @@ where
         Expr::BVar(b) => Err(KernelError::UnboundBVar {
             idx: b.idx,
             context_len: scope.outer.len() + scope.inner.len(),
-        }),
+        }
+        .into()),
         Expr::MVar(m) => resolve_mvar(&m.id),
-        Expr::FVar(v) => scope
-            .lookup(&v.name)
-            .ok_or_else(|| KernelError::UnknownFVar {
+        Expr::FVar(v) => scope.lookup(&v.name).ok_or_else(|| {
+            KernelError::UnknownFVar {
                 name: v.name.clone(),
-            }),
-        Expr::Const(c) => infer_const(&c.name, &c.levels, env),
+            }
+            .into()
+        }),
+        Expr::Const(c) => infer_const(&c.name, &c.levels, env).map_err(E::from),
         Expr::App(app) => {
             let fn_ty = infer_arc_with_mvar(&app.f, env, scope, resolve_mvar)?;
             let fn_ty_whnf = whnf_arc(fn_ty, env, scope.outer(), scope.inner())?;
@@ -244,7 +252,8 @@ where
                 return Err(KernelError::NotAPi {
                     expr: (*app.f).clone(),
                     inferred_type: (*fn_ty_whnf).clone(),
-                });
+                }
+                .into());
             };
             let arg_ty = infer_arc_with_mvar(&app.arg, env, scope, resolve_mvar)?;
             let local_context = scope.local_context();
@@ -268,7 +277,8 @@ where
                 (*pi.t).clone(),
                 (*arg_ty).clone(),
                 Some((*app.arg).clone()),
-            ))
+            )
+            .into())
         }
         Expr::Lam(lam) => {
             // 1. Domain `lam.t` must be a well-formed type (reduces in WHNF to a `Sort`).
@@ -278,7 +288,8 @@ where
                 return Err(KernelError::NotASort {
                     expr: (*lam.t).clone(),
                     inferred_type: (*dom_ty_whnf).clone(),
-                });
+                }
+                .into());
             };
 
             // 2. Open the body with a fresh FVar `x : lam.t` and infer its type.
@@ -315,7 +326,8 @@ where
                 return Err(KernelError::NotASort {
                     expr: (*pi.t).clone(),
                     inferred_type: (*dom_ty_whnf).clone(),
-                });
+                }
+                .into());
             };
 
             // 2. Codomain `pi.body[x] : Sort(v)` under `x : pi.t`
@@ -331,7 +343,8 @@ where
                 return Err(KernelError::NotASort {
                     expr: (*opened_body).clone(),
                     inferred_type: (*codom_ty_whnf).clone(),
-                });
+                }
+                .into());
             };
 
             // 3. Product universe: impredicative `Prop` when the codomain
@@ -354,7 +367,8 @@ where
                 return Err(KernelError::NotASort {
                     expr: (*let_expr.t).clone(),
                     inferred_type: (*decl_ty_whnf).clone(),
-                });
+                }
+                .into());
             };
 
             // 2. Value must match the declared type `let_expr.t`.
@@ -370,7 +384,8 @@ where
                     (*let_expr.t).clone(),
                     (*val_ty).clone(),
                     Some((*let_expr.value).clone()),
-                ));
+                )
+                .into());
             }
 
             // 3. Open `body` with a fresh FVar bound as a local `let` in `scope`
@@ -401,7 +416,7 @@ where
                 Ok(body_ty)
             }
         }
-        Expr::Lit(lit) => infer_literal(&lit.lit, env),
+        Expr::Lit(lit) => infer_literal(&lit.lit, env).map_err(E::from),
     }
 }
 
@@ -450,7 +465,7 @@ fn infer_const(
     // instantiated with `Prop` (`Sort(0)`).
     for (param, level) in level_params.iter().zip(levels) {
         if is_zero_univ_level(level) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "universe parameter '{param}' of '{name}' cannot be instantiated with level {level}: parameters range over levels >= 1"
                 ),
@@ -474,7 +489,7 @@ fn infer_literal(value: &Literal, env: &Environment) -> Result<Arc<Expr>, Kernel
         });
     }
     if !is_prim(env, value) {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "literal of type {name} requires {name} to be registered as a primitive declaration through a primitive bundle; this environment's {name} is not primitive"
             ),

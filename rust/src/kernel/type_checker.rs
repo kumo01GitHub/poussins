@@ -73,7 +73,7 @@ pub(crate) fn check_arc(
     env: &Environment,
     local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
-    let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
+    let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::KernelValueError {
         message: format!("Type checking exceeded maximum depth of {MAX_CHECK_DEPTH}"),
         expr: Some((**expr).clone()),
     })?;
@@ -109,7 +109,7 @@ pub(crate) fn check_is_type_arc(
     env: &Environment,
     local_context: &[LocalDecl],
 ) -> Result<(), KernelError> {
-    let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
+    let _guard = CheckDepthGuard::enter().ok_or_else(|| KernelError::KernelValueError {
         message: format!("Type checking exceeded maximum depth of {MAX_CHECK_DEPTH}"),
         expr: Some((**ty).clone()),
     })?;

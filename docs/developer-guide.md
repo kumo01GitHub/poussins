@@ -508,13 +508,42 @@ or undo — abandoned clones are collected there. Operating through a
 handle left in a pruned node raises `ElaborationStateError`, naming the
 transaction id and the reason. Transaction failures are elaboration
 errors, not kernel errors: the hierarchy is `CoreError` ->
-`ElaborationError` -> `ElaborationStateError`, beside `KernelError` and
-`BuilderError`. `ElaborationStateError` also covers invalid
-session/proof-manager state such as undoing beyond the initial state or
-extracting a proof term before the proof is complete. The state layer
-itself never raises Python exceptions: `Session` returns a domain error
-in `Result`, and conversion into `ElaborationStateError`
-happens at the `ProofManager` boundary. Abandoned
+`ElaborationError` -> `ElaborationStateError` / `ElaborationValueError`,
+beside `KernelError` and `BuilderError`. Which layer judged the failure
+decides the name. A failure the kernel judges (type inference, definitional
+equality) is only wrapped by the elaborator: it surfaces as the parent
+`ElaborationError` itself, with no State/Value child, and the original
+`KernelError` chained as `__cause__` so the traceback keeps both.
+Failures the elaborator judges itself split
+by what is wrong: `ElaborationStateError` when the proof state does not
+allow the operation (no active goal, subgoal already registered, cyclic
+or unknown goal/metavariable assignments, undoing
+beyond the initial state, extracting a proof term before the proof is
+complete, transaction conflicts), and `ElaborationValueError` when a
+supplied value is invalid (metavariables where none may appear, subgoal
+mismatch, out-of-scope free variables, a non-sort where a type is
+required, and unification failure judged as a type mismatch, since
+unification returns a boolean and the elaborator turns it into an error).
+The state layer itself never raises Python exceptions: `Session` returns
+a domain error in `Result`, the elaborator (`engine`, `calc`,
+`unification`) returns its domain `ElaborationError` alone, wrapping
+kernel-judged failures unchanged inside it, and conversion into Python
+exceptions happens only at the `ProofManager` / error-handler boundary.
+Lock poisoning inside the manager surfaces as `ElaborationStateError`,
+like other invalid proof-manager state. Error names correspond across
+layers, with the Python exception name as the canonical form: the Rust
+`ErrorCategory` variants are exactly the Python exception class names
+(`KernelTypeError`, `KernelStateError`, `KernelValueError`,
+`ElaborationError`, `ElaborationStateError`, `ElaborationValueError`,
+`BuilderError`), each domain variant's machine-readable `code` is the
+snake_case form of the variant name (for example variant
+`KernelValueError` has code `kernel_value_error`, variant
+`InvalidProofState` has code `invalid_proof_state`), and generic
+variants are named after their category rather than carrying a separate
+name. The one deliberate exception is
+argument conversion at the Python boundary (`LocalDecl` extraction),
+where a malformed tuple is a builtin `ValueError` and a wrong argument
+type is a builtin `TypeError`, following Python convention. Abandoned
 branches therefore block neither `undo()` nor a parent close. Each node
 records its
 owning thread, and transitions or commit/rollback from another thread are

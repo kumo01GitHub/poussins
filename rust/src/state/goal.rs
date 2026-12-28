@@ -26,6 +26,10 @@ pub struct LocalDecl {
     pub value: Option<Expr>,
 }
 
+// Argument conversion at the Python boundary: a malformed tuple arity is a
+// `ValueError` and a wrong argument type is a `TypeError`, following Python
+// convention for `FromPyObject` extraction. These are not domain errors, so
+// they deliberately stay builtin exceptions instead of `Elaboration*Error`.
 impl<'a, 'py> FromPyObject<'a, 'py> for LocalDecl {
     type Error = PyErr;
 

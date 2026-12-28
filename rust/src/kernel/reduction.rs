@@ -203,7 +203,7 @@ pub(crate) fn whnf_arc(
     let _guard = match WhnfDepthGuard::enter() {
         Some(guard) => guard,
         None => {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!("WHNF reduction exceeded maximum depth of {MAX_WHNF_DEPTH}"),
                 expr: Some((*expr).clone()),
             });
