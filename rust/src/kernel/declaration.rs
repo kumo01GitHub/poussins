@@ -31,13 +31,13 @@ use crate::state::goal::LocalDecl;
 /// Ensure `name` is non-empty and not already registered in `env`.
 fn check_fresh_name(env: &Environment, name: &str) -> Result<(), KernelError> {
     if name.is_empty() {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: "Declaration name cannot be empty.".to_string(),
             expr: None,
         });
     }
     if env.has(name) {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!("Declaration '{name}' already exists in the environment."),
             expr: None,
         });
@@ -56,7 +56,7 @@ fn check_closed_and_no_mvars(decl_name: &str, expr: &Expr) -> Result<(), KernelE
     }
     let mvars = collect_mvar_ids(expr);
     if !mvars.is_empty() {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Declaration '{decl_name}' cannot contain unresolved metavariables: {:?}",
                 mvars
@@ -77,7 +77,7 @@ fn check_level_params<'a>(
     let mut declared = HashSet::with_capacity(level_params.len());
     for param in level_params {
         if !declared.insert(param.as_str()) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Duplicate universe level parameter '{param}' in declaration '{decl_name}'."
                 ),
@@ -88,7 +88,7 @@ fn check_level_params<'a>(
     for expr in exprs {
         for used in collect_univ_level_params(expr) {
             if !declared.contains(used.as_str()) {
-                return Err(KernelError::InvalidValue {
+                return Err(KernelError::KernelValueError {
                     message: format!(
                         "Undeclared universe level parameter '{used}' in declaration '{decl_name}'."
                     ),
@@ -149,7 +149,7 @@ fn check_inductive_signature(
     let (binders, tail) = open_pi_telescope(&ind.ty, env)?;
     let expected_arity = num_params + num_indices;
     if binders.len() != expected_arity {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Inductive '{}' arity mismatch: type has {} Pi binders, but recursor specifies \
                  num_params={} + num_indices={} ({}).",
@@ -185,7 +185,7 @@ fn check_strict_positivity(
     let mut cur = whnf_arc(Arc::new(ty.clone()), env, &local_ctx, &[])?;
     while let Expr::Pi(ref pi) = *cur {
         if occurs_in_const(ind_name, &pi.t) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Strict positivity violated: '{ind_name}' occurs in negative (Pi domain) \
                      position: {:?}",
@@ -222,7 +222,7 @@ fn check_positive_occurrence(
 
     let (head, args) = decompose_app(target);
     let Expr::Const(head_const) = head else {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Strict positivity violated: '{ind_name}' occurs under non-constant head: {target:?}"
             ),
@@ -232,7 +232,7 @@ fn check_positive_occurrence(
 
     if head_const.name == ind_name {
         if args.len() < num_params {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Partial application of inductive type '{ind_name}' in constructor field: {target:?}"
                 ),
@@ -241,7 +241,7 @@ fn check_positive_occurrence(
         }
         for idx_arg in &args[num_params..] {
             if occurs_in_const(ind_name, idx_arg) {
-                return Err(KernelError::InvalidValue {
+                return Err(KernelError::KernelValueError {
                     message: format!(
                         "Strict positivity violated: '{ind_name}' occurs inside index argument \
                          of recursive occurrence: {idx_arg:?}"
@@ -254,7 +254,7 @@ fn check_positive_occurrence(
     }
 
     let Some(Declaration::Inductive(other_ind)) = env.get(&head_const.name) else {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Strict positivity violated: '{ind_name}' occurs inside non-inductive constant \
                 '{}': {target:?}",
@@ -278,7 +278,7 @@ fn check_positive_occurrence(
             continue;
         }
         if arg_idx >= other_num_params {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Strict positivity violated: '{ind_name}' occurs in index position {} of \
                      nested inductive '{}': {target:?}",
@@ -296,7 +296,7 @@ fn check_positive_occurrence(
             };
             let (other_ctor_binders, _) = open_pi_telescope(&other_ctor.ty, env)?;
             if arg_idx >= other_ctor_binders.len() {
-                return Err(KernelError::InvalidValue {
+                return Err(KernelError::KernelValueError {
                     message: format!(
                         "Malformed nested inductive constructor '{}' for '{}'.",
                         ctor_name, other_ind.name
@@ -327,7 +327,7 @@ fn check_param_positivity_in_type(
     let mut cur = whnf_arc(Arc::new(ty.clone()), env, &local_ctx, &[])?;
     while let Expr::Pi(ref pi) = *cur {
         if collect_fvar_names(&pi.t).contains(param_var) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Nested inductive parameter '{param_var}' is not strictly positive in: {:?}",
                     pi.t
@@ -354,7 +354,7 @@ fn check_constructor(
     ctor: &ConstructorDecl,
 ) -> Result<(), KernelError> {
     if ctor.inductive_name != ind.name {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Constructor '{}' inductive_name '{}' does not match '{}'.",
                 ctor.name, ctor.inductive_name, ind.name
@@ -377,7 +377,7 @@ fn check_constructor(
     let num_params = ind_params.len();
     let (ctor_binders, target) = open_pi_telescope(&ctor.ty, env)?;
     if ctor_binders.len() < num_params {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Constructor '{}' has {} binders, fewer than inductive '{}' num_params={}.",
                 ctor.name,
@@ -450,7 +450,7 @@ fn check_constructor(
         });
     }
     if target_args.len() != num_params + num_indices {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Constructor '{}' target has {} arguments, expected num_params + num_indices = {}.",
                 ctor.name,
@@ -494,7 +494,7 @@ fn check_large_elimination(
         return Ok(());
     }
     if ctors.len() > 1 {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Large elimination is forbidden for Prop inductive '{}' with {} constructors.",
                 ind.name,
@@ -520,7 +520,7 @@ fn check_large_elimination(
     for (f_var, f_dom) in &ctor_binders[rec.num_params..] {
         let field_univ = infer_sort_level(f_dom, env, &local_ctx)?;
         if !is_zero_univ_level(&field_univ) && !index_vars.contains(f_var) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Singleton elimination violated for Prop inductive '{}': field '{}' in \
                      constructor '{}' has non-Prop sort {:?} and is not an index variable.",
@@ -611,7 +611,7 @@ fn check_recursor_header(
     rec: &RecursorDecl,
 ) -> Result<(), KernelError> {
     if !ind.recursor_names.iter().any(|n| n == &rec.name) {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Recursor '{}' is not listed in inductive '{}' recursor_names: {:?}",
                 rec.name, ind.name, ind.recursor_names
@@ -620,7 +620,7 @@ fn check_recursor_header(
         });
     }
     if rec.num_motives != 1 {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Recursor '{}' must have num_motives == 1 for non-mutual inductive '{}', got {}.",
                 rec.name, ind.name, rec.num_motives
@@ -629,7 +629,7 @@ fn check_recursor_header(
         });
     }
     if rec.num_minors != ctors.len() {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Recursor '{}' num_minors ({}) does not match constructor count ({}) of '{}'.",
                 rec.name,
@@ -664,7 +664,7 @@ fn check_recursor_header(
     let expected_binders = rec.num_params + rec.num_motives + rec.num_minors + rec.num_indices + 1;
     let (binders, tail) = open_pi_telescope(&rec.ty, env)?;
     if binders.len() != expected_binders {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Recursor '{}' type must have {expected_binders} Pi binders, got {}.",
                 rec.name,
@@ -814,7 +814,7 @@ fn check_recursor_rules(
     rec: &RecursorDecl,
 ) -> Result<(), KernelError> {
     if rec.rules.len() != ctors.len() {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Recursor '{}' has {} rules, expected {} (one per constructor of '{}').",
                 rec.name,
@@ -840,7 +840,7 @@ fn check_recursor_rules(
 
     for (ctor, rule) in ctors.iter().zip(rec.rules.iter()) {
         if rule.constructor_name != ctor.name {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Recursor '{}' rule constructor '{}' does not match expected '{}'.",
                     rec.name, rule.constructor_name, ctor.name
@@ -854,7 +854,7 @@ fn check_recursor_rules(
         let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env)?;
         let actual_num_fields = ctor_binders.len().saturating_sub(rec.num_params);
         if rule.num_fields != actual_num_fields {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Recursor '{}' rule for '{}' specifies num_fields={}, but constructor has {}.",
                     rec.name, ctor.name, rule.num_fields, actual_num_fields
@@ -1022,13 +1022,13 @@ pub(crate) fn register_inductive(
     recs: Vec<RecursorDecl>,
 ) -> Result<(), KernelError> {
     if recs.is_empty() {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: "register_inductive requires at least one recursor.".to_string(),
             expr: None,
         });
     }
     if !decl.mutual_decls.is_empty() || recs.iter().any(|rec| !rec.mutual_decls.is_empty()) {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: "Mutual inductive declarations are not yet supported by register_inductive."
                 .to_string(),
             expr: None,
@@ -1042,7 +1042,7 @@ pub(crate) fn register_inductive(
     {
         check_fresh_name(env, name)?;
         if !batch_names.insert(name) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!("Duplicate declaration name '{name}' within inductive batch."),
                 expr: None,
             });

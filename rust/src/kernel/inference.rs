@@ -198,7 +198,7 @@ pub(crate) fn infer_arc(
     scope: &mut InferScope<'_>,
 ) -> Result<Arc<Expr>, KernelError> {
     infer_arc_with_mvar(expr, env, scope, &mut |mvar_id| {
-        Err(KernelError::InvalidValue {
+        Err(KernelError::KernelValueError {
             message: format!(
                 "Cannot infer type of metavariable '?{mvar_id}' without a metavariable context"
             ),
@@ -223,7 +223,7 @@ where
     E: From<KernelError>,
     F: FnMut(&str) -> Result<Arc<Expr>, E>,
 {
-    let _guard = InferDepthGuard::enter().ok_or_else(|| KernelError::InvalidValue {
+    let _guard = InferDepthGuard::enter().ok_or_else(|| KernelError::KernelValueError {
         message: format!("Type inference exceeded maximum depth of {MAX_INFER_DEPTH}"),
         expr: Some((**expr).clone()),
     })?;
@@ -465,7 +465,7 @@ fn infer_const(
     // instantiated with `Prop` (`Sort(0)`).
     for (param, level) in level_params.iter().zip(levels) {
         if is_zero_univ_level(level) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "universe parameter '{param}' of '{name}' cannot be instantiated with level {level}: parameters range over levels >= 1"
                 ),
@@ -489,7 +489,7 @@ fn infer_literal(value: &Literal, env: &Environment) -> Result<Arc<Expr>, Kernel
         });
     }
     if !is_prim(env, value) {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "literal of type {name} requires {name} to be registered as a primitive declaration through a primitive bundle; this environment's {name} is not primitive"
             ),

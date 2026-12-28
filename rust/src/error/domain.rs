@@ -14,16 +14,17 @@
 use crate::ast::expr::Expr;
 use crate::ast::univ_level::UnivLevel;
 
-/// High-level leaf exception class category exposed at the Python `_core` boundary.
+/// Leaf exception class at the Python `_core` boundary. Variant names are
+/// exactly the Python exception class names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorCategory {
-    KernelType,
-    KernelState,
-    KernelValue,
-    Elaboration,
-    ElaborationState,
-    ElaborationValue,
-    Builder,
+    KernelTypeError,
+    KernelStateError,
+    KernelValueError,
+    ElaborationError,
+    ElaborationStateError,
+    ElaborationValueError,
+    BuilderError,
 }
 
 /// Structured domain error covering kernel typing/equality, unification,
@@ -95,13 +96,15 @@ pub enum KernelError {
         expected: usize,
         actual: usize,
     },
-    InvalidValue {
+    /// Generic kernel value validation failure, named after its Python
+    /// exception class `KernelValueError` (code `kernel_value_error`).
+    KernelValueError {
         message: String,
         expr: Option<Expr>,
     },
 
     // BuilderError family
-    BuilderFailure {
+    BuilderError {
         message: String,
         target: Option<String>,
     },
@@ -125,20 +128,20 @@ impl KernelError {
             | Self::NotASort { .. }
             | Self::UniverseMismatch { .. }
             | Self::UnificationFailed { .. }
-            | Self::OccursCheckFailed { .. } => ErrorCategory::KernelType,
+            | Self::OccursCheckFailed { .. } => ErrorCategory::KernelTypeError,
 
             Self::MVarNotFound { .. }
             | Self::MVarAlreadyAssigned { .. }
             | Self::UnassignedMVar { .. }
-            | Self::DuplicateHypothesis { .. } => ErrorCategory::KernelState,
+            | Self::DuplicateHypothesis { .. } => ErrorCategory::KernelStateError,
 
             Self::UnboundBVar { .. }
             | Self::UnknownFVar { .. }
             | Self::UnknownConstant { .. }
             | Self::InvalidUniverseArity { .. }
-            | Self::InvalidValue { .. } => ErrorCategory::KernelValue,
+            | Self::KernelValueError { .. } => ErrorCategory::KernelValueError,
 
-            Self::BuilderFailure { .. } => ErrorCategory::Builder,
+            Self::BuilderError { .. } => ErrorCategory::BuilderError,
         }
     }
 }
@@ -154,7 +157,7 @@ impl KernelError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StateError {
     /// A transaction operation failed; surfaces as `ElaborationStateError`.
-    Transaction {
+    TransactionError {
         transaction_id: Option<u64>,
         reason: String,
         message: String,
@@ -168,15 +171,15 @@ pub enum StateError {
 }
 
 impl StateError {
-    pub fn transaction(transaction_id: Option<u64>, reason: &str, message: String) -> Self {
-        Self::Transaction {
+    pub fn transaction_error(transaction_id: Option<u64>, reason: &str, message: String) -> Self {
+        Self::TransactionError {
             transaction_id,
             reason: reason.to_string(),
             message,
         }
     }
 
-    pub fn proof_state(message: String) -> Self {
+    pub fn invalid_proof_state(message: String) -> Self {
         Self::InvalidProofState {
             message,
             goal_id: None,
@@ -186,8 +189,8 @@ impl StateError {
     /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
     pub const fn category(&self) -> ErrorCategory {
         match self {
-            Self::Transaction { .. } | Self::InvalidProofState { .. } => {
-                ErrorCategory::ElaborationState
+            Self::TransactionError { .. } | Self::InvalidProofState { .. } => {
+                ErrorCategory::ElaborationStateError
             }
         }
     }
@@ -197,26 +200,26 @@ impl StateError {
 /// and `unification`.
 ///
 /// The rule is who judged the failure. Failures the elaborator itself
-/// judges split by what is wrong: `State` when the proof state does not
+/// judges split by what is wrong: `StateError` when the proof state does not
 /// allow the operation (no active goal, subgoal already registered,
-/// cyclic or unknown goal/metavariable), `Value` when a supplied value
+/// cyclic or unknown goal/metavariable), `InvalidValue` when a supplied value
 /// is invalid (metavariables where none may appear, subgoal mismatch,
 /// out-of-scope free variable, non-sort where a type is required,
 /// unification failure judged as a type mismatch). A failure the kernel
-/// judged is only wrapped, in `Kernel`, without a State/Value meaning of
+/// judged is only wrapped, in `KernelError`, without a State/Value meaning of
 /// its own.
 ///
 /// Conversion into Python exceptions happens only at the boundary,
-/// through `crate::error::handler`: `State` surfaces as
+/// through `crate::error::handler`: `StateError` surfaces as
 /// `ElaborationStateError`, the value kinds as `ElaborationValueError`,
-/// and `Kernel` as the parent `ElaborationError` itself, with the
+/// and `KernelError` as the parent `ElaborationError` itself, with the
 /// original kernel exception chained as `__cause__`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ElaborationError {
     /// Proof-state failure; surfaces as `ElaborationStateError`.
-    State(StateError),
+    StateError(StateError),
     /// Invalid supplied value; surfaces as `ElaborationValueError`.
-    Value { message: String, expr: Option<Expr> },
+    InvalidValue { message: String, expr: Option<Expr> },
     /// Unification failure judged by the elaborator as a type mismatch;
     /// surfaces as `ElaborationValueError`.
     TypeMismatch(Box<TypeMismatchError>),
@@ -228,16 +231,16 @@ pub enum ElaborationError {
     NotASort { expr: Expr, inferred_type: Expr },
     /// Failure judged by the kernel, wrapped unchanged; surfaces as the
     /// parent `ElaborationError` with the kernel exception as `__cause__`.
-    Kernel(Box<KernelError>),
+    KernelError(Box<KernelError>),
 }
 
 impl ElaborationError {
-    pub fn state(message: String) -> Self {
-        Self::State(StateError::proof_state(message))
+    pub fn invalid_proof_state(message: String) -> Self {
+        Self::StateError(StateError::invalid_proof_state(message))
     }
 
-    pub fn value(message: String, expr: Option<Expr>) -> Self {
-        Self::Value { message, expr }
+    pub fn invalid_value(message: String, expr: Option<Expr>) -> Self {
+        Self::InvalidValue { message, expr }
     }
 
     pub fn type_mismatch(expected: Expr, actual: Expr, context_expr: Option<Expr>) -> Self {
@@ -251,24 +254,24 @@ impl ElaborationError {
     /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
     pub const fn category(&self) -> ErrorCategory {
         match self {
-            Self::State(_) => ErrorCategory::ElaborationState,
-            Self::Value { .. }
+            Self::StateError(_) => ErrorCategory::ElaborationStateError,
+            Self::InvalidValue { .. }
             | Self::TypeMismatch(_)
             | Self::UnknownFVar { .. }
-            | Self::NotASort { .. } => ErrorCategory::ElaborationValue,
-            Self::Kernel(_) => ErrorCategory::Elaboration,
+            | Self::NotASort { .. } => ErrorCategory::ElaborationValueError,
+            Self::KernelError(_) => ErrorCategory::ElaborationError,
         }
     }
 }
 
 impl From<KernelError> for ElaborationError {
     fn from(err: KernelError) -> Self {
-        Self::Kernel(Box::new(err))
+        Self::KernelError(Box::new(err))
     }
 }
 
 impl From<StateError> for ElaborationError {
     fn from(err: StateError) -> Self {
-        Self::State(err)
+        Self::StateError(err)
     }
 }

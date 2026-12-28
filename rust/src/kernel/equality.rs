@@ -478,7 +478,7 @@ pub(crate) fn instantiate_univ_level(
     args: &[UnivLevel],
 ) -> Result<Expr, KernelError> {
     if params.len() != args.len() {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "params length ({}) must match args length ({})",
                 params.len(),
@@ -489,7 +489,7 @@ pub(crate) fn instantiate_univ_level(
     }
     for (param, arg) in params.iter().zip(args) {
         if is_zero_univ_level(arg) {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "universe parameter '{param}' cannot be instantiated with level {arg}: parameters range over levels >= 1"
                 ),

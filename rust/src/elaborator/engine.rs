@@ -27,7 +27,7 @@ pub fn create_initial_snapshot(
 ) -> Result<Snapshot, ElaborationError> {
     let empty_snapshot = Snapshot::new(HashMap::new(), vec![]);
     if !collect_open_mvar_ids(&statement, &empty_snapshot)?.is_empty() {
-        return Err(ElaborationError::value(
+        return Err(ElaborationError::invalid_value(
             "Initial goal statement cannot contain metavariables.".to_string(),
             Some(statement),
         ));
@@ -48,13 +48,13 @@ pub fn close_goal(
     assignment: Expr,
     env: &Environment,
 ) -> Result<Snapshot, ElaborationError> {
-    let current_goal = snapshot
-        .current_goal()
-        .ok_or_else(|| ElaborationError::state("No active goal to close.".to_string()))?;
+    let current_goal = snapshot.current_goal().ok_or_else(|| {
+        ElaborationError::invalid_proof_state("No active goal to close.".to_string())
+    })?;
 
     let open_mvars = collect_open_mvar_ids(&assignment, snapshot)?;
     if !open_mvars.is_empty() {
-        return Err(ElaborationError::value(
+        return Err(ElaborationError::invalid_value(
             format!(
                 "Cannot close goal with unresolved metavariables: {open_mvars:?}. Use refine_goal instead."
             ),
@@ -89,21 +89,21 @@ pub fn refine_goal(
     subgoals: Vec<Goal>,
     env: &Environment,
 ) -> Result<Snapshot, ElaborationError> {
-    let current_goal = snapshot
-        .current_goal()
-        .ok_or_else(|| ElaborationError::state("No active goal to refine.".to_string()))?;
+    let current_goal = snapshot.current_goal().ok_or_else(|| {
+        ElaborationError::invalid_proof_state("No active goal to refine.".to_string())
+    })?;
 
     // 1. Validate subgoal freshness before registering.
     let mut seen_subgoal_ids = HashSet::with_capacity(subgoals.len());
     for sg in &subgoals {
         if snapshot.goals.contains_key(&sg.id) {
-            return Err(ElaborationError::state(format!(
+            return Err(ElaborationError::invalid_proof_state(format!(
                 "Meta-variable ?{} is already registered in the proof state.",
                 sg.id
             )));
         }
         if !seen_subgoal_ids.insert(sg.id.clone()) {
-            return Err(ElaborationError::state(format!(
+            return Err(ElaborationError::invalid_proof_state(format!(
                 "Duplicate subgoal ID '?{}' provided to refine_goal.",
                 sg.id
             )));
@@ -116,7 +116,7 @@ pub fn refine_goal(
     let active_mvar_set: HashSet<String> = active_mvar_ids.iter().cloned().collect();
     let subgoal_set: HashSet<String> = subgoal_ids.iter().cloned().collect();
     if active_mvar_set != subgoal_set {
-        return Err(ElaborationError::value(
+        return Err(ElaborationError::invalid_value(
             format!(
                 "Subgoal mismatch with assignment expressions.\n  Expected from assignment (in order): {active_mvar_ids:?}\n  Provided subgoals:                   {subgoal_ids:?}"
             ),
@@ -177,9 +177,9 @@ pub fn change(
     hypothesis_updates: &[(String, Expr)],
     env: &Environment,
 ) -> Result<Snapshot, ElaborationError> {
-    let current_goal = snapshot
-        .current_goal()
-        .ok_or_else(|| ElaborationError::state("No active goal to change.".to_string()))?;
+    let current_goal = snapshot.current_goal().ok_or_else(|| {
+        ElaborationError::invalid_proof_state("No active goal to change.".to_string())
+    })?;
 
     if new_statement.is_none() && hypothesis_updates.is_empty() {
         return Ok(snapshot.clone());
@@ -192,7 +192,7 @@ pub fn change(
     // 1. Validate and apply each hypothesis type replacement.
     for (hyp_name, new_ty) in hypothesis_updates {
         if !seen_hyp_names.insert(hyp_name.as_str()) {
-            return Err(ElaborationError::value(
+            return Err(ElaborationError::invalid_value(
                 format!("Duplicate hypothesis '{hyp_name}' in change updates."),
                 Some(new_ty.clone()),
             ));
@@ -202,7 +202,7 @@ pub fn change(
             .iter()
             .rposition(|binding| binding.value.is_none() && binding.name == *hyp_name)
             .ok_or_else(|| {
-                ElaborationError::value(
+                ElaborationError::invalid_value(
                     format!("change failed: Unknown hypothesis '{hyp_name}'."),
                     Some(new_ty.clone()),
                 )
@@ -300,10 +300,9 @@ fn infer_in_goal(
 ) -> Result<Arc<Expr>, ElaborationError> {
     let mut scope = InferScope::new(local_context);
     infer_arc_with_mvar(&Arc::new(expr.clone()), env, &mut scope, &mut |mvar_id| {
-        let goal = snapshot
-            .goals
-            .get(mvar_id)
-            .ok_or_else(|| ElaborationError::state(format!("Unknown metavariable '?{mvar_id}'")))?;
+        let goal = snapshot.goals.get(mvar_id).ok_or_else(|| {
+            ElaborationError::invalid_proof_state(format!("Unknown metavariable '?{mvar_id}'"))
+        })?;
         instantiate_mvars_arc(&Arc::new(goal.statement.clone()), snapshot)
     })
 }

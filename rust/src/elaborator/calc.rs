@@ -126,7 +126,7 @@ fn instantiate_mvars_inner(
                 .and_then(|goal| goal.assignment.as_ref())
             {
                 if !visited.insert(m.id.clone()) {
-                    return Err(ElaborationError::state(format!(
+                    return Err(ElaborationError::invalid_proof_state(format!(
                         "Cyclic metavariable assignment detected for '?{}'",
                         m.id
                     )));
@@ -492,7 +492,7 @@ pub fn infer(
     let mut scope = InferScope::new(local_context);
     let mut resolve_goal = |mvar_id: &str| -> Result<Arc<Expr>, ElaborationError> {
         let goal = snapshot.goals.get(mvar_id).ok_or_else(|| {
-            ElaborationError::state(format!("Unknown goal/metavariable '?{mvar_id}'"))
+            ElaborationError::invalid_proof_state(format!("Unknown goal/metavariable '?{mvar_id}'"))
         })?;
         instantiate_mvars_arc(&Arc::new(goal.statement.clone()), snapshot)
     };

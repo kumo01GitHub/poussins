@@ -68,7 +68,7 @@ struct TransactionNode {
 }
 
 fn transaction_error(transaction_id: Option<u64>, reason: &str, message: String) -> StateError {
-    StateError::transaction(transaction_id, reason, message)
+    StateError::transaction_error(transaction_id, reason, message)
 }
 
 fn unknown_transaction(transaction_id: u64, action: &str) -> StateError {
@@ -82,7 +82,7 @@ fn unknown_transaction(transaction_id: u64, action: &str) -> StateError {
 }
 
 fn proof_state_error(message: &str) -> StateError {
-    StateError::proof_state(message.to_string())
+    StateError::invalid_proof_state(message.to_string())
 }
 
 /// Claim `node` for the calling thread if unclaimed; reject mutation from

@@ -530,7 +530,17 @@ a domain error in `Result`, the elaborator (`engine`, `calc`,
 kernel-judged failures unchanged inside it, and conversion into Python
 exceptions happens only at the `ProofManager` / error-handler boundary.
 Lock poisoning inside the manager surfaces as `ElaborationStateError`,
-like other invalid proof-manager state. The one deliberate exception is
+like other invalid proof-manager state. Error names correspond across
+layers, with the Python exception name as the canonical form: the Rust
+`ErrorCategory` variants are exactly the Python exception class names
+(`KernelTypeError`, `KernelStateError`, `KernelValueError`,
+`ElaborationError`, `ElaborationStateError`, `ElaborationValueError`,
+`BuilderError`), each domain variant's machine-readable `code` is the
+snake_case form of the variant name (for example variant
+`KernelValueError` has code `kernel_value_error`, variant
+`InvalidProofState` has code `invalid_proof_state`), and generic
+variants are named after their category rather than carrying a separate
+name. The one deliberate exception is
 argument conversion at the Python boundary (`LocalDecl` extraction),
 where a malformed tuple is a builtin `ValueError` and a wrong argument
 type is a builtin `TypeError`, following Python convention. Abandoned

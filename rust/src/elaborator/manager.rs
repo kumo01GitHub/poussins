@@ -24,8 +24,9 @@ use crate::state::snapshot::Snapshot;
 fn read_env(
     env: &Arc<RwLock<Environment>>,
 ) -> PyResult<std::sync::RwLockReadGuard<'_, Environment>> {
-    env.read()
-        .map_err(|_| StateError::proof_state("Environment read lock poisoned".to_string()).into())
+    env.read().map_err(|_| {
+        StateError::invalid_proof_state("Environment read lock poisoned".to_string()).into()
+    })
 }
 
 /// Handle onto a shared [`Session`], driving validated state transitions
@@ -49,9 +50,9 @@ pub struct ProofManager {
 
 impl ProofManager {
     fn lock_session(&self) -> PyResult<std::sync::MutexGuard<'_, Session>> {
-        self.session
-            .lock()
-            .map_err(|_| StateError::proof_state("Session lock poisoned".to_string()).into())
+        self.session.lock().map_err(|_| {
+            StateError::invalid_proof_state("Session lock poisoned".to_string()).into()
+        })
     }
 
     /// Snapshot this handle currently sees: its transaction node's working
@@ -59,7 +60,7 @@ impl ProofManager {
     pub(crate) fn current_snapshot(&self) -> Result<Snapshot, StateError> {
         self.session
             .lock()
-            .map_err(|_| StateError::proof_state("Session lock poisoned".to_string()))?
+            .map_err(|_| StateError::invalid_proof_state("Session lock poisoned".to_string()))?
             .snapshot_for(self.current_transaction_id)
     }
 
@@ -73,7 +74,7 @@ impl ProofManager {
                 Ok(())
             }
             Some(owner) if owner == current => Ok(()),
-            Some(_) => Err(StateError::transaction(
+            Some(_) => Err(StateError::transaction_error(
                 self.current_transaction_id,
                 "handle_bound_to_another_thread",
                 "ProofManager handle is bound to another thread; clone it for parallel use."
@@ -85,7 +86,7 @@ impl ProofManager {
 
     fn build_term_from_snapshot(&self, snapshot: &Snapshot) -> PyResult<Expr> {
         if !snapshot.is_closed() {
-            return Err(StateError::proof_state(
+            return Err(StateError::invalid_proof_state(
                 "Proof is not complete yet: active goals remain.".to_string(),
             )
             .into());
@@ -93,21 +94,22 @@ impl ProofManager {
         let initial_snapshot = self
             .session
             .lock()
-            .map_err(|_| StateError::proof_state("Session lock poisoned".to_string()))?
+            .map_err(|_| StateError::invalid_proof_state("Session lock poisoned".to_string()))?
             .initial_snapshot();
         let Some(root_id) = initial_snapshot.goal_queue.first() else {
-            return Err(
-                StateError::proof_state("Proof snapshot has no initial goal.".to_string()).into(),
-            );
+            return Err(StateError::invalid_proof_state(
+                "Proof snapshot has no initial goal.".to_string(),
+            )
+            .into());
         };
         let Some(root_goal) = snapshot.goals.get(root_id) else {
-            return Err(StateError::proof_state(format!(
+            return Err(StateError::invalid_proof_state(format!(
                 "Initial goal '?{root_id}' is missing from snapshot."
             ))
             .into());
         };
         let Some(assignment) = &root_goal.assignment else {
-            return Err(StateError::proof_state(
+            return Err(StateError::invalid_proof_state(
                 "Proof is not complete yet: initial goal is unassigned.".to_string(),
             )
             .into());
@@ -116,7 +118,7 @@ impl ProofManager {
         let term = Arc::try_unwrap(instantiated).unwrap_or_else(|a| (*a).clone());
         {
             let env = self.env.read().map_err(|_| {
-                StateError::proof_state("Environment read lock poisoned".to_string())
+                StateError::invalid_proof_state("Environment read lock poisoned".to_string())
             })?;
             let inferred = Arc::new(infer(&term, &env, &[]).map_err(ElaborationError::from)?);
             let expected = Arc::new(root_goal.statement.clone());

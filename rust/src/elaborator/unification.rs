@@ -144,7 +144,7 @@ fn assign_goal(
     let rhs_inst = Arc::try_unwrap(instantiate_mvars_arc(&Arc::new(rhs.clone()), snapshot)?)
         .unwrap_or_else(|a| (*a).clone());
     let Some(goal) = snapshot.goals.get(goal_id).cloned() else {
-        return Err(ElaborationError::state(format!(
+        return Err(ElaborationError::invalid_proof_state(format!(
             "Unknown goal '?{goal_id}' during unification"
         )));
     };
@@ -195,7 +195,7 @@ fn occurs_inner(
                 && let Some(assigned) = &goal.assignment
             {
                 if !visited.insert(m.id.clone()) {
-                    return Err(ElaborationError::state(format!(
+                    return Err(ElaborationError::invalid_proof_state(format!(
                         "Cyclic goal assignment detected for '?{}'",
                         m.id
                     )));

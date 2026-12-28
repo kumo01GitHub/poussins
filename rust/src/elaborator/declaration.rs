@@ -461,7 +461,7 @@ fn check_supports_large_elimination(
     let (_, ctor_ty) = &constructors[0];
     let (ctor_binders, target) = open_pi_telescope(ctor_ty, env)?;
     if ctor_binders.len() < num_params {
-        return Err(KernelError::InvalidValue {
+        return Err(KernelError::KernelValueError {
             message: format!(
                 "Constructor for '{}' has {} binders, fewer than num_params={}.",
                 ind_name,
@@ -555,7 +555,7 @@ fn build_recursor_info(
     for ctor in ctors {
         let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env)?;
         if ctor_binders.len() < num_params {
-            return Err(KernelError::InvalidValue {
+            return Err(KernelError::KernelValueError {
                 message: format!(
                     "Constructor '{}' has {} binders, fewer than num_params={}.",
                     ctor.name,

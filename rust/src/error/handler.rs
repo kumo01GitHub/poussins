@@ -113,13 +113,13 @@ impl From<DomainKernelError> for PyErr {
 fn build_py_err(py: Python<'_>, err: DomainKernelError) -> PyErr {
     let message = format_message(&err);
     let cls = match err.category() {
-        ErrorCategory::KernelType => py.get_type::<KernelTypeError>(),
-        ErrorCategory::KernelState => py.get_type::<KernelStateError>(),
-        ErrorCategory::KernelValue => py.get_type::<KernelValueError>(),
-        ErrorCategory::Elaboration => py.get_type::<ElaborationError>(),
-        ErrorCategory::ElaborationState => py.get_type::<ElaborationStateError>(),
-        ErrorCategory::ElaborationValue => py.get_type::<ElaborationValueError>(),
-        ErrorCategory::Builder => py.get_type::<BuilderError>(),
+        ErrorCategory::KernelTypeError => py.get_type::<KernelTypeError>(),
+        ErrorCategory::KernelStateError => py.get_type::<KernelStateError>(),
+        ErrorCategory::KernelValueError => py.get_type::<KernelValueError>(),
+        ErrorCategory::ElaborationError => py.get_type::<ElaborationError>(),
+        ErrorCategory::ElaborationStateError => py.get_type::<ElaborationStateError>(),
+        ErrorCategory::ElaborationValueError => py.get_type::<ElaborationValueError>(),
+        ErrorCategory::BuilderError => py.get_type::<BuilderError>(),
     };
 
     let Ok(exc_inst) = cls.call1((message.clone(),)) else {
@@ -148,8 +148,8 @@ fn error_code(err: &DomainKernelError) -> &'static str {
         DomainKernelError::UnknownFVar { .. } => "unknown_fvar",
         DomainKernelError::UnknownConstant { .. } => "unknown_constant",
         DomainKernelError::InvalidUniverseArity { .. } => "invalid_universe_arity",
-        DomainKernelError::InvalidValue { .. } => "invalid_value",
-        DomainKernelError::BuilderFailure { .. } => "builder_failure",
+        DomainKernelError::KernelValueError { .. } => "kernel_value_error",
+        DomainKernelError::BuilderError { .. } => "builder_error",
     }
 }
 
@@ -202,8 +202,10 @@ fn format_message(err: &DomainKernelError) -> String {
         } => {
             format!("Invalid universe level count for '{name}': expected {expected}, got {actual}")
         }
-        DomainKernelError::InvalidValue { message, .. } => format!("Invalid value: {message}"),
-        DomainKernelError::BuilderFailure { message, target } => match target {
+        DomainKernelError::KernelValueError { message, .. } => {
+            format!("Kernel value error: {message}")
+        }
+        DomainKernelError::BuilderError { message, target } => match target {
             Some(t) => format!("Builder error for '{t}': {message}"),
             None => format!("Builder error: {message}"),
         },
@@ -269,10 +271,10 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
             let _ = exc.setattr("expected", *expected);
             let _ = exc.setattr("actual", *actual);
         }
-        DomainKernelError::InvalidValue { expr, .. } => {
+        DomainKernelError::KernelValueError { expr, .. } => {
             let _ = exc.setattr("expr", expr.clone());
         }
-        DomainKernelError::BuilderFailure { target, .. } => {
+        DomainKernelError::BuilderError { target, .. } => {
             let _ = exc.setattr("name", target.as_deref());
         }
     }
@@ -286,7 +288,7 @@ impl From<StateError> for PyErr {
 
 fn build_state_py_err(py: Python<'_>, err: StateError) -> PyErr {
     let (message, code) = match &err {
-        StateError::Transaction {
+        StateError::TransactionError {
             transaction_id,
             reason,
             message,
@@ -310,7 +312,7 @@ fn build_state_py_err(py: Python<'_>, err: StateError) -> PyErr {
     };
     let _ = exc_inst.setattr("code", code);
     match &err {
-        StateError::Transaction {
+        StateError::TransactionError {
             transaction_id,
             reason,
             ..
@@ -335,7 +337,7 @@ fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyEr
     // A kernel-judged failure is only wrapped: it surfaces as the parent
     // `ElaborationError` (no State/Value child), with the original kernel
     // exception chained as `__cause__` so the traceback keeps both.
-    if let DomainElaborationError::Kernel(kernel) = &err {
+    if let DomainElaborationError::KernelError(kernel) = &err {
         let cause = build_py_err(py, (**kernel).clone());
         let message = format_message(kernel);
         let cls = py.get_type::<ElaborationError>();
@@ -348,9 +350,9 @@ fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyEr
         return PyErr::from_value(exc_inst);
     }
     let (message, code) = match &err {
-        DomainElaborationError::State(state) => return build_state_py_err(py, state.clone()),
-        DomainElaborationError::Kernel(_) => unreachable!("handled above"),
-        DomainElaborationError::Value { message, .. } => {
+        DomainElaborationError::StateError(state) => return build_state_py_err(py, state.clone()),
+        DomainElaborationError::KernelError(_) => unreachable!("handled above"),
+        DomainElaborationError::InvalidValue { message, .. } => {
             (format!("Invalid value: {message}"), "invalid_value")
         }
         DomainElaborationError::TypeMismatch(details) => (
@@ -373,8 +375,8 @@ fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyEr
     };
     let _ = exc_inst.setattr("code", code);
     match &err {
-        DomainElaborationError::State(_) | DomainElaborationError::Kernel(_) => {}
-        DomainElaborationError::Value { expr, .. } => {
+        DomainElaborationError::StateError(_) | DomainElaborationError::KernelError(_) => {}
+        DomainElaborationError::InvalidValue { expr, .. } => {
             let _ = exc_inst.setattr("expr", expr.clone());
         }
         DomainElaborationError::TypeMismatch(details) => {

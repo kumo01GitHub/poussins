@@ -66,7 +66,7 @@ fn bundle(name: &str) -> Option<Vec<BundleEntry>> {
 }
 
 fn conflict(name: &str) -> KernelError {
-    KernelError::BuilderFailure {
+    KernelError::BuilderError {
         message: format!(
             "primitive bundle declaration '{name}' conflicts with the existing declaration of the same \
              name; primitive bundles do not overwrite or upgrade existing declarations"
@@ -132,7 +132,7 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
 /// structurally separate from specs.
 fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), KernelError> {
     let Some(entries) = bundle(name) else {
-        return Err(KernelError::BuilderFailure {
+        return Err(KernelError::BuilderError {
             message: format!("unknown primitive bundle '{name}'; it is not supported"),
             target: Some(name.to_string()),
         });
