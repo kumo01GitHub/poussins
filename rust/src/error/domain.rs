@@ -83,20 +83,6 @@ pub enum KernelError {
         name: String,
         goal_id: Option<String>,
     },
-    InvalidProofState {
-        message: String,
-        goal_id: Option<String>,
-    },
-
-    // ElaborationStateError family: session transaction
-    // tree failures. The session is not part of the kernel, so these must
-    // not surface as kernel errors.
-    TransactionFailure {
-        transaction_id: Option<u64>,
-        reason: String,
-        message: String,
-    },
-
     // KernelValueError family
     UnboundBVar {
         idx: usize,
@@ -134,21 +120,6 @@ impl KernelError {
         }))
     }
 
-    pub fn transaction_failure(transaction_id: Option<u64>, reason: &str, message: String) -> Self {
-        Self::TransactionFailure {
-            transaction_id,
-            reason: reason.to_string(),
-            message,
-        }
-    }
-
-    pub fn proof_state_failure(message: String) -> Self {
-        Self::InvalidProofState {
-            message,
-            goal_id: None,
-        }
-    }
-
     /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
     pub const fn category(&self) -> ErrorCategory {
         match self {
@@ -167,12 +138,6 @@ impl KernelError {
             | Self::HypothesisNotFound { .. }
             | Self::DuplicateHypothesis { .. } => ErrorCategory::KernelState,
 
-            Self::TransactionFailure { .. } => ErrorCategory::ElaborationState,
-
-            // Proof state is owned by the session / proof manager, not the
-            // kernel, so it surfaces under ElaborationError.
-            Self::InvalidProofState { .. } => ErrorCategory::ElaborationState,
-
             Self::UnboundBVar { .. }
             | Self::UnknownFVar { .. }
             | Self::UnknownConstant { .. }
@@ -180,6 +145,56 @@ impl KernelError {
             | Self::InvalidValue { .. } => ErrorCategory::KernelValue,
 
             Self::BuilderFailure { .. } => ErrorCategory::Builder,
+        }
+    }
+}
+
+/// Domain error of the state layer: proof-session transaction failures and
+/// invalid proof-session / proof-manager state.
+///
+/// The state layer (`Session`) returns this type in `Result` and never
+/// raises Python exceptions itself. Conversion into the Python
+/// `ElaborationStateError` exception class happens only
+/// at the elaboration-layer boundary (`ProofManager`), through
+/// `crate::error::handler`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StateError {
+    /// A transaction operation failed; surfaces as `ElaborationStateError`.
+    Transaction {
+        transaction_id: Option<u64>,
+        reason: String,
+        message: String,
+    },
+    /// The proof session / manager state is invalid; surfaces as
+    /// `ElaborationStateError`.
+    InvalidProofState {
+        message: String,
+        goal_id: Option<String>,
+    },
+}
+
+impl StateError {
+    pub fn transaction(transaction_id: Option<u64>, reason: &str, message: String) -> Self {
+        Self::Transaction {
+            transaction_id,
+            reason: reason.to_string(),
+            message,
+        }
+    }
+
+    pub fn proof_state(message: String) -> Self {
+        Self::InvalidProofState {
+            message,
+            goal_id: None,
+        }
+    }
+
+    /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
+    pub const fn category(&self) -> ErrorCategory {
+        match self {
+            Self::Transaction { .. } | Self::InvalidProofState { .. } => {
+                ErrorCategory::ElaborationState
+            }
         }
     }
 }

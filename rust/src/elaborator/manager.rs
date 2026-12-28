@@ -15,7 +15,7 @@ use crate::elaborator::engine::{
     create_initial_snapshot as engine_create_initial_snapshot, refine_goal as engine_refine_goal,
 };
 use crate::environment::environment::{Environment, PyEnvironment};
-use crate::error::KernelError;
+use crate::error::{KernelError, StateDomainError};
 use crate::kernel::equality::is_def_eq_arc;
 use crate::kernel::inference::infer;
 use crate::state::goal::Goal;
@@ -68,10 +68,10 @@ impl ProofManager {
 
     /// Snapshot this handle currently sees: its transaction node's working
     /// snapshot, or the current history state outside any transaction.
-    pub(crate) fn current_snapshot(&self) -> Result<Snapshot, KernelError> {
+    pub(crate) fn current_snapshot(&self) -> Result<Snapshot, StateDomainError> {
         self.session
             .lock()
-            .map_err(|_| KernelError::proof_state_failure("Session lock poisoned".to_string()))?
+            .map_err(|_| StateDomainError::proof_state("Session lock poisoned".to_string()))?
             .snapshot_for(self.current_transaction_id)
     }
 
@@ -85,7 +85,7 @@ impl ProofManager {
                 Ok(())
             }
             Some(owner) if owner == current => Ok(()),
-            Some(_) => Err(KernelError::transaction_failure(
+            Some(_) => Err(StateDomainError::transaction(
                 self.current_transaction_id,
                 "handle_bound_to_another_thread",
                 "ProofManager handle is bound to another thread; clone it for parallel use."
@@ -101,39 +101,43 @@ impl ProofManager {
         Arc::clone(&self.env)
     }
 
-    fn build_term_from_snapshot(&self, snapshot: &Snapshot) -> Result<Expr, KernelError> {
+    fn build_term_from_snapshot(&self, snapshot: &Snapshot) -> PyResult<Expr> {
         if !snapshot.is_closed() {
-            return Err(KernelError::proof_state_failure(
+            return Err(StateDomainError::proof_state(
                 "Proof is not complete yet: active goals remain.".to_string(),
-            ));
+            )
+            .into());
         }
         let initial_snapshot = self
             .session
             .lock()
-            .map_err(|_| KernelError::proof_state_failure("Session lock poisoned".to_string()))?
+            .map_err(|_| StateDomainError::proof_state("Session lock poisoned".to_string()))?
             .initial_snapshot();
         let Some(root_id) = initial_snapshot.goal_queue.first() else {
-            return Err(KernelError::proof_state_failure(
+            return Err(StateDomainError::proof_state(
                 "Proof snapshot has no initial goal.".to_string(),
-            ));
+            )
+            .into());
         };
         let Some(root_goal) = snapshot.goals.get(root_id) else {
-            return Err(KernelError::proof_state_failure(format!(
+            return Err(StateDomainError::proof_state(format!(
                 "Initial goal '?{root_id}' is missing from snapshot."
-            )));
+            ))
+            .into());
         };
         let Some(assignment) = &root_goal.assignment else {
-            return Err(KernelError::proof_state_failure(
+            return Err(StateDomainError::proof_state(
                 "Proof is not complete yet: initial goal is unassigned.".to_string(),
-            ));
+            )
+            .into());
         };
         let instantiated = instantiate_mvars_arc(&Arc::new(assignment.clone()), snapshot)?;
         let term = Arc::try_unwrap(instantiated).unwrap_or_else(|a| (*a).clone());
         {
-            let env = self.env.read().map_err(|_| KernelError::InvalidValue {
-                message: "Environment read lock poisoned".to_string(),
-                expr: None,
-            })?;
+            let env = self
+                .env
+                .read()
+                .map_err(|_| PyRuntimeError::new_err("Environment read lock poisoned"))?;
             let inferred = Arc::new(infer(&term, &env, &[])?);
             let expected = Arc::new(root_goal.statement.clone());
             if !is_def_eq_arc(Arc::clone(&inferred), expected, &env, &[]) {
@@ -141,13 +145,14 @@ impl ProofManager {
                     root_goal.statement.clone(),
                     (*inferred).clone(),
                     Some(term),
-                ));
+                )
+                .into());
             }
         }
         Ok(term)
     }
 
-    fn validate_completed_snapshot(&self, snapshot: &Snapshot) -> Result<(), KernelError> {
+    fn validate_completed_snapshot(&self, snapshot: &Snapshot) -> PyResult<()> {
         if snapshot.is_closed() {
             self.build_term_from_snapshot(snapshot)?;
         }
@@ -155,7 +160,7 @@ impl ProofManager {
     }
 
     /// Reconstruct and revalidate the current proof term.
-    pub fn build_current_term(&self) -> Result<Expr, KernelError> {
+    pub fn build_current_term(&self) -> PyResult<Expr> {
         self.build_term_from_snapshot(&self.current_snapshot()?)
     }
 }

@@ -22,7 +22,9 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::prelude::*;
 
-use crate::error::domain::{ErrorCategory, KernelError as DomainKernelError};
+use crate::error::domain::{
+    ErrorCategory, KernelError as DomainKernelError, StateError as DomainStateError,
+};
 
 create_exception!(
     poussins._core,
@@ -58,7 +60,7 @@ create_exception!(
     poussins._core,
     ElaborationError,
     CoreError,
-    "Base exception for elaboration and proof-state errors outside the kernel."
+    "Base exception for elaboration-layer errors outside the kernel."
 );
 create_exception!(
     poussins._core,
@@ -130,8 +132,6 @@ fn error_code(err: &DomainKernelError) -> &'static str {
         DomainKernelError::UnassignedMVar { .. } => "unassigned_mvar",
         DomainKernelError::HypothesisNotFound { .. } => "hypothesis_not_found",
         DomainKernelError::DuplicateHypothesis { .. } => "duplicate_hypothesis",
-        DomainKernelError::TransactionFailure { .. } => "transaction_error",
-        DomainKernelError::InvalidProofState { .. } => "invalid_proof_state",
         DomainKernelError::UnboundBVar { .. } => "unbound_bvar",
         DomainKernelError::UnknownFVar { .. } => "unknown_fvar",
         DomainKernelError::UnknownConstant { .. } => "unknown_constant",
@@ -183,19 +183,6 @@ fn format_message(err: &DomainKernelError) -> String {
             Some(gid) => format!("Duplicate hypothesis '{name}' in goal {gid}"),
             None => format!("Duplicate hypothesis '{name}'"),
         },
-        DomainKernelError::TransactionFailure {
-            transaction_id,
-            reason,
-            message,
-        } => match transaction_id {
-            Some(id) => {
-                format!("Transaction error (transaction_id={id}, reason={reason}): {message}")
-            }
-            None => format!("Transaction error (reason={reason}): {message}"),
-        },
-        DomainKernelError::InvalidProofState { message, .. } => {
-            format!("Invalid proof state: {message}")
-        }
         DomainKernelError::UnboundBVar { idx, context_len } => {
             format!("Unbound bound variable #{idx} (context length: {context_len})")
         }
@@ -263,17 +250,6 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
             let _ = exc.setattr("name", name.as_str());
             let _ = exc.setattr("goal_id", goal_id.as_deref());
         }
-        DomainKernelError::TransactionFailure {
-            transaction_id,
-            reason,
-            ..
-        } => {
-            let _ = exc.setattr("transaction_id", *transaction_id);
-            let _ = exc.setattr("reason", reason.as_str());
-        }
-        DomainKernelError::InvalidProofState { goal_id, .. } => {
-            let _ = exc.setattr("goal_id", goal_id.as_deref());
-        }
         DomainKernelError::UnboundBVar { idx, context_len } => {
             let _ = exc.setattr("idx", *idx);
             let _ = exc.setattr("context_len", *context_len);
@@ -297,6 +273,53 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
             let _ = exc.setattr("name", target.as_deref());
         }
     }
+}
+
+impl From<DomainStateError> for PyErr {
+    fn from(err: DomainStateError) -> PyErr {
+        Python::attach(|py| build_state_py_err(py, err))
+    }
+}
+
+fn build_state_py_err(py: Python<'_>, err: DomainStateError) -> PyErr {
+    let (message, code) = match &err {
+        DomainStateError::Transaction {
+            transaction_id,
+            reason,
+            message,
+        } => {
+            let message = match transaction_id {
+                Some(id) => {
+                    format!("Transaction error (transaction_id={id}, reason={reason}): {message}")
+                }
+                None => format!("Transaction error (reason={reason}): {message}"),
+            };
+            (message, "transaction_error")
+        }
+        DomainStateError::InvalidProofState { message, .. } => (
+            format!("Invalid proof state: {message}"),
+            "invalid_proof_state",
+        ),
+    };
+    let cls = py.get_type::<ElaborationStateError>();
+    let Ok(exc_inst) = cls.call1((message.clone(),)) else {
+        return PyRuntimeError::new_err(message);
+    };
+    let _ = exc_inst.setattr("code", code);
+    match &err {
+        DomainStateError::Transaction {
+            transaction_id,
+            reason,
+            ..
+        } => {
+            let _ = exc_inst.setattr("transaction_id", *transaction_id);
+            let _ = exc_inst.setattr("reason", reason.as_str());
+        }
+        DomainStateError::InvalidProofState { goal_id, .. } => {
+            let _ = exc_inst.setattr("goal_id", goal_id.as_deref());
+        }
+    }
+    PyErr::from_value(exc_inst)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

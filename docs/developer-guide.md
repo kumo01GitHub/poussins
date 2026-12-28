@@ -479,7 +479,10 @@ errors, not kernel errors: the hierarchy is `CoreError` ->
 `ElaborationError` -> `ElaborationStateError`, beside `KernelError` and
 `BuilderError`. `ElaborationStateError` also covers invalid
 session/proof-manager state such as undoing beyond the initial state or
-extracting a proof term before the proof is complete. Abandoned
+extracting a proof term before the proof is complete. The state layer
+itself never raises Python exceptions: `Session` returns a domain error
+in `Result`, and conversion into `ElaborationStateError`
+happens at the `ProofManager` boundary. Abandoned
 branches therefore block neither `undo()` nor a parent close. Each node
 records its
 owning thread, and transitions or commit/rollback from another thread are

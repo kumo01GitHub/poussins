@@ -25,8 +25,10 @@
 //! are invalid — their parent line is gone or its version has moved — and
 //! are pruned, descendants included, at the next commit or undo, so
 //! abandoned clones are collected there. Operating through a handle left
-//! in a pruned node raises `ElaborationStateError` (under `ElaborationError`),
-//! naming the transaction id and the reason.
+//! in a pruned node is a state-layer domain error naming the transaction
+//! id and the reason; this layer returns it in `Result` and never raises
+//! Python exceptions. Conversion into `ElaborationStateError` happens at
+//! the `ProofManager` boundary.
 //!
 //! Each node records its owning thread once claimed. Transitions, commit,
 //! and rollback from another thread are rejected, so one manager handle
@@ -38,7 +40,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, ThreadId};
 
-use crate::error::KernelError;
+use crate::error::StateDomainError;
 use crate::state::snapshot::Snapshot;
 
 /// Source of per-session identifiers, embedded in transaction ids so an
@@ -65,11 +67,15 @@ struct TransactionNode {
     owner: Option<ThreadId>,
 }
 
-fn transaction_error(transaction_id: Option<u64>, reason: &str, message: String) -> KernelError {
-    KernelError::transaction_failure(transaction_id, reason, message)
+fn transaction_error(
+    transaction_id: Option<u64>,
+    reason: &str,
+    message: String,
+) -> StateDomainError {
+    StateDomainError::transaction(transaction_id, reason, message)
 }
 
-fn unknown_transaction(transaction_id: u64, action: &str) -> KernelError {
+fn unknown_transaction(transaction_id: u64, action: &str) -> StateDomainError {
     transaction_error(
         Some(transaction_id),
         "unknown_or_closed",
@@ -79,8 +85,8 @@ fn unknown_transaction(transaction_id: u64, action: &str) -> KernelError {
     )
 }
 
-fn proof_state_error(message: &str) -> KernelError {
-    KernelError::proof_state_failure(message.to_string())
+fn proof_state_error(message: &str) -> StateDomainError {
+    StateDomainError::proof_state(message.to_string())
 }
 
 /// Claim `node` for the calling thread if unclaimed; reject mutation from
@@ -89,7 +95,7 @@ fn claim_owner(
     node: &mut TransactionNode,
     transaction_id: u64,
     action: &str,
-) -> Result<(), KernelError> {
+) -> Result<(), StateDomainError> {
     let current = thread::current().id();
     match node.owner {
         None => {
@@ -134,7 +140,7 @@ impl Session {
     /// Return the snapshot a handle currently in `transaction_id` sees: the
     /// node's working snapshot, or the current history state outside any
     /// transaction.
-    pub fn snapshot_for(&self, transaction_id: Option<u64>) -> Result<Snapshot, KernelError> {
+    pub fn snapshot_for(&self, transaction_id: Option<u64>) -> Result<Snapshot, StateDomainError> {
         match transaction_id {
             None => self
                 .history
@@ -172,7 +178,7 @@ impl Session {
         &mut self,
         transaction_id: Option<u64>,
         next_snapshot: Snapshot,
-    ) -> Result<(), KernelError> {
+    ) -> Result<(), StateDomainError> {
         match transaction_id {
             None => {
                 self.history.push(next_snapshot);
@@ -200,7 +206,7 @@ impl Session {
     /// With `None` a root node starts from the current history state.
     /// Parallel transactions may begin freely; conflict is detected at
     /// commit, not here.
-    pub fn begin(&mut self, parent_transaction_id: Option<u64>) -> Result<u64, KernelError> {
+    pub fn begin(&mut self, parent_transaction_id: Option<u64>) -> Result<u64, StateDomainError> {
         self.begin_with_owner(parent_transaction_id, Some(thread::current().id()))
     }
 
@@ -211,7 +217,7 @@ impl Session {
     pub fn branch_for_clone(
         &mut self,
         current_transaction_id: Option<u64>,
-    ) -> Result<u64, KernelError> {
+    ) -> Result<u64, StateDomainError> {
         self.begin_with_owner(current_transaction_id, None)
     }
 
@@ -219,7 +225,7 @@ impl Session {
         &mut self,
         parent_transaction_id: Option<u64>,
         owner: Option<ThreadId>,
-    ) -> Result<u64, KernelError> {
+    ) -> Result<u64, StateDomainError> {
         let (working, base_parent_version) = match parent_transaction_id {
             None => (
                 self.history
@@ -259,7 +265,7 @@ impl Session {
         Ok(transaction_id)
     }
 
-    fn ensure_owned(&mut self, transaction_id: u64, action: &str) -> Result<(), KernelError> {
+    fn ensure_owned(&mut self, transaction_id: u64, action: &str) -> Result<(), StateDomainError> {
         let node = self
             .nodes
             .get_mut(&transaction_id)
@@ -304,7 +310,7 @@ impl Session {
     /// is replaced by this node's final state, or, for a root node, one
     /// history entry is appended. A transaction with no transitions changes
     /// nothing.
-    pub fn commit(&mut self, transaction_id: u64) -> Result<Option<u64>, KernelError> {
+    pub fn commit(&mut self, transaction_id: u64) -> Result<Option<u64>, StateDomainError> {
         self.ensure_owned(transaction_id, "commit")?;
         let node = self
             .nodes
@@ -366,7 +372,7 @@ impl Session {
 
     /// Roll back the transaction identified by `transaction_id`, discarding
     /// its working snapshot, and return its parent id.
-    pub fn rollback(&mut self, transaction_id: u64) -> Result<Option<u64>, KernelError> {
+    pub fn rollback(&mut self, transaction_id: u64) -> Result<Option<u64>, StateDomainError> {
         self.ensure_owned(transaction_id, "roll back")?;
         let node = self
             .nodes
@@ -380,7 +386,7 @@ impl Session {
     /// committed history only, and bumping the history version makes every
     /// root branch based on the reverted line conflict at commit. Fails
     /// only at the initial state.
-    pub fn undo(&mut self) -> Result<Snapshot, KernelError> {
+    pub fn undo(&mut self) -> Result<Snapshot, StateDomainError> {
         if self.history.len() > 1 {
             self.history_version = self.history_version.wrapping_add(1);
             let popped = self
