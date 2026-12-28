@@ -20,6 +20,7 @@ pub enum ErrorCategory {
     KernelType,
     KernelState,
     KernelValue,
+    Elaboration,
     ElaborationState,
     ElaborationValue,
     Builder,
@@ -192,19 +193,24 @@ impl StateError {
     }
 }
 
-/// Domain error of the elaboration layer: failures the elaborator itself
-/// judges while driving proof-state transitions in `engine`.
+/// Domain error of the elaboration layer, returned by `engine`, `calc`,
+/// and `unification`.
 ///
-/// Split by what is wrong: `State` when the proof state does not allow the
-/// operation (no active goal, subgoal already registered), `Value` when a
-/// supplied value is invalid (metavariables where none may appear, subgoal
-/// mismatch, out-of-scope free variable, non-sort where a type is required,
-/// unification failure judged as a type mismatch). Failures judged by the
-/// kernel itself stay `KernelError` and pass through unchanged.
+/// The rule is who judged the failure. Failures the elaborator itself
+/// judges split by what is wrong: `State` when the proof state does not
+/// allow the operation (no active goal, subgoal already registered,
+/// cyclic or unknown goal/metavariable), `Value` when a supplied value
+/// is invalid (metavariables where none may appear, subgoal mismatch,
+/// out-of-scope free variable, non-sort where a type is required,
+/// unification failure judged as a type mismatch). A failure the kernel
+/// judged is only wrapped, in `Kernel`, without a State/Value meaning of
+/// its own.
 ///
-/// Conversion into the Python `ElaborationStateError` /
-/// `ElaborationValueError` exception classes happens only at the boundary,
-/// through `crate::error::handler`.
+/// Conversion into Python exceptions happens only at the boundary,
+/// through `crate::error::handler`: `State` surfaces as
+/// `ElaborationStateError`, the value kinds as `ElaborationValueError`,
+/// and `Kernel` as the parent `ElaborationError` itself, with the
+/// original kernel exception chained as `__cause__`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ElaborationError {
     /// Proof-state failure; surfaces as `ElaborationStateError`.
@@ -220,6 +226,9 @@ pub enum ElaborationError {
     /// Expression whose inferred type is not a sort where a type is
     /// required; surfaces as `ElaborationValueError`.
     NotASort { expr: Expr, inferred_type: Expr },
+    /// Failure judged by the kernel, wrapped unchanged; surfaces as the
+    /// parent `ElaborationError` with the kernel exception as `__cause__`.
+    Kernel(Box<KernelError>),
 }
 
 impl ElaborationError {
@@ -247,33 +256,19 @@ impl ElaborationError {
             | Self::TypeMismatch(_)
             | Self::UnknownFVar { .. }
             | Self::NotASort { .. } => ErrorCategory::ElaborationValue,
+            Self::Kernel(_) => ErrorCategory::Elaboration,
         }
     }
 }
 
-/// Error returned by elaborator state transitions (`engine`): either a
-/// failure the kernel judged (`KernelError`, passed through unchanged) or a
-/// failure the elaborator judged itself (`ElaborationError`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum EngineError {
-    Kernel(KernelError),
-    Elaboration(ElaborationError),
-}
-
-impl From<KernelError> for EngineError {
+impl From<KernelError> for ElaborationError {
     fn from(err: KernelError) -> Self {
-        Self::Kernel(err)
+        Self::Kernel(Box::new(err))
     }
 }
 
-impl From<ElaborationError> for EngineError {
-    fn from(err: ElaborationError) -> Self {
-        Self::Elaboration(err)
-    }
-}
-
-impl From<StateError> for EngineError {
+impl From<StateError> for ElaborationError {
     fn from(err: StateError) -> Self {
-        Self::Elaboration(ElaborationError::State(err))
+        Self::State(err)
     }
 }

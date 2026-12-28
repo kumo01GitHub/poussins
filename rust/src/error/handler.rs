@@ -24,8 +24,8 @@ use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::prelude::*;
 
 use crate::error::domain::{
-    ElaborationError as DomainElaborationError, EngineError, ErrorCategory,
-    KernelError as DomainKernelError, StateError,
+    ElaborationError as DomainElaborationError, ErrorCategory, KernelError as DomainKernelError,
+    StateError,
 };
 
 create_exception!(
@@ -116,6 +116,7 @@ fn build_py_err(py: Python<'_>, err: DomainKernelError) -> PyErr {
         ErrorCategory::KernelType => py.get_type::<KernelTypeError>(),
         ErrorCategory::KernelState => py.get_type::<KernelStateError>(),
         ErrorCategory::KernelValue => py.get_type::<KernelValueError>(),
+        ErrorCategory::Elaboration => py.get_type::<ElaborationError>(),
         ErrorCategory::ElaborationState => py.get_type::<ElaborationStateError>(),
         ErrorCategory::ElaborationValue => py.get_type::<ElaborationValueError>(),
         ErrorCategory::Builder => py.get_type::<BuilderError>(),
@@ -331,8 +332,24 @@ impl From<DomainElaborationError> for PyErr {
 }
 
 fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyErr {
+    // A kernel-judged failure is only wrapped: it surfaces as the parent
+    // `ElaborationError` (no State/Value child), with the original kernel
+    // exception chained as `__cause__` so the traceback keeps both.
+    if let DomainElaborationError::Kernel(kernel) = &err {
+        let cause = build_py_err(py, (**kernel).clone());
+        let message = format_message(kernel);
+        let cls = py.get_type::<ElaborationError>();
+        let Ok(exc_inst) = cls.call1((message.clone(),)) else {
+            return PyRuntimeError::new_err(message);
+        };
+        let _ = exc_inst.setattr("code", error_code(kernel));
+        let _ = exc_inst.setattr("__cause__", cause.value(py));
+        let _ = exc_inst.setattr("__suppress_context__", true);
+        return PyErr::from_value(exc_inst);
+    }
     let (message, code) = match &err {
         DomainElaborationError::State(state) => return build_state_py_err(py, state.clone()),
+        DomainElaborationError::Kernel(_) => unreachable!("handled above"),
         DomainElaborationError::Value { message, .. } => {
             (format!("Invalid value: {message}"), "invalid_value")
         }
@@ -356,7 +373,7 @@ fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyEr
     };
     let _ = exc_inst.setattr("code", code);
     match &err {
-        DomainElaborationError::State(_) => {}
+        DomainElaborationError::State(_) | DomainElaborationError::Kernel(_) => {}
         DomainElaborationError::Value { expr, .. } => {
             let _ = exc_inst.setattr("expr", expr.clone());
         }
@@ -377,15 +394,6 @@ fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyEr
         }
     }
     PyErr::from_value(exc_inst)
-}
-
-impl From<EngineError> for PyErr {
-    fn from(err: EngineError) -> PyErr {
-        match err {
-            EngineError::Kernel(kernel) => kernel.into(),
-            EngineError::Elaboration(elaboration) => elaboration.into(),
-        }
-    }
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

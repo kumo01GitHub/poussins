@@ -11,7 +11,7 @@ use crate::ast::expr::Expr;
 use crate::ast::ops::{collect_fvar_names, instantiate_bvar};
 use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::environment::environment::Environment;
-use crate::error::KernelError;
+use crate::error::ElaborationError;
 use crate::kernel::equality::is_def_eq_univ_level;
 use crate::kernel::primitive::prim::{is_def_eq_literal, literal_constructor};
 use crate::state::snapshot::Snapshot;
@@ -20,13 +20,13 @@ use crate::state::snapshot::Snapshot;
 /// with any newly solved goal assignments.
 ///
 /// Returns `Ok(true)` if unification succeeded, `Ok(false)` if the expressions
-/// cannot be unified, or `Err(KernelError)` on invalid/cyclic goal state.
+/// cannot be unified, or `Err(ElaborationError)` on invalid/cyclic goal state.
 pub fn unify(
     lhs: &Expr,
     rhs: &Expr,
     env: &Environment,
     snapshot: &mut Snapshot,
-) -> Result<bool, KernelError> {
+) -> Result<bool, ElaborationError> {
     unify_arc(
         &Arc::new(lhs.clone()),
         &Arc::new(rhs.clone()),
@@ -40,7 +40,7 @@ pub(crate) fn unify_arc(
     rhs: &Arc<Expr>,
     env: &Environment,
     snapshot: &mut Snapshot,
-) -> Result<bool, KernelError> {
+) -> Result<bool, ElaborationError> {
     let lhs_inst = instantiate_mvars_arc(lhs, snapshot)?;
     let rhs_inst = instantiate_mvars_arc(rhs, snapshot)?;
     if Arc::ptr_eq(&lhs_inst, &rhs_inst) || *lhs_inst == *rhs_inst {
@@ -140,14 +140,13 @@ fn assign_goal(
     rhs: &Expr,
     env: &Environment,
     snapshot: &mut Snapshot,
-) -> Result<bool, KernelError> {
+) -> Result<bool, ElaborationError> {
     let rhs_inst = Arc::try_unwrap(instantiate_mvars_arc(&Arc::new(rhs.clone()), snapshot)?)
         .unwrap_or_else(|a| (*a).clone());
     let Some(goal) = snapshot.goals.get(goal_id).cloned() else {
-        return Err(KernelError::InvalidValue {
-            message: format!("Unknown goal '?{goal_id}' during unification"),
-            expr: Some(rhs_inst),
-        });
+        return Err(ElaborationError::state(format!(
+            "Unknown goal '?{goal_id}' during unification"
+        )));
     };
     if let Some(existing) = &goal.assignment {
         return unify_arc(
@@ -175,7 +174,7 @@ fn occurs_in_goal(
     target_goal_id: &str,
     expr: &Expr,
     snapshot: &Snapshot,
-) -> Result<bool, KernelError> {
+) -> Result<bool, ElaborationError> {
     let mut visited = HashSet::new();
     occurs_inner(target_goal_id, expr, snapshot, &mut visited)
 }
@@ -185,7 +184,7 @@ fn occurs_inner(
     expr: &Expr,
     snapshot: &Snapshot,
     visited: &mut HashSet<String>,
-) -> Result<bool, KernelError> {
+) -> Result<bool, ElaborationError> {
     match expr {
         Expr::BVar(_) | Expr::FVar(_) | Expr::Sort(_) | Expr::Const(_) => Ok(false),
         Expr::MVar(m) => {
@@ -196,10 +195,10 @@ fn occurs_inner(
                 && let Some(assigned) = &goal.assignment
             {
                 if !visited.insert(m.id.clone()) {
-                    return Err(KernelError::InvalidValue {
-                        message: format!("Cyclic goal assignment detected for '?{}'", m.id),
-                        expr: Some(expr.clone()),
-                    });
+                    return Err(ElaborationError::state(format!(
+                        "Cyclic goal assignment detected for '?{}'",
+                        m.id
+                    )));
                 }
                 let found = occurs_inner(target_goal_id, assigned, snapshot, visited);
                 visited.remove(&m.id);

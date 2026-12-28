@@ -510,10 +510,14 @@ transaction id and the reason. Transaction failures are elaboration
 errors, not kernel errors: the hierarchy is `CoreError` ->
 `ElaborationError` -> `ElaborationStateError` / `ElaborationValueError`,
 beside `KernelError` and `BuilderError`. Which layer judged the failure
-decides the name. Failures the kernel judges (type inference, definitional
-equality) stay `KernelError`. Failures the elaborator judges itself split
+decides the name. A failure the kernel judges (type inference, definitional
+equality) is only wrapped by the elaborator: it surfaces as the parent
+`ElaborationError` itself, with no State/Value child, and the original
+`KernelError` chained as `__cause__` so the traceback keeps both.
+Failures the elaborator judges itself split
 by what is wrong: `ElaborationStateError` when the proof state does not
-allow the operation (no active goal, subgoal already registered, undoing
+allow the operation (no active goal, subgoal already registered, cyclic
+or unknown goal/metavariable assignments, undoing
 beyond the initial state, extracting a proof term before the proof is
 complete, transaction conflicts), and `ElaborationValueError` when a
 supplied value is invalid (metavariables where none may appear, subgoal
@@ -521,8 +525,9 @@ mismatch, out-of-scope free variables, a non-sort where a type is
 required, and unification failure judged as a type mismatch, since
 unification returns a boolean and the elaborator turns it into an error).
 The state layer itself never raises Python exceptions: `Session` returns
-a domain error in `Result`, `engine` returns `EngineError` carrying either
-a kernel or an elaboration domain error, and conversion into Python
+a domain error in `Result`, the elaborator (`engine`, `calc`,
+`unification`) returns its domain `ElaborationError` alone, wrapping
+kernel-judged failures unchanged inside it, and conversion into Python
 exceptions happens only at the `ProofManager` / error-handler boundary.
 Lock poisoning inside the manager surfaces as `ElaborationStateError`,
 like other invalid proof-manager state. The one deliberate exception is

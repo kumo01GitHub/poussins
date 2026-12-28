@@ -1,10 +1,11 @@
 //! Pure state-transition engine for the poussins elaborator.
 //!
 //! Operates on immutable input `&Snapshot` values and produces validated next `Snapshot`s
-//! (or `EngineError`), keeping transaction history (`Session`) and PyO3 state (`Manager`)
-//! strictly decoupled. Failures the kernel judges pass through as
-//! `EngineError::Kernel`; failures judged here are `ElaborationError`,
-//! split into proof-state (`State`) and supplied-value (`Value`) kinds.
+//! (or `ElaborationError`), keeping transaction history (`Session`) and PyO3 state
+//! (`Manager`) strictly decoupled. The rule is who judged the failure: failures
+//! judged here split into proof-state (`State`) and supplied-value (`Value`)
+//! kinds; a failure the kernel judged is wrapped unchanged and surfaces as the
+//! parent `ElaborationError` with the kernel exception as `__cause__`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use crate::ast::ops::{collect_fvar_names, collect_mvar_ids};
 use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::elaborator::unification::unify_arc;
 use crate::environment::environment::Environment;
-use crate::error::{ElaborationError, EngineError, KernelError};
+use crate::error::ElaborationError;
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
@@ -23,14 +24,13 @@ use crate::state::snapshot::Snapshot;
 pub fn create_initial_snapshot(
     statement: Expr,
     env: &Environment,
-) -> Result<Snapshot, EngineError> {
+) -> Result<Snapshot, ElaborationError> {
     let empty_snapshot = Snapshot::new(HashMap::new(), vec![]);
     if !collect_open_mvar_ids(&statement, &empty_snapshot)?.is_empty() {
         return Err(ElaborationError::value(
             "Initial goal statement cannot contain metavariables.".to_string(),
             Some(statement),
-        )
-        .into());
+        ));
     }
 
     ensure_is_type(&statement, &[], env, &empty_snapshot)?;
@@ -47,7 +47,7 @@ pub fn close_goal(
     snapshot: &Snapshot,
     assignment: Expr,
     env: &Environment,
-) -> Result<Snapshot, EngineError> {
+) -> Result<Snapshot, ElaborationError> {
     let current_goal = snapshot
         .current_goal()
         .ok_or_else(|| ElaborationError::state("No active goal to close.".to_string()))?;
@@ -59,8 +59,7 @@ pub fn close_goal(
                 "Cannot close goal with unresolved metavariables: {open_mvars:?}. Use refine_goal instead."
             ),
             Some(assignment),
-        )
-        .into());
+        ));
     }
 
     ensure_in_goal_scope(&assignment, current_goal)?;
@@ -76,8 +75,7 @@ pub fn close_goal(
             current_goal.statement.clone(),
             (*inferred_ty).clone(),
             Some(assignment),
-        )
-        .into());
+        ));
     }
 
     prune_closed_goals(&mut next);
@@ -90,7 +88,7 @@ pub fn refine_goal(
     assignment: Expr,
     subgoals: Vec<Goal>,
     env: &Environment,
-) -> Result<Snapshot, EngineError> {
+) -> Result<Snapshot, ElaborationError> {
     let current_goal = snapshot
         .current_goal()
         .ok_or_else(|| ElaborationError::state("No active goal to refine.".to_string()))?;
@@ -102,15 +100,13 @@ pub fn refine_goal(
             return Err(ElaborationError::state(format!(
                 "Meta-variable ?{} is already registered in the proof state.",
                 sg.id
-            ))
-            .into());
+            )));
         }
         if !seen_subgoal_ids.insert(sg.id.clone()) {
             return Err(ElaborationError::state(format!(
                 "Duplicate subgoal ID '?{}' provided to refine_goal.",
                 sg.id
-            ))
-            .into());
+            )));
         }
     }
 
@@ -125,8 +121,7 @@ pub fn refine_goal(
                 "Subgoal mismatch with assignment expressions.\n  Expected from assignment (in order): {active_mvar_ids:?}\n  Provided subgoals:                   {subgoal_ids:?}"
             ),
             Some(assignment),
-        )
-        .into());
+        ));
     }
 
     // 3. Verify free-variable scope in `current_goal`.
@@ -152,8 +147,7 @@ pub fn refine_goal(
             current_goal.statement.clone(),
             (*inferred_ty).clone(),
             Some(assignment),
-        )
-        .into());
+        ));
     }
 
     // 6. Prepend newly created open subgoals ahead of remaining active goals,
@@ -182,7 +176,7 @@ pub fn change(
     new_statement: Option<Expr>,
     hypothesis_updates: &[(String, Expr)],
     env: &Environment,
-) -> Result<Snapshot, EngineError> {
+) -> Result<Snapshot, ElaborationError> {
     let current_goal = snapshot
         .current_goal()
         .ok_or_else(|| ElaborationError::state("No active goal to change.".to_string()))?;
@@ -201,8 +195,7 @@ pub fn change(
             return Err(ElaborationError::value(
                 format!("Duplicate hypothesis '{hyp_name}' in change updates."),
                 Some(new_ty.clone()),
-            )
-            .into());
+            ));
         }
 
         let hyp_pos = updated_local_context
@@ -225,8 +218,7 @@ pub fn change(
                 (*old_ty_arc).clone(),
                 new_ty.clone(),
                 Some(new_ty.clone()),
-            )
-            .into());
+            ));
         }
 
         updated_local_context[hyp_pos].ty = new_ty.clone();
@@ -243,8 +235,7 @@ pub fn change(
                 current_goal.statement.clone(),
                 stmt,
                 None,
-            )
-            .into());
+            ));
         }
         stmt
     } else {
@@ -284,7 +275,10 @@ fn prune_closed_goals(snapshot: &mut Snapshot) {
     snapshot.goal_queue.retain(|id| !assigned_ids.contains(id));
 }
 
-fn collect_open_mvar_ids(expr: &Expr, snapshot: &Snapshot) -> Result<Vec<String>, KernelError> {
+fn collect_open_mvar_ids(
+    expr: &Expr,
+    snapshot: &Snapshot,
+) -> Result<Vec<String>, ElaborationError> {
     let instantiated = instantiate_mvars_arc(&Arc::new(expr.clone()), snapshot)?;
     Ok(collect_mvar_ids(&instantiated))
 }
@@ -303,16 +297,13 @@ fn infer_in_goal(
     local_context: &[LocalDecl],
     env: &Environment,
     snapshot: &Snapshot,
-) -> Result<Arc<Expr>, KernelError> {
+) -> Result<Arc<Expr>, ElaborationError> {
     let mut scope = InferScope::new(local_context);
     infer_arc_with_mvar(&Arc::new(expr.clone()), env, &mut scope, &mut |mvar_id| {
         let goal = snapshot
             .goals
             .get(mvar_id)
-            .ok_or_else(|| KernelError::InvalidValue {
-                message: format!("Unknown metavariable '?{mvar_id}'"),
-                expr: Some(expr.clone()),
-            })?;
+            .ok_or_else(|| ElaborationError::state(format!("Unknown metavariable '?{mvar_id}'")))?;
         instantiate_mvars_arc(&Arc::new(goal.statement.clone()), snapshot)
     })
 }
@@ -322,15 +313,14 @@ fn ensure_is_type(
     local_context: &[LocalDecl],
     env: &Environment,
     snapshot: &Snapshot,
-) -> Result<(), EngineError> {
+) -> Result<(), ElaborationError> {
     let inferred_sort = infer_in_goal(ty, local_context, env, snapshot)?;
     let reduced = whnf_arc(&inferred_sort, env, snapshot)?;
     if !matches!(*reduced, Expr::Sort(_)) {
         return Err(ElaborationError::NotASort {
             expr: ty.clone(),
             inferred_type: (*reduced).clone(),
-        }
-        .into());
+        });
     }
     Ok(())
 }

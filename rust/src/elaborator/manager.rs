@@ -118,7 +118,7 @@ impl ProofManager {
             let env = self.env.read().map_err(|_| {
                 StateError::proof_state("Environment read lock poisoned".to_string())
             })?;
-            let inferred = Arc::new(infer(&term, &env, &[])?);
+            let inferred = Arc::new(infer(&term, &env, &[]).map_err(ElaborationError::from)?);
             let expected = Arc::new(root_goal.statement.clone());
             if !is_def_eq_arc(Arc::clone(&inferred), expected, &env, &[]) {
                 return Err(ElaborationError::type_mismatch(

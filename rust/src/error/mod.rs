@@ -1,7 +1,7 @@
 pub mod domain;
 pub mod handler;
 
-pub use domain::{ElaborationError, EngineError, ErrorCategory, KernelError, StateError};
+pub use domain::{ElaborationError, ErrorCategory, KernelError, StateError};
 pub use handler::{
     BuilderError, CoreError, ElaborationError as PyElaborationError, ElaborationStateError,
     ElaborationValueError, KernelError as PyKernelError, KernelStateError, KernelTypeError,
