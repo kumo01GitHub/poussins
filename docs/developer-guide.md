@@ -508,13 +508,27 @@ or undo — abandoned clones are collected there. Operating through a
 handle left in a pruned node raises `ElaborationStateError`, naming the
 transaction id and the reason. Transaction failures are elaboration
 errors, not kernel errors: the hierarchy is `CoreError` ->
-`ElaborationError` -> `ElaborationStateError`, beside `KernelError` and
-`BuilderError`. `ElaborationStateError` also covers invalid
-session/proof-manager state such as undoing beyond the initial state or
-extracting a proof term before the proof is complete. The state layer
-itself never raises Python exceptions: `Session` returns a domain error
-in `Result`, and conversion into `ElaborationStateError`
-happens at the `ProofManager` boundary. Abandoned
+`ElaborationError` -> `ElaborationStateError` / `ElaborationValueError`,
+beside `KernelError` and `BuilderError`. Which layer judged the failure
+decides the name. Failures the kernel judges (type inference, definitional
+equality) stay `KernelError`. Failures the elaborator judges itself split
+by what is wrong: `ElaborationStateError` when the proof state does not
+allow the operation (no active goal, subgoal already registered, undoing
+beyond the initial state, extracting a proof term before the proof is
+complete, transaction conflicts), and `ElaborationValueError` when a
+supplied value is invalid (metavariables where none may appear, subgoal
+mismatch, out-of-scope free variables, a non-sort where a type is
+required, and unification failure judged as a type mismatch, since
+unification returns a boolean and the elaborator turns it into an error).
+The state layer itself never raises Python exceptions: `Session` returns
+a domain error in `Result`, `engine` returns `EngineError` carrying either
+a kernel or an elaboration domain error, and conversion into Python
+exceptions happens only at the `ProofManager` / error-handler boundary.
+Lock poisoning inside the manager surfaces as `ElaborationStateError`,
+like other invalid proof-manager state. The one deliberate exception is
+argument conversion at the Python boundary (`LocalDecl` extraction),
+where a malformed tuple is a builtin `ValueError` and a wrong argument
+type is a builtin `TypeError`, following Python convention. Abandoned
 branches therefore block neither `undo()` nor a parent close. Each node
 records its
 owning thread, and transitions or commit/rollback from another thread are

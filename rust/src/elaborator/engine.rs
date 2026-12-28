@@ -1,8 +1,10 @@
 //! Pure state-transition engine for the poussins elaborator.
 //!
 //! Operates on immutable input `&Snapshot` values and produces validated next `Snapshot`s
-//! (or `KernelError`), keeping transaction history (`Session`) and PyO3 state (`Manager`)
-//! strictly decoupled.
+//! (or `EngineError`), keeping transaction history (`Session`) and PyO3 state (`Manager`)
+//! strictly decoupled. Failures the kernel judges pass through as
+//! `EngineError::Kernel`; failures judged here are `ElaborationError`,
+//! split into proof-state (`State`) and supplied-value (`Value`) kinds.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -12,7 +14,7 @@ use crate::ast::ops::{collect_fvar_names, collect_mvar_ids};
 use crate::elaborator::calc::{instantiate_mvars_arc, whnf_arc};
 use crate::elaborator::unification::unify_arc;
 use crate::environment::environment::Environment;
-use crate::error::KernelError;
+use crate::error::{ElaborationError, EngineError, KernelError};
 use crate::kernel::inference::{InferScope, infer_arc_with_mvar};
 use crate::state::goal::{Goal, LocalDecl};
 use crate::state::snapshot::Snapshot;
@@ -21,13 +23,14 @@ use crate::state::snapshot::Snapshot;
 pub fn create_initial_snapshot(
     statement: Expr,
     env: &Environment,
-) -> Result<Snapshot, KernelError> {
+) -> Result<Snapshot, EngineError> {
     let empty_snapshot = Snapshot::new(HashMap::new(), vec![]);
     if !collect_open_mvar_ids(&statement, &empty_snapshot)?.is_empty() {
-        return Err(KernelError::InvalidValue {
-            message: "Initial goal statement cannot contain metavariables.".to_string(),
-            expr: Some(statement),
-        });
+        return Err(ElaborationError::value(
+            "Initial goal statement cannot contain metavariables.".to_string(),
+            Some(statement),
+        )
+        .into());
     }
 
     ensure_is_type(&statement, &[], env, &empty_snapshot)?;
@@ -44,22 +47,20 @@ pub fn close_goal(
     snapshot: &Snapshot,
     assignment: Expr,
     env: &Environment,
-) -> Result<Snapshot, KernelError> {
+) -> Result<Snapshot, EngineError> {
     let current_goal = snapshot
         .current_goal()
-        .ok_or_else(|| KernelError::InvalidValue {
-            message: "No active goal to close.".to_string(),
-            expr: None,
-        })?;
+        .ok_or_else(|| ElaborationError::state("No active goal to close.".to_string()))?;
 
     let open_mvars = collect_open_mvar_ids(&assignment, snapshot)?;
     if !open_mvars.is_empty() {
-        return Err(KernelError::InvalidValue {
-            message: format!(
+        return Err(ElaborationError::value(
+            format!(
                 "Cannot close goal with unresolved metavariables: {open_mvars:?}. Use refine_goal instead."
             ),
-            expr: Some(assignment),
-        });
+            Some(assignment),
+        )
+        .into());
     }
 
     ensure_in_goal_scope(&assignment, current_goal)?;
@@ -71,11 +72,12 @@ pub fn close_goal(
     let target_ty = Arc::new(current_goal.statement.clone());
 
     if !unify_arc(&inferred_ty, &target_ty, env, &mut next)? {
-        return Err(KernelError::type_mismatch(
+        return Err(ElaborationError::type_mismatch(
             current_goal.statement.clone(),
             (*inferred_ty).clone(),
             Some(assignment),
-        ));
+        )
+        .into());
     }
 
     prune_closed_goals(&mut next);
@@ -88,31 +90,27 @@ pub fn refine_goal(
     assignment: Expr,
     subgoals: Vec<Goal>,
     env: &Environment,
-) -> Result<Snapshot, KernelError> {
+) -> Result<Snapshot, EngineError> {
     let current_goal = snapshot
         .current_goal()
-        .ok_or_else(|| KernelError::InvalidValue {
-            message: "No active goal to refine.".to_string(),
-            expr: None,
-        })?;
+        .ok_or_else(|| ElaborationError::state("No active goal to refine.".to_string()))?;
 
     // 1. Validate subgoal freshness before registering.
     let mut seen_subgoal_ids = HashSet::with_capacity(subgoals.len());
     for sg in &subgoals {
         if snapshot.goals.contains_key(&sg.id) {
-            return Err(KernelError::InvalidValue {
-                message: format!(
-                    "Meta-variable ?{} is already registered in the proof state.",
-                    sg.id
-                ),
-                expr: Some(sg.statement.clone()),
-            });
+            return Err(ElaborationError::state(format!(
+                "Meta-variable ?{} is already registered in the proof state.",
+                sg.id
+            ))
+            .into());
         }
         if !seen_subgoal_ids.insert(sg.id.clone()) {
-            return Err(KernelError::InvalidValue {
-                message: format!("Duplicate subgoal ID '?{}' provided to refine_goal.", sg.id),
-                expr: Some(sg.statement.clone()),
-            });
+            return Err(ElaborationError::state(format!(
+                "Duplicate subgoal ID '?{}' provided to refine_goal.",
+                sg.id
+            ))
+            .into());
         }
     }
 
@@ -122,12 +120,13 @@ pub fn refine_goal(
     let active_mvar_set: HashSet<String> = active_mvar_ids.iter().cloned().collect();
     let subgoal_set: HashSet<String> = subgoal_ids.iter().cloned().collect();
     if active_mvar_set != subgoal_set {
-        return Err(KernelError::InvalidValue {
-            message: format!(
+        return Err(ElaborationError::value(
+            format!(
                 "Subgoal mismatch with assignment expressions.\n  Expected from assignment (in order): {active_mvar_ids:?}\n  Provided subgoals:                   {subgoal_ids:?}"
             ),
-            expr: Some(assignment),
-        });
+            Some(assignment),
+        )
+        .into());
     }
 
     // 3. Verify free-variable scope in `current_goal`.
@@ -149,11 +148,12 @@ pub fn refine_goal(
     let target_ty = Arc::new(current_goal.statement.clone());
 
     if !unify_arc(&inferred_ty, &target_ty, env, &mut next)? {
-        return Err(KernelError::type_mismatch(
+        return Err(ElaborationError::type_mismatch(
             current_goal.statement.clone(),
             (*inferred_ty).clone(),
             Some(assignment),
-        ));
+        )
+        .into());
     }
 
     // 6. Prepend newly created open subgoals ahead of remaining active goals,
@@ -182,13 +182,10 @@ pub fn change(
     new_statement: Option<Expr>,
     hypothesis_updates: &[(String, Expr)],
     env: &Environment,
-) -> Result<Snapshot, KernelError> {
+) -> Result<Snapshot, EngineError> {
     let current_goal = snapshot
         .current_goal()
-        .ok_or_else(|| KernelError::InvalidValue {
-            message: "No active goal to change.".to_string(),
-            expr: None,
-        })?;
+        .ok_or_else(|| ElaborationError::state("No active goal to change.".to_string()))?;
 
     if new_statement.is_none() && hypothesis_updates.is_empty() {
         return Ok(snapshot.clone());
@@ -201,18 +198,21 @@ pub fn change(
     // 1. Validate and apply each hypothesis type replacement.
     for (hyp_name, new_ty) in hypothesis_updates {
         if !seen_hyp_names.insert(hyp_name.as_str()) {
-            return Err(KernelError::InvalidValue {
-                message: format!("Duplicate hypothesis '{hyp_name}' in change updates."),
-                expr: Some(new_ty.clone()),
-            });
+            return Err(ElaborationError::value(
+                format!("Duplicate hypothesis '{hyp_name}' in change updates."),
+                Some(new_ty.clone()),
+            )
+            .into());
         }
 
         let hyp_pos = updated_local_context
             .iter()
             .rposition(|binding| binding.value.is_none() && binding.name == *hyp_name)
-            .ok_or_else(|| KernelError::InvalidValue {
-                message: format!("change failed: Unknown hypothesis '{hyp_name}'."),
-                expr: Some(new_ty.clone()),
+            .ok_or_else(|| {
+                ElaborationError::value(
+                    format!("change failed: Unknown hypothesis '{hyp_name}'."),
+                    Some(new_ty.clone()),
+                )
             })?;
 
         let prefix_ctx = &updated_local_context[..hyp_pos];
@@ -221,11 +221,12 @@ pub fn change(
         let old_ty_arc = Arc::new(updated_local_context[hyp_pos].ty.clone());
         let new_ty_arc = Arc::new(new_ty.clone());
         if !unify_arc(&new_ty_arc, &old_ty_arc, env, &mut next)? {
-            return Err(KernelError::type_mismatch(
+            return Err(ElaborationError::type_mismatch(
                 (*old_ty_arc).clone(),
                 new_ty.clone(),
                 Some(new_ty.clone()),
-            ));
+            )
+            .into());
         }
 
         updated_local_context[hyp_pos].ty = new_ty.clone();
@@ -238,11 +239,12 @@ pub fn change(
         let old_stmt_arc = Arc::new(current_goal.statement.clone());
         let new_stmt_arc = Arc::new(stmt.clone());
         if !unify_arc(&new_stmt_arc, &old_stmt_arc, env, &mut next)? {
-            return Err(KernelError::type_mismatch(
+            return Err(ElaborationError::type_mismatch(
                 current_goal.statement.clone(),
                 stmt,
                 None,
-            ));
+            )
+            .into());
         }
         stmt
     } else {
@@ -287,10 +289,10 @@ fn collect_open_mvar_ids(expr: &Expr, snapshot: &Snapshot) -> Result<Vec<String>
     Ok(collect_mvar_ids(&instantiated))
 }
 
-fn ensure_in_goal_scope(expr: &Expr, goal: &Goal) -> Result<(), KernelError> {
+fn ensure_in_goal_scope(expr: &Expr, goal: &Goal) -> Result<(), ElaborationError> {
     for name in collect_fvar_names(expr) {
         if !goal.has_local_hypothesis(&name) {
-            return Err(KernelError::UnknownFVar { name });
+            return Err(ElaborationError::UnknownFVar { name });
         }
     }
     Ok(())
@@ -320,14 +322,15 @@ fn ensure_is_type(
     local_context: &[LocalDecl],
     env: &Environment,
     snapshot: &Snapshot,
-) -> Result<(), KernelError> {
+) -> Result<(), EngineError> {
     let inferred_sort = infer_in_goal(ty, local_context, env, snapshot)?;
     let reduced = whnf_arc(&inferred_sort, env, snapshot)?;
     if !matches!(*reduced, Expr::Sort(_)) {
-        return Err(KernelError::NotASort {
+        return Err(ElaborationError::NotASort {
             expr: ty.clone(),
             inferred_type: (*reduced).clone(),
-        });
+        }
+        .into());
     }
     Ok(())
 }

@@ -7,7 +7,8 @@
 //!   the Python GIL.
 //! - **Boundary Conversion**: Translation into Python exception classes (`CoreError` ->
 //!   `KernelError` -> `KernelTypeError` / `KernelStateError` / `KernelValueError`,
-//!   `CoreError` -> `ElaborationError` -> `ElaborationStateError`, and
+//!   `CoreError` -> `ElaborationError` -> `ElaborationStateError` /
+//!   `ElaborationValueError`, and
 //!   `CoreError` -> `BuilderError`) belongs exclusively in `crate::error::handler`.
 
 use crate::ast::expr::Expr;
@@ -20,6 +21,7 @@ pub enum ErrorCategory {
     KernelState,
     KernelValue,
     ElaborationState,
+    ElaborationValue,
     Builder,
 }
 
@@ -63,9 +65,6 @@ pub enum KernelError {
     },
 
     // KernelStateError family
-    GoalNotFound {
-        goal_id: String,
-    },
     MVarNotFound {
         mvar_id: String,
     },
@@ -74,10 +73,6 @@ pub enum KernelError {
     },
     UnassignedMVar {
         mvar_id: String,
-    },
-    HypothesisNotFound {
-        name: String,
-        goal_id: Option<String>,
     },
     DuplicateHypothesis {
         name: String,
@@ -131,11 +126,9 @@ impl KernelError {
             | Self::UnificationFailed { .. }
             | Self::OccursCheckFailed { .. } => ErrorCategory::KernelType,
 
-            Self::GoalNotFound { .. }
-            | Self::MVarNotFound { .. }
+            Self::MVarNotFound { .. }
             | Self::MVarAlreadyAssigned { .. }
             | Self::UnassignedMVar { .. }
-            | Self::HypothesisNotFound { .. }
             | Self::DuplicateHypothesis { .. } => ErrorCategory::KernelState,
 
             Self::UnboundBVar { .. }
@@ -196,5 +189,91 @@ impl StateError {
                 ErrorCategory::ElaborationState
             }
         }
+    }
+}
+
+/// Domain error of the elaboration layer: failures the elaborator itself
+/// judges while driving proof-state transitions in `engine`.
+///
+/// Split by what is wrong: `State` when the proof state does not allow the
+/// operation (no active goal, subgoal already registered), `Value` when a
+/// supplied value is invalid (metavariables where none may appear, subgoal
+/// mismatch, out-of-scope free variable, non-sort where a type is required,
+/// unification failure judged as a type mismatch). Failures judged by the
+/// kernel itself stay `KernelError` and pass through unchanged.
+///
+/// Conversion into the Python `ElaborationStateError` /
+/// `ElaborationValueError` exception classes happens only at the boundary,
+/// through `crate::error::handler`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ElaborationError {
+    /// Proof-state failure; surfaces as `ElaborationStateError`.
+    State(StateError),
+    /// Invalid supplied value; surfaces as `ElaborationValueError`.
+    Value { message: String, expr: Option<Expr> },
+    /// Unification failure judged by the elaborator as a type mismatch;
+    /// surfaces as `ElaborationValueError`.
+    TypeMismatch(Box<TypeMismatchError>),
+    /// Free variable outside the goal scope; surfaces as
+    /// `ElaborationValueError`.
+    UnknownFVar { name: String },
+    /// Expression whose inferred type is not a sort where a type is
+    /// required; surfaces as `ElaborationValueError`.
+    NotASort { expr: Expr, inferred_type: Expr },
+}
+
+impl ElaborationError {
+    pub fn state(message: String) -> Self {
+        Self::State(StateError::proof_state(message))
+    }
+
+    pub fn value(message: String, expr: Option<Expr>) -> Self {
+        Self::Value { message, expr }
+    }
+
+    pub fn type_mismatch(expected: Expr, actual: Expr, context_expr: Option<Expr>) -> Self {
+        Self::TypeMismatch(Box::new(TypeMismatchError {
+            expected,
+            actual,
+            context_expr,
+        }))
+    }
+
+    /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
+    pub const fn category(&self) -> ErrorCategory {
+        match self {
+            Self::State(_) => ErrorCategory::ElaborationState,
+            Self::Value { .. }
+            | Self::TypeMismatch(_)
+            | Self::UnknownFVar { .. }
+            | Self::NotASort { .. } => ErrorCategory::ElaborationValue,
+        }
+    }
+}
+
+/// Error returned by elaborator state transitions (`engine`): either a
+/// failure the kernel judged (`KernelError`, passed through unchanged) or a
+/// failure the elaborator judged itself (`ElaborationError`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineError {
+    Kernel(KernelError),
+    Elaboration(ElaborationError),
+}
+
+impl From<KernelError> for EngineError {
+    fn from(err: KernelError) -> Self {
+        Self::Kernel(err)
+    }
+}
+
+impl From<ElaborationError> for EngineError {
+    fn from(err: ElaborationError) -> Self {
+        Self::Elaboration(err)
+    }
+}
+
+impl From<StateError> for EngineError {
+    fn from(err: StateError) -> Self {
+        Self::Elaboration(ElaborationError::State(err))
     }
 }
