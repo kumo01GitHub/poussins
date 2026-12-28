@@ -71,10 +71,7 @@ impl ProofManager {
     pub(crate) fn current_snapshot(&self) -> Result<Snapshot, KernelError> {
         self.session
             .lock()
-            .map_err(|_| KernelError::InvalidValue {
-                message: "Session lock poisoned".to_string(),
-                expr: None,
-            })?
+            .map_err(|_| KernelError::proof_state_failure("Session lock poisoned".to_string()))?
             .snapshot_for(self.current_transaction_id)
     }
 
@@ -88,9 +85,13 @@ impl ProofManager {
                 Ok(())
             }
             Some(owner) if owner == current => Ok(()),
-            Some(_) => Err(PyRuntimeError::new_err(
-                "ProofManager handle is bound to another thread; clone it for parallel use.",
-            )),
+            Some(_) => Err(KernelError::transaction_failure(
+                self.current_transaction_id,
+                "handle_bound_to_another_thread",
+                "ProofManager handle is bound to another thread; clone it for parallel use."
+                    .to_string(),
+            )
+            .into()),
         }
     }
 
@@ -102,36 +103,29 @@ impl ProofManager {
 
     fn build_term_from_snapshot(&self, snapshot: &Snapshot) -> Result<Expr, KernelError> {
         if !snapshot.is_closed() {
-            return Err(KernelError::InvalidValue {
-                message: "Proof is not complete yet: active goals remain.".to_string(),
-                expr: None,
-            });
+            return Err(KernelError::proof_state_failure(
+                "Proof is not complete yet: active goals remain.".to_string(),
+            ));
         }
         let initial_snapshot = self
             .session
             .lock()
-            .map_err(|_| KernelError::InvalidValue {
-                message: "Session lock poisoned".to_string(),
-                expr: None,
-            })?
+            .map_err(|_| KernelError::proof_state_failure("Session lock poisoned".to_string()))?
             .initial_snapshot();
         let Some(root_id) = initial_snapshot.goal_queue.first() else {
-            return Err(KernelError::InvalidValue {
-                message: "Proof snapshot has no initial goal.".to_string(),
-                expr: None,
-            });
+            return Err(KernelError::proof_state_failure(
+                "Proof snapshot has no initial goal.".to_string(),
+            ));
         };
         let Some(root_goal) = snapshot.goals.get(root_id) else {
-            return Err(KernelError::InvalidValue {
-                message: format!("Initial goal '?{root_id}' is missing from snapshot."),
-                expr: None,
-            });
+            return Err(KernelError::proof_state_failure(format!(
+                "Initial goal '?{root_id}' is missing from snapshot."
+            )));
         };
         let Some(assignment) = &root_goal.assignment else {
-            return Err(KernelError::InvalidValue {
-                message: "Proof is not complete yet: initial goal is unassigned.".to_string(),
-                expr: None,
-            });
+            return Err(KernelError::proof_state_failure(
+                "Proof is not complete yet: initial goal is unassigned.".to_string(),
+            ));
         };
         let instantiated = instantiate_mvars_arc(&Arc::new(assignment.clone()), snapshot)?;
         let term = Arc::try_unwrap(instantiated).unwrap_or_else(|a| (*a).clone());

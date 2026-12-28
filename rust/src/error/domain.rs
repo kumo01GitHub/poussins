@@ -6,7 +6,8 @@
 //! - **Pure Rust Core**: MUST NOT depend on PyO3 (`Py`, `Bound`, `PyErr`, etc.) or acquire
 //!   the Python GIL.
 //! - **Boundary Conversion**: Translation into Python exception classes (`CoreError` ->
-//!   `KernelError` -> `KernelTypeError` / `KernelStateError` / `KernelValueError`, and
+//!   `KernelError` -> `KernelTypeError` / `KernelStateError` / `KernelValueError`,
+//!   `CoreError` -> `ElaborationError` -> `ElaborationStateError`, and
 //!   `CoreError` -> `BuilderError`) belongs exclusively in `crate::error::handler`.
 
 use crate::ast::expr::Expr;
@@ -18,6 +19,7 @@ pub enum ErrorCategory {
     KernelType,
     KernelState,
     KernelValue,
+    ElaborationState,
     Builder,
 }
 
@@ -86,6 +88,15 @@ pub enum KernelError {
         goal_id: Option<String>,
     },
 
+    // ElaborationStateError family: session transaction
+    // tree failures. The session is not part of the kernel, so these must
+    // not surface as kernel errors.
+    TransactionFailure {
+        transaction_id: Option<u64>,
+        reason: String,
+        message: String,
+    },
+
     // KernelValueError family
     UnboundBVar {
         idx: usize,
@@ -123,6 +134,21 @@ impl KernelError {
         }))
     }
 
+    pub fn transaction_failure(transaction_id: Option<u64>, reason: &str, message: String) -> Self {
+        Self::TransactionFailure {
+            transaction_id,
+            reason: reason.to_string(),
+            message,
+        }
+    }
+
+    pub fn proof_state_failure(message: String) -> Self {
+        Self::InvalidProofState {
+            message,
+            goal_id: None,
+        }
+    }
+
     /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
     pub const fn category(&self) -> ErrorCategory {
         match self {
@@ -139,8 +165,13 @@ impl KernelError {
             | Self::MVarAlreadyAssigned { .. }
             | Self::UnassignedMVar { .. }
             | Self::HypothesisNotFound { .. }
-            | Self::DuplicateHypothesis { .. }
-            | Self::InvalidProofState { .. } => ErrorCategory::KernelState,
+            | Self::DuplicateHypothesis { .. } => ErrorCategory::KernelState,
+
+            Self::TransactionFailure { .. } => ErrorCategory::ElaborationState,
+
+            // Proof state is owned by the session / proof manager, not the
+            // kernel, so it surfaces under ElaborationError.
+            Self::InvalidProofState { .. } => ErrorCategory::ElaborationState,
 
             Self::UnboundBVar { .. }
             | Self::UnknownFVar { .. }

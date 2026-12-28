@@ -25,7 +25,8 @@
 //! are invalid — their parent line is gone or its version has moved — and
 //! are pruned, descendants included, at the next commit or undo, so
 //! abandoned clones are collected there. Operating through a handle left
-//! in a pruned node is an unknown-transaction error.
+//! in a pruned node raises `ElaborationStateError` (under `ElaborationError`),
+//! naming the transaction id and the reason.
 //!
 //! Each node records its owning thread once claimed. Transitions, commit,
 //! and rollback from another thread are rejected, so one manager handle
@@ -64,16 +65,31 @@ struct TransactionNode {
     owner: Option<ThreadId>,
 }
 
-fn invalid(message: &str) -> KernelError {
-    KernelError::InvalidValue {
-        message: message.to_string(),
-        expr: None,
-    }
+fn transaction_error(transaction_id: Option<u64>, reason: &str, message: String) -> KernelError {
+    KernelError::transaction_failure(transaction_id, reason, message)
+}
+
+fn unknown_transaction(transaction_id: u64, action: &str) -> KernelError {
+    transaction_error(
+        Some(transaction_id),
+        "unknown_or_closed",
+        format!(
+            "Cannot {action}: transaction_id {transaction_id} is unknown, already closed, or was pruned after its parent line moved."
+        ),
+    )
+}
+
+fn proof_state_error(message: &str) -> KernelError {
+    KernelError::proof_state_failure(message.to_string())
 }
 
 /// Claim `node` for the calling thread if unclaimed; reject mutation from
 /// a thread other than the recorded owner.
-fn claim_owner(node: &mut TransactionNode, action: &str) -> Result<(), KernelError> {
+fn claim_owner(
+    node: &mut TransactionNode,
+    transaction_id: u64,
+    action: &str,
+) -> Result<(), KernelError> {
     let current = thread::current().id();
     match node.owner {
         None => {
@@ -81,9 +97,11 @@ fn claim_owner(node: &mut TransactionNode, action: &str) -> Result<(), KernelErr
             Ok(())
         }
         Some(owner) if owner == current => Ok(()),
-        Some(_) => Err(invalid(&format!(
-            "Cannot {action}: the transaction is owned by another thread."
-        ))),
+        Some(_) => Err(transaction_error(
+            Some(transaction_id),
+            "owned_by_another_thread",
+            format!("Cannot {action}: transaction_id {transaction_id} is owned by another thread."),
+        )),
     }
 }
 
@@ -122,12 +140,12 @@ impl Session {
                 .history
                 .last()
                 .cloned()
-                .ok_or_else(|| invalid("Session history is empty.")),
+                .ok_or_else(|| proof_state_error("Session history is empty.")),
             Some(id) => self
                 .nodes
                 .get(&id)
                 .map(|node| node.working.clone())
-                .ok_or_else(|| invalid("Unknown transaction id.")),
+                .ok_or_else(|| unknown_transaction(id, "read the current snapshot")),
         }
     }
 
@@ -165,8 +183,8 @@ impl Session {
                 let node = self
                     .nodes
                     .get_mut(&id)
-                    .ok_or_else(|| invalid("Unknown transaction id."))?;
-                claim_owner(node, "transition")?;
+                    .ok_or_else(|| unknown_transaction(id, "transition"))?;
+                claim_owner(node, id, "transition")?;
                 node.working = next_snapshot;
                 node.dirty = true;
                 node.version = node.version.wrapping_add(1);
@@ -207,21 +225,25 @@ impl Session {
                 self.history
                     .last()
                     .cloned()
-                    .ok_or_else(|| invalid("Session history is empty."))?,
+                    .ok_or_else(|| proof_state_error("Session history is empty."))?,
                 self.history_version,
             ),
             Some(parent) => {
                 let parent_node = self
                     .nodes
                     .get(&parent)
-                    .ok_or_else(|| invalid("Cannot begin: unknown parent transaction id."))?;
+                    .ok_or_else(|| unknown_transaction(parent, "begin"))?;
                 (parent_node.working.clone(), parent_node.version)
             }
         };
         let seq = self.next_transaction_seq;
-        self.next_transaction_seq = seq
-            .checked_add(1)
-            .ok_or_else(|| invalid("Transaction id space exhausted."))?;
+        self.next_transaction_seq = seq.checked_add(1).ok_or_else(|| {
+            transaction_error(
+                None,
+                "id_space_exhausted",
+                "Cannot begin: transaction id space exhausted.".to_string(),
+            )
+        })?;
         let transaction_id = (self.session_id << 32) | seq;
         self.nodes.insert(
             transaction_id,
@@ -241,8 +263,8 @@ impl Session {
         let node = self
             .nodes
             .get_mut(&transaction_id)
-            .ok_or_else(|| invalid(&format!("Cannot {action}: unknown transaction id.")))?;
-        claim_owner(node, action)
+            .ok_or_else(|| unknown_transaction(transaction_id, action))?;
+        claim_owner(node, transaction_id, action)
     }
 
     /// Drop every node that can no longer commit: its parent is gone, its
@@ -287,7 +309,7 @@ impl Session {
         let node = self
             .nodes
             .remove(&transaction_id)
-            .ok_or_else(|| invalid("Cannot commit: unknown transaction id."))?;
+            .ok_or_else(|| unknown_transaction(transaction_id, "commit"))?;
         let parent_version = match node.parent {
             None => self.history_version,
             Some(parent) => match self.nodes.get(&parent) {
@@ -296,16 +318,24 @@ impl Session {
                 // line is gone, so this branch can never commit.
                 None => {
                     self.prune_invalid_nodes();
-                    return Err(invalid(
-                        "Cannot commit: the parent transaction is no longer open.",
+                    return Err(transaction_error(
+                        Some(transaction_id),
+                        "parent_no_longer_open",
+                        format!(
+                            "Cannot commit transaction_id {transaction_id}: the parent transaction is no longer open."
+                        ),
                     ));
                 }
             },
         };
         if parent_version != node.base_parent_version {
             self.prune_invalid_nodes();
-            return Err(invalid(
-                "Cannot commit: the parent line has advanced since this transaction began.",
+            return Err(transaction_error(
+                Some(transaction_id),
+                "parent_line_advanced",
+                format!(
+                    "Cannot commit transaction_id {transaction_id}: the parent line has advanced since this transaction began (optimistic concurrency conflict)."
+                ),
             ));
         }
         if node.dirty {
@@ -316,7 +346,13 @@ impl Session {
                 }
                 Some(parent) => {
                     let parent_node = self.nodes.get_mut(&parent).ok_or_else(|| {
-                        invalid("Cannot commit: the parent transaction is no longer open.")
+                        transaction_error(
+                            Some(transaction_id),
+                            "parent_no_longer_open",
+                            format!(
+                                "Cannot commit transaction_id {transaction_id}: the parent transaction is no longer open."
+                            ),
+                        )
                     })?;
                     parent_node.working = node.working;
                     parent_node.dirty = true;
@@ -335,7 +371,7 @@ impl Session {
         let node = self
             .nodes
             .remove(&transaction_id)
-            .ok_or_else(|| invalid("Cannot roll back: unknown transaction id."))?;
+            .ok_or_else(|| unknown_transaction(transaction_id, "roll back"))?;
         Ok(node.parent)
     }
 
@@ -350,11 +386,13 @@ impl Session {
             let popped = self
                 .history
                 .pop()
-                .ok_or_else(|| invalid("Cannot undo beyond the initial proof state."))?;
+                .ok_or_else(|| proof_state_error("Cannot undo beyond the initial proof state."))?;
             self.prune_invalid_nodes();
             Ok(popped)
         } else {
-            Err(invalid("Cannot undo beyond the initial proof state."))
+            Err(proof_state_error(
+                "Cannot undo beyond the initial proof state.",
+            ))
         }
     }
 

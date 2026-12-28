@@ -2,13 +2,18 @@
 //!
 //! # Architecture & Boundary Rules
 //! - **Self-Contained Exception Hierarchy**:
-//!     `Exception`
-//!       `-- CoreError`
-//!             |-- `KernelError`
-//!             |     |-- `KernelTypeError`
-//!             |     |-- `KernelStateError`
-//!             |     `-- `KernelValueError`
-//!             `-- `BuilderError`
+//!
+//!   ```text
+//!   Exception
+//!       -- CoreError
+//!             |-- KernelError
+//!             |     |-- KernelTypeError
+//!             |     |-- KernelStateError
+//!             |     -- KernelValueError
+//!             |-- ElaborationError
+//!             |     `-- ElaborationStateError
+//!             -- BuilderError
+//!   ```
 //! - **Boundary Only**: This module is the ONLY place where domain errors are translated
 //!   into Python exceptions (`PyErr`), human-readable messages, and machine-readable error
 //!   codes. Core Rust modules must never import this module directly.
@@ -51,6 +56,18 @@ create_exception!(
 );
 create_exception!(
     poussins._core,
+    ElaborationError,
+    CoreError,
+    "Base exception for elaboration and proof-state errors outside the kernel."
+);
+create_exception!(
+    poussins._core,
+    ElaborationStateError,
+    ElaborationError,
+    "Raised when proof-session transaction or proof-manager state operations fail."
+);
+create_exception!(
+    poussins._core,
     BuilderError,
     CoreError,
     "Raised when AST, environment, or declaration spec construction fails in `_core`."
@@ -64,6 +81,11 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("KernelTypeError", py.get_type::<KernelTypeError>())?;
     m.add("KernelStateError", py.get_type::<KernelStateError>())?;
     m.add("KernelValueError", py.get_type::<KernelValueError>())?;
+    m.add("ElaborationError", py.get_type::<ElaborationError>())?;
+    m.add(
+        "ElaborationStateError",
+        py.get_type::<ElaborationStateError>(),
+    )?;
     m.add("BuilderError", py.get_type::<BuilderError>())?;
     Ok(())
 }
@@ -80,6 +102,7 @@ fn build_py_err(py: Python<'_>, err: DomainKernelError) -> PyErr {
         ErrorCategory::KernelType => py.get_type::<KernelTypeError>(),
         ErrorCategory::KernelState => py.get_type::<KernelStateError>(),
         ErrorCategory::KernelValue => py.get_type::<KernelValueError>(),
+        ErrorCategory::ElaborationState => py.get_type::<ElaborationStateError>(),
         ErrorCategory::Builder => py.get_type::<BuilderError>(),
     };
 
@@ -107,6 +130,7 @@ fn error_code(err: &DomainKernelError) -> &'static str {
         DomainKernelError::UnassignedMVar { .. } => "unassigned_mvar",
         DomainKernelError::HypothesisNotFound { .. } => "hypothesis_not_found",
         DomainKernelError::DuplicateHypothesis { .. } => "duplicate_hypothesis",
+        DomainKernelError::TransactionFailure { .. } => "transaction_error",
         DomainKernelError::InvalidProofState { .. } => "invalid_proof_state",
         DomainKernelError::UnboundBVar { .. } => "unbound_bvar",
         DomainKernelError::UnknownFVar { .. } => "unknown_fvar",
@@ -158,6 +182,16 @@ fn format_message(err: &DomainKernelError) -> String {
         DomainKernelError::DuplicateHypothesis { name, goal_id } => match goal_id {
             Some(gid) => format!("Duplicate hypothesis '{name}' in goal {gid}"),
             None => format!("Duplicate hypothesis '{name}'"),
+        },
+        DomainKernelError::TransactionFailure {
+            transaction_id,
+            reason,
+            message,
+        } => match transaction_id {
+            Some(id) => {
+                format!("Transaction error (transaction_id={id}, reason={reason}): {message}")
+            }
+            None => format!("Transaction error (reason={reason}): {message}"),
         },
         DomainKernelError::InvalidProofState { message, .. } => {
             format!("Invalid proof state: {message}")
@@ -229,6 +263,14 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
             let _ = exc.setattr("name", name.as_str());
             let _ = exc.setattr("goal_id", goal_id.as_deref());
         }
+        DomainKernelError::TransactionFailure {
+            transaction_id,
+            reason,
+            ..
+        } => {
+            let _ = exc.setattr("transaction_id", *transaction_id);
+            let _ = exc.setattr("reason", reason.as_str());
+        }
         DomainKernelError::InvalidProofState { goal_id, .. } => {
             let _ = exc.setattr("goal_id", goal_id.as_deref());
         }
@@ -264,6 +306,11 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("KernelTypeError", py.get_type::<KernelTypeError>())?;
     m.add("KernelStateError", py.get_type::<KernelStateError>())?;
     m.add("KernelValueError", py.get_type::<KernelValueError>())?;
+    m.add("ElaborationError", py.get_type::<ElaborationError>())?;
+    m.add(
+        "ElaborationStateError",
+        py.get_type::<ElaborationStateError>(),
+    )?;
     m.add("BuilderError", py.get_type::<BuilderError>())?;
 
     Ok(())
