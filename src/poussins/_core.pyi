@@ -563,11 +563,9 @@ class KernelValueError(KernelError):
 class ElaborationError(CoreError): ...
 
 class ElaborationStateError(ElaborationError):
-    goal_id: str | None
-
-class ElaborationTransactionError(ElaborationStateError):
     transaction_id: int | None
     reason: str
+    goal_id: str | None
 
 class BuilderError(CoreError):
     name: str | None
@@ -755,6 +753,5 @@ __all__ = [
     "KernelValueError",
     "ElaborationError",
     "ElaborationStateError",
-    "ElaborationTransactionError",
     "BuilderError",
 ]

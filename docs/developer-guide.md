@@ -473,13 +473,11 @@ since the node branched, the commit is rejected and the node discarded.
 children are still open; those children's parent line is then gone, so
 they are invalid and are pruned, descendants included, at the next commit
 or undo — abandoned clones are collected there. Operating through a
-handle left in a pruned node raises `ElaborationTransactionError`, naming
-the transaction id and the reason. Transaction failures are elaboration
+handle left in a pruned node raises `ElaborationStateError`, naming the
+transaction id and the reason. Transaction failures are elaboration
 errors, not kernel errors: the hierarchy is `CoreError` ->
-`ElaborationError` -> `ElaborationStateError` ->
-`ElaborationTransactionError`, beside `KernelError` and `BuilderError`,
-so transaction failures can be caught as `ElaborationStateError` or
-`ElaborationError` as well. `ElaborationStateError` also covers invalid
+`ElaborationError` -> `ElaborationStateError`, beside `KernelError` and
+`BuilderError`. `ElaborationStateError` also covers invalid
 session/proof-manager state such as undoing beyond the initial state or
 extracting a proof term before the proof is complete. Abandoned
 branches therefore block neither `undo()` nor a parent close. Each node

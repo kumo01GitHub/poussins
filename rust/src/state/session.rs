@@ -25,8 +25,7 @@
 //! are invalid — their parent line is gone or its version has moved — and
 //! are pruned, descendants included, at the next commit or undo, so
 //! abandoned clones are collected there. Operating through a handle left
-//! in a pruned node raises `ElaborationTransactionError` (under `ElaborationStateError`
-//! under `ElaborationError`),
+//! in a pruned node raises `ElaborationStateError` (under `ElaborationError`),
 //! naming the transaction id and the reason.
 //!
 //! Each node records its owning thread once claimed. Transitions, commit,

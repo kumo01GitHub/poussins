@@ -7,8 +7,7 @@
 //!   the Python GIL.
 //! - **Boundary Conversion**: Translation into Python exception classes (`CoreError` ->
 //!   `KernelError` -> `KernelTypeError` / `KernelStateError` / `KernelValueError`,
-//!   `CoreError` -> `ElaborationError` -> `ElaborationStateError` ->
-//!   `ElaborationTransactionError`, and
+//!   `CoreError` -> `ElaborationError` -> `ElaborationStateError`, and
 //!   `CoreError` -> `BuilderError`) belongs exclusively in `crate::error::handler`.
 
 use crate::ast::expr::Expr;
@@ -21,7 +20,6 @@ pub enum ErrorCategory {
     KernelState,
     KernelValue,
     ElaborationState,
-    ElaborationTransaction,
     Builder,
 }
 
@@ -90,7 +88,7 @@ pub enum KernelError {
         goal_id: Option<String>,
     },
 
-    // ElaborationTransactionError family: session transaction
+    // ElaborationStateError family: session transaction
     // tree failures. The session is not part of the kernel, so these must
     // not surface as kernel errors.
     TransactionFailure {
@@ -169,7 +167,7 @@ impl KernelError {
             | Self::HypothesisNotFound { .. }
             | Self::DuplicateHypothesis { .. } => ErrorCategory::KernelState,
 
-            Self::TransactionFailure { .. } => ErrorCategory::ElaborationTransaction,
+            Self::TransactionFailure { .. } => ErrorCategory::ElaborationState,
 
             // Proof state is owned by the session / proof manager, not the
             // kernel, so it surfaces under ElaborationError.
