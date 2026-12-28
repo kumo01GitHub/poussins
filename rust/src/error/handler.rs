@@ -12,6 +12,7 @@
 //!             |     -- KernelValueError
 //!             |-- ElaborationError
 //!             |     `-- ElaborationStateError
+//!             |           `-- ElaborationTransactionError
 //!             -- BuilderError
 //!   ```
 //! - **Boundary Only**: This module is the ONLY place where domain errors are translated
@@ -64,7 +65,13 @@ create_exception!(
     poussins._core,
     ElaborationStateError,
     ElaborationError,
-    "Raised when proof-session transaction or proof-manager state operations fail."
+    "Raised when proof-session or proof-manager state operations fail."
+);
+create_exception!(
+    poussins._core,
+    ElaborationTransactionError,
+    ElaborationStateError,
+    "Raised when a proof-session transaction operation fails."
 );
 create_exception!(
     poussins._core,
@@ -86,6 +93,10 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "ElaborationStateError",
         py.get_type::<ElaborationStateError>(),
     )?;
+    m.add(
+        "ElaborationTransactionError",
+        py.get_type::<ElaborationTransactionError>(),
+    )?;
     m.add("BuilderError", py.get_type::<BuilderError>())?;
     Ok(())
 }
@@ -103,6 +114,7 @@ fn build_py_err(py: Python<'_>, err: DomainKernelError) -> PyErr {
         ErrorCategory::KernelState => py.get_type::<KernelStateError>(),
         ErrorCategory::KernelValue => py.get_type::<KernelValueError>(),
         ErrorCategory::ElaborationState => py.get_type::<ElaborationStateError>(),
+        ErrorCategory::ElaborationTransaction => py.get_type::<ElaborationTransactionError>(),
         ErrorCategory::Builder => py.get_type::<BuilderError>(),
     };
 
@@ -310,6 +322,10 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add(
         "ElaborationStateError",
         py.get_type::<ElaborationStateError>(),
+    )?;
+    m.add(
+        "ElaborationTransactionError",
+        py.get_type::<ElaborationTransactionError>(),
     )?;
     m.add("BuilderError", py.get_type::<BuilderError>())?;
 

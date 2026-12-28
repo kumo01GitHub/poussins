@@ -5,6 +5,7 @@ from .._core import (
     CoreError,
     ElaborationError,
     ElaborationStateError,
+    ElaborationTransactionError,
     KernelError,
     KernelStateError,
     KernelTypeError,
@@ -19,5 +20,6 @@ __all__ = [
     "KernelValueError",
     "ElaborationError",
     "ElaborationStateError",
+    "ElaborationTransactionError",
     "BuilderError",
 ]
