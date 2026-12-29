@@ -14,6 +14,7 @@ from ..library import (
     FIN_SPEC,
     NOT_SPEC,
     OR_SPEC,
+    PY_INT_POW_SPEC,
     QUOT_LIFT_SPEC,
     QUOT_SOUND_SPEC,
     QUOT_SPEC,
@@ -38,6 +39,10 @@ def create_standard_environment() -> Environment:
     The bundles also provide ``Eq``, ``Exists``, ``Bool``,
     ``List``, ``Result``, ``PyException``, ``Option``, ``Prod``, and the
     software wrappers ``PyInt``, ``PyFloat``, and ``PyString``.
+    ``PyInt.pow`` crosses from ``PyInt`` to ``PyFloat`` at a
+    negative exponent, so it accompanies no single bundle; it
+    is registered here as an ordinary specification, after
+    ``Sum``, where its dependencies meet.
     """
     return environment(
         primitives=[
@@ -66,6 +71,8 @@ def create_standard_environment() -> Environment:
             SIGMA_SPEC,
             # Sum
             SUM_SPEC,
+            # PyInt.pow crosses to PyFloat; see the docstring.
+            PY_INT_POW_SPEC,
             # Option
                     # Quotient
             QUOT_SPEC,

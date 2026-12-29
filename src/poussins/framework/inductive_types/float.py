@@ -5,7 +5,9 @@ nearest even and every operation is closed, so ``Float.div``
 by zero gives a signed infinity (NaN for ``0.0 / 0.0``).
 ``Float.floorDiv`` is the exact floor of the quotient and
 ``Float.mod`` the exact remainder with the sign of the
-denominator. ``PyFloat`` in ``py_float.py`` is the
+denominator. ``Float.reciprocalNat`` is the exact reciprocal
+``1 / n`` of a ``Nat`` rounded to binary64. ``PyFloat`` in
+``py_float.py`` is the
 Python-reading counterpart, a separate class that does not
 reference this one.
 """
@@ -30,6 +32,7 @@ from ...library import (
     FLOAT_MUL_SPEC,
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
+    FLOAT_RECIPROCAL_NAT_SPEC,
     FLOAT_REM_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
@@ -173,6 +176,16 @@ class Float(Inductive):
     def floor(cls, a: Float | Expr) -> Self:
         """Construct Float.floor a (rounding toward negative infinity)."""
         return cls(cls._unary(FLOAT_FLOOR_SPEC.name, a))
+
+    @classmethod
+    def reciprocal_nat(cls, n: Nat | Expr) -> Self:
+        """Construct Float.reciprocalNat n, the exact 1 / n rounded.
+
+        Closed as division is: ``n = 0`` gives positive
+        infinity, and a large ``n`` underflows to a subnormal
+        result or positive zero.
+        """
+        return cls(cls._unary(FLOAT_RECIPROCAL_NAT_SPEC.name, n))
 
     @classmethod
     def eqb(cls, a: Float | Expr, b: Float | Expr) -> Bool:

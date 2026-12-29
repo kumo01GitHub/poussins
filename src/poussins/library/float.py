@@ -14,8 +14,11 @@ nearest even and every operation is closed, so ``Float.div``
 by zero gives a signed infinity (NaN for ``0.0 / 0.0``).
 ``Float.floorDiv`` is the exact floor of the quotient,
 ``Float.mod`` the exact remainder with the sign of the
-denominator, ``Float.rem`` the truncated remainder, and
-``Float.floor`` rounding toward negative infinity. The Python
+denominator, ``Float.rem`` the truncated remainder,
+``Float.floor`` rounding toward negative infinity, and
+``Float.reciprocalNat`` the exact reciprocal ``1 / n`` of a
+``Nat`` rounded to binary64 (positive infinity at ``n = 0``).
+The Python
 readings live on ``PyFloat`` as ordinary definitions composing
 these operations. Comparisons
 (``Float.eqb`` / ``Float.leb`` / ``Float.ltb`` / ``Float.geb`` /
@@ -39,6 +42,7 @@ from .._core import (
     FLOAT_MUL_SPEC,
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
+    FLOAT_RECIPROCAL_NAT_SPEC,
     FLOAT_REM_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
@@ -62,4 +66,5 @@ __all__ = [
     "FLOAT_LEB_SPEC",
     "FLOAT_LTB_SPEC",
     "FLOAT_MOD_SPEC",
+    "FLOAT_RECIPROCAL_NAT_SPEC",
 ]

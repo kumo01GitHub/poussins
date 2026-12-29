@@ -74,6 +74,11 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(float::FLOAT_MOD_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_REM_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_FLOOR_SPEC.clone(), true));
+    // The exact reciprocal of a `Nat`, primitive for the
+    // reason its specification states: unfolding the rounding
+    // stage on a literal denominator recurses past the kernel
+    // WHNF depth limit in the subnormal range.
+    entries.push(definition(float::FLOAT_RECIPROCAL_NAT_SPEC.clone(), true));
     entries.push(inductive(py_float::PY_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_TO_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_OF_FLOAT_SPEC.clone(), false));

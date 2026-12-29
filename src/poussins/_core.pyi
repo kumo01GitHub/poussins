@@ -403,6 +403,7 @@ FLOAT_FLOOR_DIV_SPEC: Final[DefinitionSpec]
 FLOAT_MOD_SPEC: Final[DefinitionSpec]
 FLOAT_REM_SPEC: Final[DefinitionSpec]
 FLOAT_FLOOR_SPEC: Final[DefinitionSpec]
+FLOAT_RECIPROCAL_NAT_SPEC: Final[DefinitionSpec]
 PY_INT_SPEC: Final[InductiveSpec]
 PY_INT_TO_INT_SPEC: Final[DefinitionSpec]
 PY_INT_OF_INT_SPEC: Final[DefinitionSpec]
@@ -721,6 +722,7 @@ __all__ = [
     "FLOAT_MOD_SPEC",
     "FLOAT_REM_SPEC",
     "FLOAT_FLOOR_SPEC",
+    "FLOAT_RECIPROCAL_NAT_SPEC",
     "PY_INT_SPEC",
     "PY_INT_TO_INT_SPEC",
     "PY_INT_OF_INT_SPEC",

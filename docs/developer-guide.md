@@ -249,7 +249,8 @@ Definitional equality also includes:
   operations (the `Nat` and `Int` arithmetic, power, bitwise,
   shift, and Boolean comparison operations, `String.append/length`,
   and the `Float` arithmetic, floor division, modulo, truncated
-  remainder, floor, and Boolean comparison operations) compute
+  remainder, floor, reciprocal of a `Nat`, and Boolean
+  comparison operations) compute
   directly on literals, agreeing with their bundle definitions on
   every input (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`,
   floor division for `Int.div` / `Int.mod` with a zero denominator
@@ -269,7 +270,8 @@ Definitional equality also includes:
   convention, and `Int.pow` / `Int.shiftLeft` / `Int.shiftRight`
   take a `Nat` exponent / shift amount; there are no
   Python-semantics operations on `Int`, and no power with a
-  negative exponent, since Python `**` then returns a `float`;
+  negative exponent on `Int` itself, since Python `**` then
+  returns a `float` (that reading is `PyInt.pow`, below);
   `Nat.pred`, `Nat.gcd` / `Int.gcd` (non-negative, `gcd 0 0 = 0`),
   and `Int.neg` / `Int.abs` / `Float.neg` / `Float.abs` are
   accelerated likewise). `Bool.and` / `Bool.or` / `Bool.not` /
@@ -356,6 +358,22 @@ the zero-denominator and negative-shift checks in `PyInt.div` /
 `Int.shiftLeft` / `Int.shiftRight` (`PyInt.divmod` returns the
 quotient/remainder pair as `Result (Prod PyInt PyInt)
 PyException`; `Prod` accompanies the Int bundle), the
+negative-exponent crossing in `PyInt.pow`
+(`Result (Sum PyInt PyFloat) PyException`: the exact `PyInt`
+power at a non-negative exponent, the exact reciprocal power
+rounded to binary64 nearest even at a negative exponent,
+composed from `Nat.pow`, `Float.reciprocalNat`, and
+`Float.neg`, with no general `Float` power;
+`Float.reciprocalNat` is a new canonical primitive operation
+because unfolding the reference model's rounding stage on a
+literal denominator recurses past the kernel WHNF depth
+limit in the subnormal range, and its evaluator mirrors its
+definition (the rounding stage at scale one) on every input;
+because `PyInt.pow` needs `Sum`
+and the `Float` declarations, which sit above the Int bundle
+in the bundle dependency order, it accompanies no single
+bundle and the standard environment registers
+`PY_INT_POW_SPEC` as an ordinary specification), the
 zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
 `PyFloat.mod` / `PyFloat.divmod` (the pair as
 `Result (Prod PyFloat PyFloat) PyException`) (floor division and modulo following the Python

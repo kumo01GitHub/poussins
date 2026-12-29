@@ -18,8 +18,10 @@
 //! live only on the canonical side: `Float.floorDiv` is the
 //! exact floor of the quotient, `Float.mod` the exact remainder
 //! with the sign of the denominator, `Float.rem` the truncated
-//! remainder, and `Float.floor` rounding toward negative
-//! infinity, all closed. `PyFloat.floorDiv` reproduces the
+//! remainder, `Float.floor` rounding toward negative
+//! infinity, and `Float.reciprocalNat` the exact reciprocal
+//! `1 / n` of a `Nat` rounded to binary64 (positive infinity
+//! at `n = 0`), all closed. `PyFloat.floorDiv` reproduces the
 //! Python computation step by step (truncated remainder,
 //! rounded quotient, sign adjustment, floor stage) as an
 //! ordinary definition composing these operations, which can
@@ -1251,6 +1253,41 @@ pub(crate) static FLOAT_FLOOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| 
     unary_op("Float.floor", body)
 });
 
+/// `Float.reciprocalNat`: the exact rational `1 / n` rounded
+/// to binary64 nearest even, closed as division is: `n = 0`
+/// gives positive infinity, and a large `n` gives a subnormal
+/// result or positive zero by underflow. This is the
+/// canonical operation the negative-exponent side of
+/// `PyInt.pow` composes (over `Nat.pow`, with `Float.neg`
+/// for the sign); it is not a general `Float` power and not
+/// a general integer-to-`Float` conversion. The definition
+/// is the reference model's rounding stage at scale one,
+/// `Float.roundRational Bool.false 1 n 2148`. It is
+/// primitive, with an evaluator mirroring this definition,
+/// because unfolding the rounding stage on a literal
+/// denominator recurses through the bit-length and power-of-
+/// two stages to a depth past the kernel WHNF limit in the
+/// subnormal range, where the accelerated operations on
+/// `Float` literals never unfold their definitions.
+pub(crate) static FLOAT_RECIPROCAL_NAT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.reciprocalNat",
+        pi(vec![("n", nat_ty())], float_ty()),
+        lam(
+            vec![("n", nat_ty())],
+            if_bool(
+                float_ty(),
+                nat_eqb(v("n"), nat_lit(0)),
+                mk(bool_const(false), nat_lit(EXPONENT_MAX), nat_lit(0)),
+                call(
+                    "Float.roundRational",
+                    vec![bool_const(false), nat_lit(1), v("n"), nat_lit(2148)],
+                ),
+            ),
+        ),
+    )
+});
+
 /// Floor-division stage: `alignedA` / `alignedB` are the operand
 /// magnitudes aligned to a common exponent offset, so the exact
 /// quotient magnitude is their `Nat` quotient, stepped up when
@@ -1674,6 +1711,10 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("FLOAT_MOD_SPEC", FLOAT_MOD_SPEC.clone())?;
     m.add("FLOAT_REM_SPEC", FLOAT_REM_SPEC.clone())?;
     m.add("FLOAT_FLOOR_SPEC", FLOAT_FLOOR_SPEC.clone())?;
+    m.add(
+        "FLOAT_RECIPROCAL_NAT_SPEC",
+        FLOAT_RECIPROCAL_NAT_SPEC.clone(),
+    )?;
     m.add("FLOAT_EQB_SPEC", FLOAT_EQB_SPEC.clone())?;
     m.add("FLOAT_LEB_SPEC", FLOAT_LEB_SPEC.clone())?;
     m.add("FLOAT_LTB_SPEC", FLOAT_LTB_SPEC.clone())?;
