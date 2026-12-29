@@ -24,7 +24,7 @@ use crate::environment::declaration::{
     AxiomDecl, ConstructorDecl, DefinitionDecl, InductiveDecl, RecursorDecl, RecursorRule,
 };
 use crate::environment::environment::{Environment, PyEnvironment};
-use crate::error::KernelError;
+use crate::error::ElaborationError;
 use crate::kernel::declaration::{
     register_axiom, register_definition, register_inductive, register_theorem,
 };
@@ -127,7 +127,7 @@ fn infer_num_params(
     env: &Environment,
     ind_binders: &[(String, Expr)],
     constructors: &[(String, Expr)],
-) -> Result<usize, KernelError> {
+) -> Result<usize, ElaborationError> {
     if constructors.is_empty() || ind_binders.is_empty() {
         return Ok(0);
     }
@@ -282,7 +282,7 @@ pub(crate) fn elaborate_inductive(
         Vec<RecursorDecl>,
         Vec<DefinitionDecl>,
     ),
-    KernelError,
+    ElaborationError,
 > {
     let mut level_params = collect_univ_level_params(&spec.ty);
     for (_, cty) in &spec.constructors {
@@ -293,7 +293,7 @@ pub(crate) fn elaborate_inductive(
     check_is_type(&spec.ty, env, &[])?;
     let (ind_binders, tail) = open_pi_telescope(&spec.ty, env)?;
     let Expr::Sort(ref sort) = tail else {
-        return Err(KernelError::NotASort {
+        return Err(ElaborationError::NotASort {
             expr: spec.ty.clone(),
             inferred_type: tail,
         });
@@ -425,16 +425,16 @@ pub(crate) fn register_inductive_with_aux(
     ctor_decls: Vec<ConstructorDecl>,
     rec_decls: Vec<RecursorDecl>,
     aux_defs: Vec<DefinitionDecl>,
-) -> Result<(), KernelError> {
+) -> Result<(), ElaborationError> {
     let snapshot = env.clone();
     if let Err(e) = register_inductive(env, ind_decl, ctor_decls, rec_decls) {
         *env = snapshot;
-        return Err(e);
+        return Err(e.into());
     }
     for aux in aux_defs {
         if let Err(e) = register_definition(env, aux) {
             *env = snapshot;
-            return Err(e);
+            return Err(e.into());
         }
     }
     Ok(())
@@ -447,7 +447,7 @@ fn check_supports_large_elimination(
     ind_univ: &UnivLevel,
     num_params: usize,
     constructors: &[(String, Expr)],
-) -> Result<bool, KernelError> {
+) -> Result<bool, ElaborationError> {
     if !is_zero_univ_level(ind_univ) {
         return Ok(true);
     }
@@ -461,7 +461,7 @@ fn check_supports_large_elimination(
     let (_, ctor_ty) = &constructors[0];
     let (ctor_binders, target) = open_pi_telescope(ctor_ty, env)?;
     if ctor_binders.len() < num_params {
-        return Err(KernelError::KernelValueError {
+        return Err(ElaborationError::InvalidValue {
             message: format!(
                 "Constructor for '{}' has {} binders, fewer than num_params={}.",
                 ind_name,
@@ -507,7 +507,7 @@ fn build_recursor_info(
     num_params: usize,
     num_indices: usize,
     ctors: &[ConstructorDecl],
-) -> Result<RecursorInfo, KernelError> {
+) -> Result<RecursorInfo, ElaborationError> {
     let ind_levels: Vec<UnivLevel> = ind_level_params
         .iter()
         .cloned()
@@ -555,7 +555,7 @@ fn build_recursor_info(
     for ctor in ctors {
         let (ctor_binders, ctor_target) = open_pi_telescope(&ctor.ty, env)?;
         if ctor_binders.len() < num_params {
-            return Err(KernelError::KernelValueError {
+            return Err(ElaborationError::InvalidValue {
                 message: format!(
                     "Constructor '{}' has {} binders, fewer than num_params={}.",
                     ctor.name,

@@ -60,8 +60,10 @@ def log_tactic[**TacticParams](
 
     The tactic runs in a transaction node whose working snapshot is not on
     the proof history: however many manager transitions the tactic performs
-    internally, success appends exactly one history entry (or folds into
-    the parent transaction when nested), and failure discards the node,
+    internally, success appends one history entry (or folds into
+    the parent transaction when nested) — or none, when the tactic
+    performed no transition, in which case a following undo reverts
+    the previous tactic — and failure discards the node,
     leaving the proof state unchanged. Nested tactic method calls branch
     child nodes off the current node.
     """

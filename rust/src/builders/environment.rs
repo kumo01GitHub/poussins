@@ -17,7 +17,7 @@ use crate::elaborator::spec::{
 };
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::{Environment, PyEnvironment};
-use crate::error::KernelError;
+use crate::error::BuilderError;
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
 use super::primitive::{float, int, nat, string};
@@ -65,8 +65,8 @@ fn bundle(name: &str) -> Option<Vec<BundleEntry>> {
     }
 }
 
-fn conflict(name: &str) -> KernelError {
-    KernelError::BuilderError {
+fn conflict(name: &str) -> BuilderError {
+    BuilderError::BuilderError {
         message: format!(
             "primitive bundle declaration '{name}' conflicts with the existing declaration of the same \
              name; primitive bundles do not overwrite or upgrade existing declarations"
@@ -75,12 +75,12 @@ fn conflict(name: &str) -> KernelError {
     }
 }
 
-fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), KernelError> {
+fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), BuilderError> {
     match entry {
         BundleEntry::Definition { spec, is_prim } => {
             let decl = elaborate_definition(&spec, is_prim);
             match env.get(&decl.name) {
-                None => register_definition(env, decl),
+                None => Ok(register_definition(env, decl)?),
                 Some(Declaration::Definition(existing)) if *existing == decl => Ok(()),
                 Some(_) => Err(conflict(&decl.name)),
             }
@@ -89,7 +89,9 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
             let (ind_decl, ctor_decls, rec_decls, aux_defs) =
                 elaborate_inductive(env, &spec, is_prim)?;
             if env.get(&ind_decl.name).is_none() {
-                return register_inductive_with_aux(env, ind_decl, ctor_decls, rec_decls, aux_defs);
+                return Ok(register_inductive_with_aux(
+                    env, ind_decl, ctor_decls, rec_decls, aux_defs,
+                )?);
             }
             // Deduplicate only an exact match of the inductive and
             // its constructors, with every generated declaration
@@ -130,9 +132,9 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
 /// error, never a silent overwrite or upgrade. The bundle is
 /// selected by name so `environment` can keep primitive bundles
 /// structurally separate from specs.
-fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), KernelError> {
+fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), BuilderError> {
     let Some(entries) = bundle(name) else {
-        return Err(KernelError::BuilderError {
+        return Err(BuilderError::BuilderError {
             message: format!("unknown primitive bundle '{name}'; it is not supported"),
             target: Some(name.to_string()),
         });

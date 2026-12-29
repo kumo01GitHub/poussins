@@ -24,8 +24,8 @@ use pyo3::exceptions::{PyException, PyRuntimeError};
 use pyo3::prelude::*;
 
 use crate::error::domain::{
-    ElaborationError as DomainElaborationError, ErrorCategory, KernelError as DomainKernelError,
-    StateError,
+    BuilderError as DomainBuilderError, ElaborationError as DomainElaborationError, ErrorCategory,
+    KernelError as DomainKernelError, StateError,
 };
 
 create_exception!(
@@ -149,7 +149,6 @@ fn error_code(err: &DomainKernelError) -> &'static str {
         DomainKernelError::UnknownConstant { .. } => "unknown_constant",
         DomainKernelError::InvalidUniverseArity { .. } => "invalid_universe_arity",
         DomainKernelError::KernelValueError { .. } => "kernel_value_error",
-        DomainKernelError::BuilderError { .. } => "builder_error",
     }
 }
 
@@ -205,10 +204,6 @@ fn format_message(err: &DomainKernelError) -> String {
         DomainKernelError::KernelValueError { message, .. } => {
             format!("Kernel value error: {message}")
         }
-        DomainKernelError::BuilderError { message, target } => match target {
-            Some(t) => format!("Builder error for '{t}': {message}"),
-            None => format!("Builder error: {message}"),
-        },
     }
 }
 
@@ -273,9 +268,6 @@ fn attach_structured_fields(exc: &Bound<'_, PyAny>, err: &DomainKernelError) {
         }
         DomainKernelError::KernelValueError { expr, .. } => {
             let _ = exc.setattr("expr", expr.clone());
-        }
-        DomainKernelError::BuilderError { target, .. } => {
-            let _ = exc.setattr("name", target.as_deref());
         }
     }
 }
@@ -396,6 +388,69 @@ fn build_elaboration_py_err(py: Python<'_>, err: DomainElaborationError) -> PyEr
         }
     }
     PyErr::from_value(exc_inst)
+}
+
+impl From<DomainBuilderError> for PyErr {
+    fn from(err: DomainBuilderError) -> PyErr {
+        Python::attach(|py| build_builder_py_err(py, err))
+    }
+}
+
+fn build_builder_py_err(py: Python<'_>, err: DomainBuilderError) -> PyErr {
+    // A failure judged by a lower layer is only wrapped: it surfaces as
+    // `BuilderError`, with the original elaboration/kernel exception
+    // chained as `__cause__` so the traceback keeps both. The builder's
+    // own judgments surface directly, with no cause.
+    let (message, code, cause) = match &err {
+        DomainBuilderError::BuilderError { message, target } => {
+            let message = match target {
+                Some(t) => format!("Builder error for '{t}': {message}"),
+                None => format!("Builder error: {message}"),
+            };
+            (message, "builder_error".to_string(), None)
+        }
+        DomainBuilderError::ElaborationError(elaboration) => {
+            let cause = build_elaboration_py_err(py, (**elaboration).clone());
+            let (message, code) = cause_message_and_code(py, &cause);
+            (message, code, Some(cause))
+        }
+        DomainBuilderError::KernelError(kernel) => {
+            let cause = build_py_err(py, (**kernel).clone());
+            let (message, code) = cause_message_and_code(py, &cause);
+            (message, code, Some(cause))
+        }
+    };
+    let cls = py.get_type::<BuilderError>();
+    let Ok(exc_inst) = cls.call1((message.clone(),)) else {
+        return PyRuntimeError::new_err(message);
+    };
+    let _ = exc_inst.setattr("code", code);
+    match &err {
+        DomainBuilderError::BuilderError { target, .. } => {
+            let _ = exc_inst.setattr("name", target.as_deref());
+        }
+        DomainBuilderError::ElaborationError(_) | DomainBuilderError::KernelError(_) => {}
+    }
+    if let Some(cause) = cause {
+        let _ = exc_inst.setattr("__cause__", cause.value(py));
+        let _ = exc_inst.setattr("__suppress_context__", true);
+    }
+    PyErr::from_value(exc_inst)
+}
+
+/// Read back the message and `code` of an already-built cause exception,
+/// so the wrapping `BuilderError` carries the same wording and code.
+fn cause_message_and_code(py: Python<'_>, cause: &PyErr) -> (String, String) {
+    let value = cause.value(py);
+    let message = value
+        .str()
+        .map(|text| text.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| cause.to_string());
+    let code = value
+        .getattr("code")
+        .and_then(|code| code.extract::<String>())
+        .unwrap_or_else(|_| "builder_error".to_string());
+    (message, code)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

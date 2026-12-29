@@ -478,13 +478,14 @@ A transaction node holds a working snapshot that is not on the proof
 history: transitions inside the tactic rewrite only that working snapshot,
 however many manager transitions the tactic performs internally (for
 example `obtain` runs `have`, `exact`, and `rcases`). Commit appends the
-final state as exactly one history entry, one `undo()` reverts the whole
+final state as one history entry, one `undo()` reverts the whole
 tactic, and a tactic that fails midway discards its node, leaving the proof
 state exactly as it was. Nested tactic method calls branch child nodes off
 the current node: an inner commit folds into the parent node's working
 snapshot, an inner failure rolls back only the inner segment if the outer
 tactic catches it, and the outermost commit still appends one history
-entry. A tactic that performs no transition appends no history entry.
+entry. A tactic that performs no transition appends no history entry, so an
+`undo()` right after it reverts the previous tactic instead.
 `undo()` reverts committed history only, so open transaction nodes do not
 block it; branches based on the reverted line become invalid and are
 pruned, descendants included, at that undo.
@@ -527,8 +528,14 @@ unification returns a boolean and the elaborator turns it into an error).
 The state layer itself never raises Python exceptions: `Session` returns
 a domain error in `Result`, the elaborator (`engine`, `calc`,
 `unification`) returns its domain `ElaborationError` alone, wrapping
-kernel-judged failures unchanged inside it, and conversion into Python
-exceptions happens only at the `ProofManager` / error-handler boundary.
+kernel-judged failures unchanged inside it, and environment assembly in
+the builder returns its domain `BuilderError`, wrapping elaborator- and
+kernel-judged failures unchanged inside it (the builder's own judgments,
+such as a primitive bundle conflict or an unknown bundle name, surface
+directly as `BuilderError` with no cause). Internal Rust code never
+returns `PyResult`; conversion into Python exceptions happens only at
+the public-entry / error-handler boundary, chaining a wrapped failure
+as `__cause__`.
 Lock poisoning inside the manager surfaces as `ElaborationStateError`,
 like other invalid proof-manager state. Error names correspond across
 layers, with the Python exception name as the canonical form: the Rust
