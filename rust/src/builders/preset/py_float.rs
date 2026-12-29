@@ -20,15 +20,22 @@
 //! `Result PyFloat PyException`, composing the canonical
 //! `Float` operations underneath: `Float.div` directly, and
 //! for floor division and modulo the Python computation step
-//! by step (truncated remainder `Float.rem`, then the rounded
-//! quotient and sign adjustment for floor division, the sign
-//! adjustment alone for modulo), which can differ in the last
-//! bit from the exact `Float.floorDiv` / `Float.mod` rounded.
+//! by step (the truncated remainder recovered from the IEEE
+//! `Float.remainder`, then the rounded quotient and sign
+//! adjustment for floor division, the sign adjustment alone
+//! for modulo), which can differ in the last bit from the
+//! exact floor or modulo rounded. There is no canonical
+//! floor division, modulo, or truncated remainder: those are
+//! not IEEE operations, so the Python readings are composed
+//! here from the canonical ones.
 //! Primitive operations
 //! live only on the canonical side; acceleration fires through
 //! the unfolding on the `Float` operations underneath. The
 //! bridges to the base side are `PyFloat.toFloat` and
-//! `PyFloat.ofFloat`.
+//! `PyFloat.ofFloat`. `PyFloat.ofInt` is Python `float(int)`:
+//! it composes the canonical `Float.ofInt` and turns the
+//! signed infinity an oversized magnitude converts to into
+//! the `overflowError` result Python raises.
 
 use pyo3::prelude::*;
 
@@ -63,6 +70,10 @@ fn prod_py_float_ty() -> Expr {
         const_at("Prod", vec![type_level(), type_level()]),
         vec![py_float_ty(), py_float_ty()],
     )
+}
+
+fn py_int_ty() -> Expr {
+    const_("PyInt")
 }
 
 fn result_prod_py_float_exception_ty() -> Expr {
@@ -139,6 +150,24 @@ fn binary_bool(float_op_name: &str) -> Expr {
     )
 }
 
+/// `Result.error` carrying the named `PyException` constructor
+/// with the given message, at `Result ok_ty PyException`.
+fn result_error(ok_ty: Expr, constructor: &str, message: &str) -> Expr {
+    app(
+        const_at("Result.error", vec![type_level(), type_level()]),
+        vec![
+            ok_ty,
+            const_("PyException"),
+            app(
+                const_(constructor),
+                vec![Expr::lit(Literal::String(
+                    message.chars().map(|c| c as u32).collect(),
+                ))],
+            ),
+        ],
+    )
+}
+
 /// `fun a b => if Float.eqb b.value 0.0 then error else
 /// ok <value>`, returning `Result ok_ty PyException`, where
 /// `value` is built from the peeled operands `x` and `y`. The
@@ -154,19 +183,7 @@ fn binary_checked(ok_ty: Expr, value: Expr, message: &str) -> Expr {
         const_at("Result", vec![type_level(), type_level()]),
         vec![ok_ty.clone(), const_("PyException")],
     );
-    let error = app(
-        const_at("Result.error", vec![type_level(), type_level()]),
-        vec![
-            ok_ty.clone(),
-            const_("PyException"),
-            app(
-                const_("PyException.zeroDivisionError"),
-                vec![Expr::lit(Literal::String(
-                    message.chars().map(|c| c as u32).collect(),
-                ))],
-            ),
-        ],
-    );
+    let error = result_error(ok_ty.clone(), "PyException.zeroDivisionError", message);
     lam(
         vec![("a", py_float_ty()), ("b", py_float_ty())],
         peel(
@@ -220,6 +237,55 @@ fn let_(name: &str, value: Expr, body: Expr) -> Expr {
     )
 }
 
+/// The truncated remainder of the peeled operands `x` and
+/// `y` (exact, with the sign of `x`), recovered from the
+/// IEEE `Float.remainder`: the two differ only when the
+/// quotient rounded to nearest even steps past the truncated
+/// quotient, which is exactly when the IEEE remainder is
+/// non-zero with the opposite sign to `x`, and then adding
+/// `|y|` with the sign of `x` restores the truncated
+/// remainder. That addition is exact, since its result is
+/// the truncated remainder itself, which is representable.
+/// A zero IEEE remainder already carries the sign of `x`, an
+/// infinite `y` returns `x`, and a NaN remainder (an
+/// infinite `x`) passes through the sign check or the
+/// addition as the canonical NaN.
+fn truncated_remainder() -> Expr {
+    let zero = float_const(false, 0, 0);
+    let same_sign = bool_not(bool_xor(
+        float_op("Float.ltb", fvar("r"), zero.clone()),
+        float_op("Float.ltb", fvar("x"), zero.clone()),
+    ));
+    let staged = bool_cases_on_to(
+        float_ty(),
+        float_op("Float.eqb", fvar("r"), zero),
+        fvar("r"),
+        bool_cases_on_to(
+            float_ty(),
+            same_sign,
+            fvar("r"),
+            float_op(
+                "Float.add",
+                fvar("r"),
+                float_op(
+                    "Float.mul",
+                    float_op(
+                        "Float.div",
+                        fvar("x"),
+                        app(const_("Float.abs"), vec![fvar("x")]),
+                    ),
+                    app(const_("Float.abs"), vec![fvar("y")]),
+                ),
+            ),
+        ),
+    );
+    let_(
+        "r",
+        float_op("Float.remainder", fvar("x"), fvar("y")),
+        staged,
+    )
+}
+
 /// The Python floor-division computation on the peeled
 /// operands `x` and `y`, composed from the canonical `Float`
 /// operations: the truncated remainder, the rounded quotient
@@ -227,8 +293,8 @@ fn let_(name: &str, value: Expr, body: Expr) -> Expr {
 /// non-zero and the signs differ, then the floor stage (the
 /// floor, plus one when the fractional part exceeds one half;
 /// a zero result takes the sign of the quotient). This is the
-/// Python computation itself, not the exact `Float.floorDiv`
-/// rounded: for a quotient beyond `2 ^ 53` the two can differ,
+/// Python computation itself, not the exact floor rounded:
+/// for a quotient beyond `2 ^ 53` the two can differ,
 /// and Python's result is the specification here.
 fn floor_div_value() -> Expr {
     let zero = float_const(false, 0, 0);
@@ -271,7 +337,7 @@ fn floor_div_value() -> Expr {
     );
     let_(
         "mod0",
-        float_op("Float.rem", fvar("x"), fvar("y")),
+        truncated_remainder(),
         let_(
             "div0",
             float_op(
@@ -293,7 +359,7 @@ fn floor_div_value() -> Expr {
 /// the truncated remainder, plus `y` when the remainder is
 /// non-zero and the signs differ; a zero remainder takes the
 /// sign of `y`. This is the Python computation itself, not
-/// the exact `Float.mod` rounded: the sign adjustment addition
+/// the exact modulo rounded: the sign adjustment addition
 /// can differ in the last bit, and Python's result is the
 /// specification here.
 fn mod_value() -> Expr {
@@ -308,15 +374,13 @@ fn mod_value() -> Expr {
     let staged = bool_cases_on_to(
         float_ty(),
         float_op("Float.eqb", fvar("mod0"), zero.clone()),
-        // A signed zero with the sign of `y`; `y` is non-zero
-        // here, so the ratio is a unit of that sign.
-        float_op(
-            "Float.mul",
-            float_op(
-                "Float.div",
-                fvar("y"),
-                app(const_("Float.abs"), vec![fvar("y")]),
-            ),
+        // A signed zero with the sign of `y`. `y` is non-zero
+        // here but may be infinite, so the sign is read with
+        // `Float.ltb` rather than through a unit ratio.
+        bool_cases_on_to(
+            float_ty(),
+            float_op("Float.ltb", fvar("y"), zero.clone()),
+            float_const(true, 0, 0),
             zero,
         ),
         bool_cases_on_to(
@@ -326,7 +390,7 @@ fn mod_value() -> Expr {
             fvar("mod0"),
         ),
     );
-    let_("mod0", float_op("Float.rem", fvar("x"), fvar("y")), staged)
+    let_("mod0", truncated_remainder(), staged)
 }
 
 fn binary_ty() -> Expr {
@@ -482,6 +546,61 @@ pub(crate) static PY_FLOAT_DIVMOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new
     )
 });
 
+/// Peel a `PyInt` with `PyInt.casesOn`, binding the wrapped
+/// `Int` as `binder` in `body`.
+fn peel_py_int(result: Expr, major: Expr, binder: &str, body: Expr) -> Expr {
+    app(
+        const_at(&cases_on_name("PyInt"), vec![type_level()]),
+        vec![
+            lam(vec![("_", py_int_ty())], result),
+            major,
+            lam(vec![(binder, const_("Int"))], body),
+        ],
+    )
+}
+
+/// Python `float(int)`: convert with the canonical
+/// `Float.ofInt`, which returns a signed infinity when the
+/// magnitude is too large, and turn that infinity into the
+/// `overflowError` result Python raises. An ordinary
+/// definition composing the canonical conversion; acceleration
+/// fires through the unfolding on `Float.ofInt` underneath.
+pub(crate) static PY_FLOAT_OF_INT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let result_ty = result_py_float_exception_ty();
+    let infinity = float_const(false, 2047, 0);
+    let checked = bool_cases_on_to(
+        result_ty.clone(),
+        float_op(
+            "Float.eqb",
+            app(const_("Float.abs"), vec![fvar("converted")]),
+            infinity,
+        ),
+        result_error(
+            py_float_ty(),
+            "PyException.overflowError",
+            "int too large to convert to float",
+        ),
+        result_ok(py_float_ty(), wrap(fvar("converted"))),
+    );
+    def_spec(
+        "PyFloat.ofInt",
+        pi(vec![("a", py_int_ty())], result_ty.clone()),
+        lam(
+            vec![("a", py_int_ty())],
+            peel_py_int(
+                result_ty,
+                fvar("a"),
+                "value",
+                let_(
+                    "converted",
+                    app(const_("Float.ofInt"), vec![fvar("value")]),
+                    checked,
+                ),
+            ),
+        ),
+    )
+});
+
 /// Register this module's specifications with Python. The
 /// specifications are public and re-exported from the Python
 /// library; a specification carries no primitive information.
@@ -504,5 +623,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PY_FLOAT_FLOOR_DIV_SPEC", PY_FLOAT_FLOOR_DIV_SPEC.clone())?;
     m.add("PY_FLOAT_MOD_SPEC", PY_FLOAT_MOD_SPEC.clone())?;
     m.add("PY_FLOAT_DIVMOD_SPEC", PY_FLOAT_DIVMOD_SPEC.clone())?;
+    m.add("PY_FLOAT_OF_INT_SPEC", PY_FLOAT_OF_INT_SPEC.clone())?;
     Ok(())
 }

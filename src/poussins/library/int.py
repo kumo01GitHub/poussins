@@ -13,7 +13,10 @@ in ``poussins.framework.inductive_types``.
 operations (``Int.div a 0 = 0``, ``Int.mod a 0 = 0``). There are
 no Python-semantics operations on ``Int``; the Python readings
 are ordinary definitions on ``PyInt`` composing these
-operations.
+operations. ``Int.ofFloat`` truncates a ``Float`` toward zero
+as an ``Option Int``, with ``Option.none`` for an infinity or
+a NaN; it accompanies the Float bundle, which brings this
+bundle in.
 """
 
 from .._core import (
@@ -32,6 +35,7 @@ from .._core import (
     INT_MUL_SPEC,
     INT_NEG_SPEC,
     INT_NEQB_SPEC,
+    INT_OF_FLOAT_SPEC,
     INT_POW_SPEC,
     INT_SHIFT_LEFT_SPEC,
     INT_SHIFT_RIGHT_SPEC,
@@ -62,4 +66,5 @@ __all__ = [
     "INT_XOR_SPEC",
     "INT_SHIFT_LEFT_SPEC",
     "INT_SHIFT_RIGHT_SPEC",
+    "INT_OF_FLOAT_SPEC",
 ]

@@ -13,7 +13,11 @@ declarations, and acceleration fires underneath on the wrapped
 ``Result (Prod PyInt PyInt) PyException``) / ``PyInt.shiftLeft`` /
 ``PyInt.shiftRight`` return ``Result PyInt PyException``,
 following Python. ``PyInt.toInt`` / ``PyInt.ofInt`` are the
-bridges to and from the mathematical side. The framework
+bridges to and from the mathematical side. ``PyInt.ofFloat``
+is Python ``int(float)``, returning ``Result PyInt
+PyException``: truncation toward zero, with an infinity the
+``overflowError`` result and a NaN the ``valueError`` result;
+it accompanies the Float bundle. The framework
 wrapper is ``PyInt`` in ``poussins.framework.inductive_types``.
 """
 
@@ -34,6 +38,7 @@ from .._core import (
     PY_INT_MUL_SPEC,
     PY_INT_NEG_SPEC,
     PY_INT_NEQB_SPEC,
+    PY_INT_OF_FLOAT_SPEC,
     PY_INT_OF_INT_SPEC,
     PY_INT_POW_SPEC,
     PY_INT_SHIFT_LEFT_SPEC,
@@ -69,4 +74,5 @@ __all__ = [
     "PY_INT_XOR_SPEC",
     "PY_INT_SHIFT_LEFT_SPEC",
     "PY_INT_SHIFT_RIGHT_SPEC",
+    "PY_INT_OF_FLOAT_SPEC",
 ]

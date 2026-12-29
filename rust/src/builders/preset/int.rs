@@ -23,17 +23,22 @@
 //! takes an `Int` amount and raises on a negative count, is
 //! `PyInt.shiftLeft` / `PyInt.shiftRight`. There is no power
 //! with a negative exponent: Python `**` then returns a
-//! `float`, so it does not stay inside `Int`.
+//! `float`, so it does not stay inside `Int`. `Int.ofFloat`
+//! truncates a `Float` toward zero as an `Option Int`, with
+//! `Option.none` for an infinity or a NaN; the Python reading
+//! on `PyInt` raises instead.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use pyo3::prelude::*;
 
 use super::helper::{bool_const, def_spec, nat_op};
-use crate::ast::expr::Expr;
+use crate::ast::expr::{Expr, Literal};
+use crate::ast::ops::bind;
 use crate::builders::expr::spec_expr::{
-    app, bool_cases_on_to, bool_ty, const_, fvar, int_binary_ty, int_cases_on, int_cases_on_to,
-    int_ty, lam, nat_cases_on_to, nat_rec_to, nat_succ, nat_ty, pi, sort_type,
+    app, bool_cases_on_to, bool_ty, const_, const_at, float_cases_on_to, float_ty, fvar,
+    int_binary_ty, int_cases_on, int_cases_on_to, int_ty, lam, nat_cases_on_to, nat_rec_to,
+    nat_succ, nat_ty, pi, sort_type, type_level,
 };
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
@@ -596,6 +601,94 @@ pub(crate) static INT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new
     )
 });
 
+fn nat_lit(value: u64) -> Expr {
+    Expr::lit(Literal::Nat(value.into()))
+}
+
+fn let_nat(name: &str, value: Expr, body: Expr) -> Expr {
+    Expr::let_(
+        name,
+        Arc::new(nat_ty()),
+        Arc::new(value),
+        Arc::new(bind(&body, name)),
+    )
+}
+
+/// `Option Int`, the result type of `Int.ofFloat`.
+fn option_int_ty() -> Expr {
+    app(const_at("Option", vec![type_level()]), vec![int_ty()])
+}
+
+/// `Int.ofFloat`: truncation toward zero as an `Option Int`,
+/// with `Option.none` for an infinity or a NaN. A finite
+/// value is its significand (the fraction field, plus the
+/// hidden bit `2 ^ 52` for a normal value) shifted by the
+/// exponent field minus 1075, dropping any fractional part;
+/// the sign then reads the magnitude back through
+/// `Int.negSucc`, so a negative value below one in magnitude
+/// truncates to `Int.ofNat 0`. The conversion is partial on
+/// this canonical side; the Python reading, which raises
+/// `OverflowError` for an infinity and `ValueError` for a
+/// NaN, is `PyInt.ofFloat`.
+pub(crate) static INT_OF_FLOAT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let significand = bool_cases_on_to(
+        nat_ty(),
+        nat_op("Nat.eqb", fvar("ea"), nat_lit(0)),
+        fvar("fa"),
+        nat_op("Nat.add", fvar("fa"), nat_lit(1 << 52)),
+    );
+    let magnitude = bool_cases_on_to(
+        nat_ty(),
+        nat_op("Nat.leb", nat_lit(1075), fvar("ea")),
+        nat_op(
+            "Nat.shiftLeft",
+            fvar("significand"),
+            nat_op("Nat.sub", fvar("ea"), nat_lit(1075)),
+        ),
+        nat_op(
+            "Nat.shiftRight",
+            fvar("significand"),
+            nat_op("Nat.sub", nat_lit(1075), fvar("ea")),
+        ),
+    );
+    let truncated = bool_cases_on_to(
+        int_ty(),
+        fvar("sa"),
+        neg_of_nat(fvar("magnitude")),
+        of_nat(fvar("magnitude")),
+    );
+    let some = app(
+        const_at("Option.some", vec![type_level()]),
+        vec![int_ty(), truncated],
+    );
+    let finite = let_nat(
+        "significand",
+        significand,
+        let_nat("magnitude", magnitude, some),
+    );
+    let body = bool_cases_on_to(
+        option_int_ty(),
+        nat_op("Nat.eqb", fvar("ea"), nat_lit(2047)),
+        app(const_at("Option.none", vec![type_level()]), vec![int_ty()]),
+        finite,
+    );
+    def_spec(
+        "Int.ofFloat",
+        pi(vec![("a", float_ty())], option_int_ty()),
+        lam(
+            vec![("a", float_ty())],
+            float_cases_on_to(
+                option_int_ty(),
+                fvar("a"),
+                lam(
+                    vec![("sa", bool_ty()), ("ea", nat_ty()), ("fa", nat_ty())],
+                    body,
+                ),
+            ),
+        ),
+    )
+});
+
 /// Register this module's specifications with Python. The
 /// specifications are public and re-exported from the Python
 /// library; a specification carries no primitive information.
@@ -621,5 +714,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("INT_XOR_SPEC", INT_XOR_SPEC.clone())?;
     m.add("INT_SHIFT_LEFT_SPEC", INT_SHIFT_LEFT_SPEC.clone())?;
     m.add("INT_SHIFT_RIGHT_SPEC", INT_SHIFT_RIGHT_SPEC.clone())?;
+    m.add("INT_OF_FLOAT_SPEC", INT_OF_FLOAT_SPEC.clone())?;
     Ok(())
 }

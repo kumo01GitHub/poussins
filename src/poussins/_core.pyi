@@ -399,10 +399,10 @@ FLOAT_DIV_SPEC: Final[DefinitionSpec]
 FLOAT_EQB_SPEC: Final[DefinitionSpec]
 FLOAT_LEB_SPEC: Final[DefinitionSpec]
 FLOAT_LTB_SPEC: Final[DefinitionSpec]
-FLOAT_FLOOR_DIV_SPEC: Final[DefinitionSpec]
-FLOAT_MOD_SPEC: Final[DefinitionSpec]
-FLOAT_REM_SPEC: Final[DefinitionSpec]
+FLOAT_REMAINDER_SPEC: Final[DefinitionSpec]
 FLOAT_FLOOR_SPEC: Final[DefinitionSpec]
+FLOAT_OF_INT_SPEC: Final[DefinitionSpec]
+INT_OF_FLOAT_SPEC: Final[DefinitionSpec]
 PY_INT_SPEC: Final[InductiveSpec]
 PY_INT_TO_INT_SPEC: Final[DefinitionSpec]
 PY_INT_OF_INT_SPEC: Final[DefinitionSpec]
@@ -445,6 +445,8 @@ PY_FLOAT_GTB_SPEC: Final[DefinitionSpec]
 PY_FLOAT_NEQB_SPEC: Final[DefinitionSpec]
 PY_FLOAT_NEG_SPEC: Final[DefinitionSpec]
 PY_FLOAT_ABS_SPEC: Final[DefinitionSpec]
+PY_FLOAT_OF_INT_SPEC: Final[DefinitionSpec]
+PY_INT_OF_FLOAT_SPEC: Final[DefinitionSpec]
 OPTION_SPEC: Final[InductiveSpec]
 PY_STRING_SPEC: Final[InductiveSpec]
 PY_STRING_TO_STRING_SPEC: Final[DefinitionSpec]
@@ -717,10 +719,10 @@ __all__ = [
     "FLOAT_EQB_SPEC",
     "FLOAT_LEB_SPEC",
     "FLOAT_LTB_SPEC",
-    "FLOAT_FLOOR_DIV_SPEC",
-    "FLOAT_MOD_SPEC",
-    "FLOAT_REM_SPEC",
+    "FLOAT_REMAINDER_SPEC",
     "FLOAT_FLOOR_SPEC",
+    "FLOAT_OF_INT_SPEC",
+    "INT_OF_FLOAT_SPEC",
     "PY_INT_SPEC",
     "PY_INT_TO_INT_SPEC",
     "PY_INT_OF_INT_SPEC",
@@ -763,6 +765,8 @@ __all__ = [
     "PY_FLOAT_NEQB_SPEC",
     "PY_FLOAT_NEG_SPEC",
     "PY_FLOAT_ABS_SPEC",
+    "PY_FLOAT_OF_INT_SPEC",
+    "PY_INT_OF_FLOAT_SPEC",
     "OPTION_SPEC",
     "PY_STRING_SPEC",
     "PY_STRING_TO_STRING_SPEC",

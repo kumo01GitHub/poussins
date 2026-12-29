@@ -15,17 +15,25 @@
 //! live on `PyFloat`: `PyFloat.div` / `PyFloat.floorDiv` /
 //! `PyFloat.mod` return `Result PyFloat PyException` because
 //! Python raises on a zero denominator. Primitive operations
-//! live only on the canonical side: `Float.floorDiv` is the
-//! exact floor of the quotient, `Float.mod` the exact remainder
-//! with the sign of the denominator, `Float.rem` the truncated
-//! remainder, and `Float.floor` rounding toward negative
-//! infinity, all closed. `PyFloat.floorDiv` reproduces the
-//! Python computation step by step (truncated remainder,
-//! rounded quotient, sign adjustment, floor stage) as an
-//! ordinary definition composing these operations, which can
-//! differ from the exact floor rounded when the quotient
-//! exceeds `2 ^ 53`; acceleration fires through the unfolding
-//! on the canonical operations underneath.
+//! live only on the canonical side, and the canonical
+//! operations are the IEEE 754 ones: `Float.remainder` is the
+//! IEEE remainder (the exact remainder with the quotient
+//! rounded to nearest even) and `Float.floor` rounds toward
+//! negative infinity, all closed. There is no canonical floor
+//! division, modulo, or truncated remainder: those are not
+//! IEEE operations, so they live only as the Python readings
+//! on `PyFloat`, composed from the canonical operations.
+//! `Float.ofInt` converts an integer to binary64, nearest
+//! even, with a signed infinity when the magnitude is too
+//! large; the Python reading on `PyFloat` raises instead.
+//! `PyFloat.floorDiv` reproduces the Python computation step
+//! by step (the truncated remainder recovered from
+//! `Float.remainder`, rounded quotient, sign adjustment,
+//! floor stage) as an ordinary definition composing these
+//! operations, which can differ from the exact floor rounded
+//! when the quotient exceeds `2 ^ 53`; acceleration fires
+//! through the unfolding on the canonical operations
+//! underneath.
 //!
 //! The `Float.natEqb`-style helpers are internal parts of the
 //! reference model, not public operations. Public comparisons
@@ -48,11 +56,12 @@ use pyo3::prelude::*;
 use std::sync::{Arc, LazyLock};
 
 use super::helper::{bool_const, def_spec, nat_binary_bool_ty, nat_op};
+use crate::ast::bigint::NatValue;
 use crate::ast::expr::{Expr, Literal};
 use crate::ast::ops::bind;
 use crate::builders::expr::spec_expr::{
-    app, bool_cases_on_to, bool_ty, const_, float_cases_on_to, float_ty, fvar, lam,
-    nat_cases_on_to, nat_rec_to, nat_succ, nat_ty, pi, sort_type,
+    app, bool_cases_on_to, bool_ty, const_, float_cases_on_to, float_ty, fvar, int_cases_on_to,
+    int_ty, lam, nat_cases_on_to, nat_rec_to, nat_succ, nat_ty, pi, sort_type,
 };
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
@@ -942,70 +951,88 @@ pub(crate) static FLOAT_MUL_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     binary_op("Float.mul", false, let_("sign", bool_ty(), sign, body))
 });
 
-/// Remainder stage: `alignedA` / `alignedB` are the operand
-/// magnitudes aligned to the smaller exponent offset `minOff`,
-/// so the exact remainder magnitude is
-/// `Nat.mod alignedA alignedB` at that offset. With `adjust`
-/// false this is the truncated remainder (sign of the first
-/// operand); with `adjust` true the sign follows the second
-/// operand, as Python `%` requires. The result is exactly
-/// representable, so the rounding in `Float.roundRational` does
-/// not change it. Internal to the reference model.
+/// IEEE remainder stage: `alignedA` / `alignedB` are the
+/// operand magnitudes aligned to the smaller exponent offset
+/// `minOff`, so the exact quotient magnitude is
+/// `Nat.div alignedA alignedB` and the truncated remainder
+/// magnitude is `Nat.mod alignedA alignedB`, both at that
+/// offset. The IEEE remainder rounds the quotient to nearest
+/// even: when twice the truncated remainder exceeds
+/// `alignedB`, or equals it with an odd quotient, the result
+/// magnitude is `alignedB` minus the truncated remainder and
+/// the sign flips from the first operand's. The result is
+/// exactly representable, so the rounding in
+/// `Float.roundRational` does not change it. Internal to the
+/// reference model.
 pub(crate) static FLOAT_REMAINDER_ALIGNED_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     let r = nat_op("Nat.mod", v("alignedA"), v("alignedB"));
-    let adjust_magnitude = bool_and(
-        v("adjust"),
+    let q = nat_op("Nat.div", v("alignedA"), v("alignedB"));
+    let twice_r = nat_op("Nat.add", v("r"), v("r"));
+    let round_up = bool_or(
+        nat_ltb(v("alignedB"), v("twiceR")),
         bool_and(
-            bool_not(bool_eqb(v("sa"), v("sb"))),
-            bool_not(nat_eqb(v("r"), nat_lit(0))),
+            nat_eqb(v("alignedB"), v("twiceR")),
+            nat_eqb(nat_op("Nat.mod", v("q"), nat_lit(2)), nat_lit(1)),
         ),
     );
     let magnitude = if_bool(
         nat_ty(),
-        adjust_magnitude,
+        v("roundUp"),
         nat_op("Nat.sub", v("alignedB"), v("r")),
         v("r"),
     );
-    let sign = if_bool(bool_ty(), v("adjust"), v("sb"), v("sa"));
+    let sign = if_bool(bool_ty(), v("roundUp"), bool_not(v("sa")), v("sa"));
     def_spec(
         "Float.remainderAligned",
         pi(
             vec![
                 ("sa", bool_ty()),
-                ("sb", bool_ty()),
                 ("alignedA", nat_ty()),
                 ("alignedB", nat_ty()),
                 ("minOff", nat_ty()),
-                ("adjust", bool_ty()),
             ],
             float_ty(),
         ),
         lam(
             vec![
                 ("sa", bool_ty()),
-                ("sb", bool_ty()),
                 ("alignedA", nat_ty()),
                 ("alignedB", nat_ty()),
                 ("minOff", nat_ty()),
-                ("adjust", bool_ty()),
             ],
             let_(
                 "r",
                 nat_ty(),
                 r,
-                call(
-                    "Float.roundRational",
-                    vec![sign, magnitude, nat_lit(1), v("minOff")],
+                let_(
+                    "q",
+                    nat_ty(),
+                    q,
+                    let_(
+                        "twiceR",
+                        nat_ty(),
+                        twice_r,
+                        let_(
+                            "roundUp",
+                            bool_ty(),
+                            round_up,
+                            call(
+                                "Float.roundRational",
+                                vec![sign, magnitude, nat_lit(1), v("minOff")],
+                            ),
+                        ),
+                    ),
                 ),
             ),
         ),
     )
 });
 
-/// Remainder of two finite operands: align the significands to
-/// the smaller exponent offset and take the exact remainder.
-/// The second operand must be non-zero. Internal to the
-/// reference model.
+/// IEEE remainder of two finite operands: align the
+/// significands to the smaller exponent offset and take the
+/// exact remainder with the quotient rounded to nearest
+/// even. The second operand must be non-zero. Internal to
+/// the reference model.
 pub(crate) static FLOAT_REMAINDER_FINITE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     let min_off = call("Float.natMin", vec![v("xaOff"), v("xbOff")]);
     let aligned_a = nat_op(
@@ -1029,24 +1056,20 @@ pub(crate) static FLOAT_REMAINDER_FINITE_SPEC: LazyLock<DefinitionSpec> = LazyLo
         pi(
             vec![
                 ("sa", bool_ty()),
-                ("sb", bool_ty()),
                 ("ma", nat_ty()),
                 ("mb", nat_ty()),
                 ("xaOff", nat_ty()),
                 ("xbOff", nat_ty()),
-                ("adjust", bool_ty()),
             ],
             float_ty(),
         ),
         lam(
             vec![
                 ("sa", bool_ty()),
-                ("sb", bool_ty()),
                 ("ma", nat_ty()),
                 ("mb", nat_ty()),
                 ("xaOff", nat_ty()),
                 ("xbOff", nat_ty()),
-                ("adjust", bool_ty()),
             ],
             let_(
                 "minOff",
@@ -1054,40 +1077,27 @@ pub(crate) static FLOAT_REMAINDER_FINITE_SPEC: LazyLock<DefinitionSpec> = LazyLo
                 min_off,
                 call(
                     "Float.remainderAligned",
-                    vec![
-                        v("sa"),
-                        v("sb"),
-                        aligned_a,
-                        aligned_b,
-                        v("minOff"),
-                        v("adjust"),
-                    ],
+                    vec![v("sa"), aligned_a, aligned_b, v("minOff")],
                 ),
             ),
         ),
     )
 });
 
-fn remainder_finite(adjust: bool) -> Expr {
+fn remainder_finite() -> Expr {
     call(
         "Float.remainderFinite",
-        vec![
-            v("sa"),
-            v("sb"),
-            v("ma"),
-            v("mb"),
-            v("xaOff"),
-            v("xbOff"),
-            bool_const(adjust),
-        ],
+        vec![v("sa"), v("ma"), v("mb"), v("xaOff"), v("xbOff")],
     )
 }
 
-/// The truncated remainder `Float.rem`: exact, with the sign
-/// of the first operand. A zero denominator or an infinite
-/// first operand gives the canonical NaN; an infinite second
-/// operand returns the first operand.
-pub(crate) static FLOAT_REM_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+/// The IEEE 754 remainder `Float.remainder`: exact, with the
+/// quotient rounded to nearest even, so the result magnitude
+/// is at most half the second operand's and a zero result
+/// takes the first operand's sign. A zero denominator or an
+/// infinite first operand gives the canonical NaN; an
+/// infinite second operand returns the first operand.
+pub(crate) static FLOAT_REMAINDER_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     let body = if_bool(
         float_ty(),
         v("nanA"),
@@ -1104,12 +1114,12 @@ pub(crate) static FLOAT_REM_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                     float_ty(),
                     v("infB"),
                     mk(v("sa"), v("ea"), v("fa")),
-                    remainder_finite(false),
+                    remainder_finite(),
                 ),
             ),
         ),
     );
-    binary_op("Float.rem", false, body)
+    binary_op("Float.remainder", false, body)
 });
 
 /// IEEE 754 division: closed, with a signed infinity for a
@@ -1249,233 +1259,6 @@ pub(crate) static FLOAT_FLOOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| 
         ),
     );
     unary_op("Float.floor", body)
-});
-
-/// Floor-division stage: `alignedA` / `alignedB` are the operand
-/// magnitudes aligned to a common exponent offset, so the exact
-/// quotient magnitude is their `Nat` quotient, stepped up when
-/// the signs differ and a remainder is left. The integer result
-/// is rounded to binary64 (nearest even, overflow to an
-/// infinity); a zero result takes the sign of the quotient.
-/// Internal to the reference model.
-pub(crate) static FLOAT_FLOOR_DIV_ALIGNED_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
-    let adjust = bool_and(
-        bool_not(bool_eqb(v("sa"), v("sb"))),
-        bool_not(nat_eqb(
-            nat_op("Nat.mod", v("alignedA"), v("alignedB")),
-            nat_lit(0),
-        )),
-    );
-    let magnitude = if_bool(
-        nat_ty(),
-        adjust,
-        nat_succ(nat_op("Nat.div", v("alignedA"), v("alignedB"))),
-        nat_op("Nat.div", v("alignedA"), v("alignedB")),
-    );
-    def_spec(
-        "Float.floorDivAligned",
-        pi(
-            vec![
-                ("sa", bool_ty()),
-                ("sb", bool_ty()),
-                ("alignedA", nat_ty()),
-                ("alignedB", nat_ty()),
-            ],
-            float_ty(),
-        ),
-        lam(
-            vec![
-                ("sa", bool_ty()),
-                ("sb", bool_ty()),
-                ("alignedA", nat_ty()),
-                ("alignedB", nat_ty()),
-            ],
-            call(
-                "Float.roundRational",
-                vec![
-                    bool_xor(v("sa"), v("sb")),
-                    magnitude,
-                    nat_lit(1),
-                    nat_lit(2148),
-                ],
-            ),
-        ),
-    )
-});
-
-/// Exact floor division of two finite operands: align the
-/// significands to the smaller exponent offset and take the
-/// exact quotient floor. The second operand must be non-zero.
-/// Internal to the reference model.
-pub(crate) static FLOAT_FLOOR_DIV_FINITE_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
-    let min_off = call("Float.natMin", vec![v("xaOff"), v("xbOff")]);
-    let aligned_a = nat_op(
-        "Nat.mul",
-        v("ma"),
-        call(
-            "Float.pow2",
-            vec![nat_op("Nat.sub", v("xaOff"), v("minOff"))],
-        ),
-    );
-    let aligned_b = nat_op(
-        "Nat.mul",
-        v("mb"),
-        call(
-            "Float.pow2",
-            vec![nat_op("Nat.sub", v("xbOff"), v("minOff"))],
-        ),
-    );
-    def_spec(
-        "Float.floorDivFinite",
-        pi(
-            vec![
-                ("sa", bool_ty()),
-                ("sb", bool_ty()),
-                ("ma", nat_ty()),
-                ("mb", nat_ty()),
-                ("xaOff", nat_ty()),
-                ("xbOff", nat_ty()),
-            ],
-            float_ty(),
-        ),
-        lam(
-            vec![
-                ("sa", bool_ty()),
-                ("sb", bool_ty()),
-                ("ma", nat_ty()),
-                ("mb", nat_ty()),
-                ("xaOff", nat_ty()),
-                ("xbOff", nat_ty()),
-            ],
-            let_(
-                "minOff",
-                nat_ty(),
-                min_off,
-                call(
-                    "Float.floorDivAligned",
-                    vec![v("sa"), v("sb"), aligned_a, aligned_b],
-                ),
-            ),
-        ),
-    )
-});
-
-/// `Float.floorDiv`: the exact floor of the quotient, rounded
-/// to binary64, closed as IEEE division is: a non-zero operand
-/// over a zero denominator gives a signed infinity, `0.0` over
-/// `0.0` and an infinity over an infinity give the canonical
-/// NaN, an infinite first operand over a finite one gives a
-/// signed infinity, and a finite first operand over an infinite
-/// one gives a signed zero when the signs agree (or the first
-/// operand is zero) and `-1` when they differ. A zero result
-/// takes the sign of the quotient. The Python reading, which
-/// raises on a zero denominator and follows the Python
-/// computation step by step, is `PyFloat.floorDiv`.
-pub(crate) static FLOAT_FLOOR_DIV_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
-    let sign = bool_xor(v("sa"), v("sb"));
-    let body = if_bool(
-        float_ty(),
-        v("nanA"),
-        canonical_nan(v("sa")),
-        if_bool(
-            float_ty(),
-            v("nanB"),
-            canonical_nan(v("sb")),
-            if_bool(
-                float_ty(),
-                v("zeroB"),
-                if_bool(
-                    float_ty(),
-                    v("zeroA"),
-                    canonical_nan(bool_const(true)),
-                    mk(v("sign"), nat_lit(EXPONENT_MAX), nat_lit(0)),
-                ),
-                if_bool(
-                    float_ty(),
-                    v("infA"),
-                    if_bool(
-                        float_ty(),
-                        v("infB"),
-                        canonical_nan(bool_const(true)),
-                        mk(v("sign"), nat_lit(EXPONENT_MAX), nat_lit(0)),
-                    ),
-                    if_bool(
-                        float_ty(),
-                        v("infB"),
-                        if_bool(
-                            float_ty(),
-                            bool_or(v("zeroA"), bool_eqb(v("sa"), v("sb"))),
-                            mk(v("sign"), nat_lit(0), nat_lit(0)),
-                            float_const(true, 1023, 0),
-                        ),
-                        call(
-                            "Float.floorDivFinite",
-                            vec![v("sa"), v("sb"), v("ma"), v("mb"), v("xaOff"), v("xbOff")],
-                        ),
-                    ),
-                ),
-            ),
-        ),
-    );
-    binary_op("Float.floorDiv", false, let_("sign", bool_ty(), sign, body))
-});
-
-/// `Float.mod`: the exact remainder with the sign of the second
-/// operand (a zero result takes that sign too), closed: a zero
-/// denominator or an infinite first operand gives the canonical
-/// NaN, and an infinite second operand gives the first operand
-/// when the signs agree (a signed zero for a zero first
-/// operand) and an infinity with the second operand's sign when
-/// they differ. The Python reading, which raises on a zero
-/// denominator, is `PyFloat.mod`.
-pub(crate) static FLOAT_MOD_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
-    let body = if_bool(
-        float_ty(),
-        v("zeroB"),
-        if_bool(
-            float_ty(),
-            bool_or(v("nanA"), v("nanB")),
-            if_bool(
-                float_ty(),
-                v("nanA"),
-                canonical_nan(v("sa")),
-                canonical_nan(v("sb")),
-            ),
-            canonical_nan(bool_const(true)),
-        ),
-        if_bool(
-            float_ty(),
-            v("nanA"),
-            canonical_nan(v("sa")),
-            if_bool(
-                float_ty(),
-                v("nanB"),
-                canonical_nan(v("sb")),
-                if_bool(
-                    float_ty(),
-                    v("infA"),
-                    canonical_nan(bool_const(true)),
-                    if_bool(
-                        float_ty(),
-                        v("infB"),
-                        if_bool(
-                            float_ty(),
-                            v("zeroA"),
-                            mk(v("sb"), nat_lit(0), nat_lit(0)),
-                            if_bool(
-                                float_ty(),
-                                bool_eqb(v("sa"), v("sb")),
-                                mk(v("sa"), v("ea"), v("fa")),
-                                mk(v("sb"), nat_lit(EXPONENT_MAX), nat_lit(0)),
-                            ),
-                        ),
-                        remainder_finite(true),
-                    ),
-                ),
-            ),
-        ),
-    );
-    binary_op("Float.mod", false, body)
 });
 
 /// A comparison definition: destructure both operands, then
@@ -1661,6 +1444,65 @@ pub(crate) static FLOAT_NEG_SPEC: LazyLock<DefinitionSpec> =
 pub(crate) static FLOAT_ABS_SPEC: LazyLock<DefinitionSpec> =
     LazyLock::new(|| unary_op("Float.abs", mk(bool_const(false), v("ea"), v("fa"))));
 
+/// A non-negative integer magnitude rounded to binary64 with
+/// the given sign. At or above `2 ^ 1024 - 2 ^ 970` -- half an
+/// ulp above the largest finite value, where the tie rounds to
+/// the even significand -- the result is a signed infinity;
+/// below that threshold the exact integer is rounded by
+/// `Float.roundRational`, whose bit-length fuel covers every
+/// magnitude under `2 ^ 1024`.
+fn round_integer_magnitude(sign: Expr, magnitude: Expr) -> Expr {
+    // `2 ^ 1024 - 2 ^ 970` as a literal, so evaluating the
+    // definition does not first recurse through `Float.pow2`
+    // a thousand steps to build the threshold.
+    let threshold = Expr::lit(Literal::Nat(
+        NatValue::from(1u64)
+            .shift_left(&NatValue::from(1024u64))
+            .expect("shift amount fits u64")
+            .sub(
+                &NatValue::from(1u64)
+                    .shift_left(&NatValue::from(970u64))
+                    .expect("shift amount fits u64"),
+            ),
+    ));
+    if_bool(
+        float_ty(),
+        nat_leb(threshold, magnitude.clone()),
+        mk(sign.clone(), nat_lit(EXPONENT_MAX), nat_lit(0)),
+        call(
+            "Float.roundRational",
+            vec![sign, magnitude, nat_lit(1), nat_lit(2148)],
+        ),
+    )
+}
+
+/// `Float.ofInt`: an integer rounded to binary64, nearest
+/// even, with a signed infinity when the magnitude is too
+/// large. The conversion is closed on this canonical side;
+/// the Python reading, which raises `OverflowError` instead
+/// of returning an infinity, is `PyFloat.ofInt`.
+pub(crate) static FLOAT_OF_INT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.ofInt",
+        pi(vec![("a", int_ty())], float_ty()),
+        lam(
+            vec![("a", int_ty())],
+            int_cases_on_to(
+                float_ty(),
+                v("a"),
+                lam(
+                    vec![("n", nat_ty())],
+                    round_integer_magnitude(bool_const(false), v("n")),
+                ),
+                lam(
+                    vec![("n", nat_ty())],
+                    round_integer_magnitude(bool_const(true), nat_succ(v("n"))),
+                ),
+            ),
+        ),
+    )
+});
+
 /// Register this module's specifications with Python. The
 /// specifications are public and re-exported from the Python
 /// library; a specification carries no primitive information.
@@ -1670,9 +1512,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("FLOAT_SUB_SPEC", FLOAT_SUB_SPEC.clone())?;
     m.add("FLOAT_MUL_SPEC", FLOAT_MUL_SPEC.clone())?;
     m.add("FLOAT_DIV_SPEC", FLOAT_DIV_SPEC.clone())?;
-    m.add("FLOAT_FLOOR_DIV_SPEC", FLOAT_FLOOR_DIV_SPEC.clone())?;
-    m.add("FLOAT_MOD_SPEC", FLOAT_MOD_SPEC.clone())?;
-    m.add("FLOAT_REM_SPEC", FLOAT_REM_SPEC.clone())?;
+    m.add("FLOAT_REMAINDER_SPEC", FLOAT_REMAINDER_SPEC.clone())?;
     m.add("FLOAT_FLOOR_SPEC", FLOAT_FLOOR_SPEC.clone())?;
     m.add("FLOAT_EQB_SPEC", FLOAT_EQB_SPEC.clone())?;
     m.add("FLOAT_LEB_SPEC", FLOAT_LEB_SPEC.clone())?;
@@ -1682,5 +1522,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("FLOAT_NEQB_SPEC", FLOAT_NEQB_SPEC.clone())?;
     m.add("FLOAT_NEG_SPEC", FLOAT_NEG_SPEC.clone())?;
     m.add("FLOAT_ABS_SPEC", FLOAT_ABS_SPEC.clone())?;
+    m.add("FLOAT_OF_INT_SPEC", FLOAT_OF_INT_SPEC.clone())?;
     Ok(())
 }

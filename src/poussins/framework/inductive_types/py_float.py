@@ -10,7 +10,11 @@ class, not a subclass. The surface is the usual one --
 deviates from IEEE, ``PyFloat.div`` / ``PyFloat.floorDiv`` /
 ``PyFloat.mod`` check the denominator in the wrapper
 definition and return ``Result PyFloat PyException``, since
-Python raises on a zero denominator. ``PyFloat`` is not
+Python raises on a zero denominator. ``PyFloat.of_int`` is
+Python ``float(int)`` and ``to_int`` is Python
+``int(float)``, both returning a ``Result`` expression: an
+oversized magnitude and an infinity are the
+``overflowError`` result, a NaN the ``valueError`` result. ``PyFloat`` is not
 primitive, but acceleration still fires underneath on the
 wrapped literals. Display shows the wrapper, as in
 ``PyFloat.mk Float(1.5)``; ``whnf`` does not evaluate inside
@@ -20,7 +24,7 @@ definitional equality do accelerate.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 from ...core import Expr, app, const_, lit
 from ...library import (
@@ -39,14 +43,19 @@ from ...library import (
     PY_FLOAT_NEG_SPEC,
     PY_FLOAT_NEQB_SPEC,
     PY_FLOAT_OF_FLOAT_SPEC,
+    PY_FLOAT_OF_INT_SPEC,
     PY_FLOAT_SPEC,
     PY_FLOAT_SUB_SPEC,
     PY_FLOAT_TO_FLOAT_SPEC,
+    PY_INT_OF_FLOAT_SPEC,
 )
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 from .bool import Bool
 from .float import Float
+
+if TYPE_CHECKING:
+    from .py_int import PyInt
 
 
 @dataclass(frozen=True, init=False)
@@ -229,6 +238,25 @@ class PyFloat(Inductive):
     def abs(cls, a: PyFloat | Expr) -> Self:
         """Construct PyFloat.abs a (sign bit cleared, NaN included)."""
         return cls(cls._unary(PY_FLOAT_ABS_SPEC.name, a))
+
+    @classmethod
+    def of_int(cls, a: PyInt | Expr) -> Expr:
+        """Construct PyFloat.ofInt a, Python ``float(int)``.
+
+        Returns a ``Result PyFloat PyException`` expression: an
+        oversized magnitude is the ``overflowError`` result.
+        """
+        return cls._unary(PY_FLOAT_OF_INT_SPEC.name, a)
+
+    def to_int(self) -> Expr:
+        """Construct PyInt.ofFloat self, Python ``int(float)``.
+
+        Returns a ``Result PyInt PyException`` expression:
+        truncation toward zero, an infinity the
+        ``overflowError`` result and a NaN the ``valueError``
+        result.
+        """
+        return PyFloat._unary(PY_INT_OF_FLOAT_SPEC.name, self)
 
     def __neg__(self) -> PyFloat:
         """Allow `-a` syntax (PyFloat.neg) in Python DSL."""

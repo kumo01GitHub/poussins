@@ -3,16 +3,22 @@
 ``Float`` is IEEE 754 binary64 pure: arithmetic rounds to
 nearest even and every operation is closed, so ``Float.div``
 by zero gives a signed infinity (NaN for ``0.0 / 0.0``).
-``Float.floorDiv`` is the exact floor of the quotient and
-``Float.mod`` the exact remainder with the sign of the
-denominator. ``PyFloat`` in ``py_float.py`` is the
+``Float.remainder`` is the IEEE remainder, exact with the
+quotient rounded to nearest even. There is no ``//`` or
+``%`` operator and no floor-division, modulo, or truncated
+remainder method: those are not IEEE operations, so they
+live only on ``PyFloat``. ``Float.of_int`` converts an
+``Int`` to binary64, nearest even, with a signed infinity when the
+magnitude is too large; ``to_int`` truncates toward zero
+as an ``Option Int`` expression, ``Option.none`` for an
+infinity or a NaN. ``PyFloat`` in ``py_float.py`` is the
 Python-reading counterpart, a separate class that does not
 reference this one.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 from ...core import Expr, app, const_, lit
 from ...library import (
@@ -20,24 +26,27 @@ from ...library import (
     FLOAT_ADD_SPEC,
     FLOAT_DIV_SPEC,
     FLOAT_EQB_SPEC,
-    FLOAT_FLOOR_DIV_SPEC,
     FLOAT_FLOOR_SPEC,
     FLOAT_GEB_SPEC,
     FLOAT_GTB_SPEC,
     FLOAT_LEB_SPEC,
     FLOAT_LTB_SPEC,
-    FLOAT_MOD_SPEC,
     FLOAT_MUL_SPEC,
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
-    FLOAT_REM_SPEC,
+    FLOAT_OF_INT_SPEC,
+    FLOAT_REMAINDER_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
+    INT_OF_FLOAT_SPEC,
 )
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 from .bool import Bool
 from .nat import Nat
+
+if TYPE_CHECKING:
+    from .int import Int
 
 
 @dataclass(frozen=True, init=False)
@@ -155,19 +164,9 @@ class Float(Inductive):
         return cls(cls._binary(FLOAT_DIV_SPEC.name, a, b))
 
     @classmethod
-    def floor_div(cls, a: Float | Expr, b: Float | Expr) -> Self:
-        """Construct Float.floorDiv a b (exact floor of the quotient)."""
-        return cls(cls._binary(FLOAT_FLOOR_DIV_SPEC.name, a, b))
-
-    @classmethod
-    def mod(cls, a: Float | Expr, b: Float | Expr) -> Self:
-        """Construct Float.mod a b (exact remainder, denominator sign)."""
-        return cls(cls._binary(FLOAT_MOD_SPEC.name, a, b))
-
-    @classmethod
-    def rem(cls, a: Float | Expr, b: Float | Expr) -> Self:
-        """Construct Float.rem a b (truncated remainder)."""
-        return cls(cls._binary(FLOAT_REM_SPEC.name, a, b))
+    def remainder(cls, a: Float | Expr, b: Float | Expr) -> Self:
+        """Construct Float.remainder a b (IEEE remainder, nearest even)."""
+        return cls(cls._binary(FLOAT_REMAINDER_SPEC.name, a, b))
 
     @classmethod
     def floor(cls, a: Float | Expr) -> Self:
@@ -214,6 +213,19 @@ class Float(Inductive):
         """Construct Float.abs a (sign bit cleared, NaN included)."""
         return cls(cls._unary(FLOAT_ABS_SPEC.name, a))
 
+    @classmethod
+    def of_int(cls, a: Int | Expr) -> Self:
+        """Construct Float.ofInt a (nearest even, infinity if too large)."""
+        return cls(cls._unary(FLOAT_OF_INT_SPEC.name, a))
+
+    def to_int(self) -> Expr:
+        """Construct Int.ofFloat self, an Option Int expression.
+
+        Truncation toward zero; ``Option.none`` for an infinity
+        or a NaN.
+        """
+        return Float._unary(INT_OF_FLOAT_SPEC.name, self)
+
     def __neg__(self) -> Float:
         """Allow `-a` syntax (Float.neg) in Python DSL."""
         return Float.neg(self)
@@ -237,13 +249,3 @@ class Float(Inductive):
     def __truediv__(self, other: Float | Expr) -> Float:
         """Allow `a / b` syntax (Float.div, IEEE division)."""
         return Float.div(self, other)
-
-    def __floordiv__(self, other: Float | Expr) -> Float:
-        """Allow `a // b` syntax (Float.floorDiv, exact floor)."""
-        return Float.floor_div(self, other)
-
-    def __mod__(self, other: Float | Expr) -> Float:
-        """Allow `a % b` syntax (Float.mod, exact remainder)."""
-        return Float.mod(self, other)
-
-

@@ -10,7 +10,11 @@ back. Where the Python reading differs -- division, modulo,
 and shifts -- the definitions go through the Python-semantics
 bridges and return ``Result PyInt PyException``. The method
 names carry no ``py`` prefix: the class name already says
-which reading is meant. ``PyInt`` is not primitive, but
+which reading is meant. ``PyInt.of_float`` is Python
+``int(float)`` and ``to_float`` is Python ``float(int)``,
+both returning a ``Result`` expression: an infinity and an
+oversized magnitude are the ``overflowError`` result, a NaN
+the ``valueError`` result. ``PyInt`` is not primitive, but
 acceleration still fires underneath on the wrapped literals.
 Display shows the wrapper, as in ``PyInt.mk Int(3)``; ``whnf``
 does not evaluate inside the constructor argument, while
@@ -39,6 +43,7 @@ from ...library import (
     PY_INT_MUL_SPEC,
     PY_INT_NEG_SPEC,
     PY_INT_NEQB_SPEC,
+    PY_INT_OF_FLOAT_SPEC,
     PY_INT_OF_INT_SPEC,
     PY_INT_POW_SPEC,
     PY_INT_SHIFT_LEFT_SPEC,
@@ -53,6 +58,7 @@ from ..inductive import Inductive, inductive_type
 from .bool import Bool
 from .int import Int
 from .nat import Nat
+from .py_float import PyFloat
 
 
 @dataclass(frozen=True, init=False)
@@ -277,6 +283,25 @@ class PyInt(Inductive):
         is the ``PyException.valueError`` result.
         """
         return cls._binary(PY_INT_SHIFT_LEFT_SPEC.name, a, n)
+
+    @classmethod
+    def of_float(cls, a: PyFloat | Expr) -> Expr:
+        """Construct PyInt.ofFloat a, Python ``int(float)``.
+
+        Returns a ``Result PyInt PyException`` expression:
+        truncation toward zero, an infinity the
+        ``overflowError`` result and a NaN the ``valueError``
+        result.
+        """
+        return cls._unary(PY_INT_OF_FLOAT_SPEC.name, a)
+
+    def to_float(self) -> Expr:
+        """Construct PyFloat.ofInt self, Python ``float(int)``.
+
+        Returns a ``Result PyFloat PyException`` expression: an
+        oversized magnitude is the ``overflowError`` result.
+        """
+        return PyFloat.of_int(self)
 
     @classmethod
     def shift_right(cls, a: PyInt | Expr, n: PyInt | Expr) -> Expr:
