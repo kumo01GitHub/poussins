@@ -12,15 +12,17 @@ environment; the framework wrappers are ``Float`` and
 ``Float`` is IEEE 754 binary64 pure: arithmetic rounds to
 nearest even and every operation is closed, so ``Float.div``
 by zero gives a signed infinity (NaN for ``0.0 / 0.0``).
-``Float.floorDiv`` is the exact floor of the quotient,
-``Float.mod`` the exact remainder with the sign of the
-denominator, ``Float.rem`` the truncated remainder,
-``Float.floor`` rounding toward negative infinity, and
-``Float.reciprocalNat`` the exact reciprocal ``1 / n`` of a
-``Nat`` rounded to binary64 (positive infinity at ``n = 0``).
-The Python
-readings live on ``PyFloat`` as ordinary definitions composing
-these operations. Comparisons
+``Float.remainder`` is the IEEE remainder, exact with the
+quotient rounded to nearest even, and ``Float.floor``
+rounds toward negative infinity. There is no canonical
+floor division, modulo, or truncated remainder: those are
+not IEEE operations. ``Float.ofInt`` converts an integer
+to binary64, nearest even, with a signed infinity when the
+magnitude is too large. ``Float.reciprocalNat`` is the exact
+reciprocal ``1 / n`` of a ``Nat`` rounded to binary64
+(positive infinity at ``n = 0``). The Python readings live on
+``PyFloat`` as ordinary definitions composing these
+operations. Comparisons
 (``Float.eqb`` / ``Float.leb`` / ``Float.ltb`` / ``Float.geb`` /
 ``Float.gtb`` / ``Float.neqb``) are the IEEE comparisons: every
 comparison with a NaN operand is false except ``Float.neqb``,
@@ -32,18 +34,17 @@ from .._core import (
     FLOAT_ADD_SPEC,
     FLOAT_DIV_SPEC,
     FLOAT_EQB_SPEC,
-    FLOAT_FLOOR_DIV_SPEC,
     FLOAT_FLOOR_SPEC,
     FLOAT_GEB_SPEC,
     FLOAT_GTB_SPEC,
     FLOAT_LEB_SPEC,
     FLOAT_LTB_SPEC,
-    FLOAT_MOD_SPEC,
     FLOAT_MUL_SPEC,
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
+    FLOAT_OF_INT_SPEC,
     FLOAT_RECIPROCAL_NAT_SPEC,
-    FLOAT_REM_SPEC,
+    FLOAT_REMAINDER_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
 )
@@ -52,7 +53,7 @@ __all__ = [
     "FLOAT_ABS_SPEC",
     "FLOAT_NEG_SPEC",
     "FLOAT_NEQB_SPEC",
-    "FLOAT_REM_SPEC",
+    "FLOAT_REMAINDER_SPEC",
     "FLOAT_GTB_SPEC",
     "FLOAT_GEB_SPEC",
     "FLOAT_SPEC",
@@ -61,10 +62,9 @@ __all__ = [
     "FLOAT_MUL_SPEC",
     "FLOAT_DIV_SPEC",
     "FLOAT_EQB_SPEC",
-    "FLOAT_FLOOR_DIV_SPEC",
     "FLOAT_FLOOR_SPEC",
     "FLOAT_LEB_SPEC",
     "FLOAT_LTB_SPEC",
-    "FLOAT_MOD_SPEC",
+    "FLOAT_OF_INT_SPEC",
     "FLOAT_RECIPROCAL_NAT_SPEC",
 ]

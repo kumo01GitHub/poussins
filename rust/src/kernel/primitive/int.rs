@@ -13,8 +13,9 @@
 
 use std::sync::Arc;
 
-use crate::ast::bigint::IntValue;
+use crate::ast::bigint::{IntValue, NatValue};
 use crate::ast::expr::{Expr, Literal};
+use crate::ast::univ_level::UnivLevel;
 use crate::environment::environment::Environment;
 use crate::kernel::equality::is_def_eq_arc_ref;
 use crate::kernel::primitive::prim::is_prim_decl;
@@ -142,6 +143,53 @@ fn shift_right(values: &[Literal]) -> Option<Arc<Expr>> {
     }
 }
 
+/// `Int.ofFloat`: truncation toward zero as an `Option Int`,
+/// `Option.none` for an infinity or a NaN, exactly as the
+/// bundle definition. A finite value is the significand (the
+/// fraction field, plus the hidden bit for a normal value)
+/// shifted by the exponent field minus 1075; a negative
+/// result with a non-zero magnitude reads back through
+/// `Int.negSucc`, and a negative value below one in magnitude
+/// truncates to `Int.ofNat 0`.
+fn of_float(values: &[Literal]) -> Option<Arc<Expr>> {
+    let [Literal::Float(bits)] = values else {
+        return None;
+    };
+    let type_level = || vec![UnivLevel::succ(Arc::new(UnivLevel::zero()))];
+    let exponent = (bits >> 52) & 0x7ff;
+    if exponent == 2047 {
+        return Some(Arc::new(Expr::app(
+            Arc::new(Expr::const_("Option.none", type_level())),
+            Arc::new(Expr::const_("Int", vec![])),
+        )));
+    }
+    let fraction = bits & 0x000f_ffff_ffff_ffff;
+    let significand = NatValue::from(if exponent == 0 {
+        fraction
+    } else {
+        fraction + (1 << 52)
+    });
+    let magnitude = if exponent >= 1075 {
+        significand
+            .shift_left(&NatValue::from(exponent - 1075))
+            .expect("shift amount fits u64")
+    } else {
+        significand.shift_right(&NatValue::from(1075 - exponent))
+    };
+    let value = if bits >> 63 != 0 && !magnitude.is_zero() {
+        IntValue::neg_succ_from_nat(&magnitude.pred().expect("non-zero magnitude"))
+    } else {
+        IntValue::from_nat(&magnitude)
+    };
+    Some(Arc::new(Expr::app(
+        Arc::new(Expr::app(
+            Arc::new(Expr::const_("Option.some", type_level())),
+            Arc::new(Expr::const_("Int", vec![])),
+        )),
+        lit_expr(value),
+    )))
+}
+
 pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.add",
@@ -222,6 +270,10 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Int.shiftRight",
         eval: shift_right,
+    },
+    PrimOp {
+        name: "Int.ofFloat",
+        eval: of_float,
     },
 ];
 

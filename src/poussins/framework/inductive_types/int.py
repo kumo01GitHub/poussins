@@ -1,7 +1,11 @@
 """Int: public-facing integer DSL.
 
 ``Int`` wraps the mathematical integer operations (``Int.div`` /
-``Int.mod`` are floor division with ``Int.div a 0 = 0``). The
+``Int.mod`` are floor division with ``Int.div a 0 = 0``).
+``Int.of_float`` truncates a ``Float`` toward zero as an
+``Option Int`` expression, ``Option.none`` for an infinity
+or a NaN; ``to_float`` converts to binary64, nearest even,
+with a signed infinity when the magnitude is too large. The
 Python-reading counterpart is ``PyInt`` in ``py_int.py``, a
 separate class that does not reference this one: the two may
 eventually point at separate declarations, so neither is built
@@ -29,6 +33,7 @@ from ...library import (
     INT_MUL_SPEC,
     INT_NEG_SPEC,
     INT_NEQB_SPEC,
+    INT_OF_FLOAT_SPEC,
     INT_POW_SPEC,
     INT_SHIFT_LEFT_SPEC,
     INT_SHIFT_RIGHT_SPEC,
@@ -39,6 +44,7 @@ from ...library import (
 from ..environment import STANDARD_ENV
 from ..inductive import Inductive, inductive_type
 from .bool import Bool
+from .float import Float
 from .nat import Nat
 
 
@@ -234,6 +240,19 @@ class Int(Inductive):
     def shift_left(cls, a: Int | Expr, n: Nat | Expr) -> Self:
         """Construct Int.shiftLeft a n, with a Nat shift amount."""
         return cls(cls._binary(INT_SHIFT_LEFT_SPEC.name, a, n))
+
+    @classmethod
+    def of_float(cls, a: Float | Expr) -> Expr:
+        """Construct Int.ofFloat a, an Option Int expression.
+
+        Truncation toward zero; ``Option.none`` for an infinity
+        or a NaN.
+        """
+        return cls._unary(INT_OF_FLOAT_SPEC.name, a)
+
+    def to_float(self) -> Float:
+        """Construct Float.ofInt self (nearest even, infinity if large)."""
+        return Float.of_int(self)
 
     @classmethod
     def shift_right(cls, a: Int | Expr, n: Nat | Expr) -> Self:

@@ -16,7 +16,10 @@ following Python: the
 wrapper definitions check the denominator, since IEEE ``Float``
 division is closed and floor division and modulo have no IEEE
 counterpart. ``PyFloat.toFloat`` / ``PyFloat.ofFloat`` are the
-bridges to and from the base side. The framework wrapper is
+bridges to and from the base side. ``PyFloat.ofInt`` is Python
+``float(int)``, returning ``Result PyFloat PyException``: an
+oversized magnitude is the ``overflowError`` result instead of
+the signed infinity ``Float.ofInt`` returns. The framework wrapper is
 ``PyFloat`` in ``poussins.framework.inductive_types``.
 """
 
@@ -36,6 +39,7 @@ from .._core import (
     PY_FLOAT_NEG_SPEC,
     PY_FLOAT_NEQB_SPEC,
     PY_FLOAT_OF_FLOAT_SPEC,
+    PY_FLOAT_OF_INT_SPEC,
     PY_FLOAT_SPEC,
     PY_FLOAT_SUB_SPEC,
     PY_FLOAT_TO_FLOAT_SPEC,
@@ -60,4 +64,5 @@ __all__ = [
     "PY_FLOAT_NEQB_SPEC",
     "PY_FLOAT_NEG_SPEC",
     "PY_FLOAT_ABS_SPEC",
+    "PY_FLOAT_OF_INT_SPEC",
 ]
