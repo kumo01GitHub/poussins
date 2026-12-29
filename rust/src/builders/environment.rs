@@ -17,7 +17,7 @@ use crate::elaborator::spec::{
 };
 use crate::environment::declaration::Declaration;
 use crate::environment::environment::{Environment, PyEnvironment};
-use crate::error::KernelError;
+use crate::error::BuilderError;
 use crate::kernel::declaration::{register_axiom, register_definition, register_theorem};
 
 use super::primitive::{float, int, nat, string};
@@ -65,8 +65,8 @@ fn bundle(name: &str) -> Option<Vec<BundleEntry>> {
     }
 }
 
-fn conflict(name: &str) -> KernelError {
-    KernelError::BuilderError {
+fn conflict(name: &str) -> BuilderError {
+    BuilderError::BuilderError {
         message: format!(
             "primitive bundle declaration '{name}' conflicts with the existing declaration of the same \
              name; primitive bundles do not overwrite or upgrade existing declarations"
@@ -75,14 +75,14 @@ fn conflict(name: &str) -> KernelError {
     }
 }
 
-fn register_entry(env: &mut Environment, entry: BundleEntry) -> PyResult<()> {
+fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), BuilderError> {
     match entry {
         BundleEntry::Definition { spec, is_prim } => {
             let decl = elaborate_definition(&spec, is_prim);
             match env.get(&decl.name) {
                 None => Ok(register_definition(env, decl)?),
                 Some(Declaration::Definition(existing)) if *existing == decl => Ok(()),
-                Some(_) => Err(conflict(&decl.name).into()),
+                Some(_) => Err(conflict(&decl.name)),
             }
         }
         BundleEntry::Inductive { spec, is_prim } => {
@@ -119,7 +119,7 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> PyResult<()> {
             if exact {
                 Ok(())
             } else {
-                Err(conflict(&ind_decl.name).into())
+                Err(conflict(&ind_decl.name))
             }
         }
     }
@@ -132,13 +132,12 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> PyResult<()> {
 /// error, never a silent overwrite or upgrade. The bundle is
 /// selected by name so `environment` can keep primitive bundles
 /// structurally separate from specs.
-fn register_primitive_bundle(env: &mut Environment, name: &str) -> PyResult<()> {
+fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), BuilderError> {
     let Some(entries) = bundle(name) else {
-        return Err(KernelError::BuilderError {
+        return Err(BuilderError::BuilderError {
             message: format!("unknown primitive bundle '{name}'; it is not supported"),
             target: Some(name.to_string()),
-        }
-        .into());
+        });
     };
     for entry in entries {
         register_entry(env, entry)?;

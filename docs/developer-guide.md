@@ -528,8 +528,14 @@ unification returns a boolean and the elaborator turns it into an error).
 The state layer itself never raises Python exceptions: `Session` returns
 a domain error in `Result`, the elaborator (`engine`, `calc`,
 `unification`) returns its domain `ElaborationError` alone, wrapping
-kernel-judged failures unchanged inside it, and conversion into Python
-exceptions happens only at the `ProofManager` / error-handler boundary.
+kernel-judged failures unchanged inside it, and environment assembly in
+the builder returns its domain `BuilderError`, wrapping elaborator- and
+kernel-judged failures unchanged inside it (the builder's own judgments,
+such as a primitive bundle conflict or an unknown bundle name, surface
+directly as `BuilderError` with no cause). Internal Rust code never
+returns `PyResult`; conversion into Python exceptions happens only at
+the public-entry / error-handler boundary, chaining a wrapped failure
+as `__cause__`.
 Lock poisoning inside the manager surfaces as `ElaborationStateError`,
 like other invalid proof-manager state. Error names correspond across
 layers, with the Python exception name as the canonical form: the Rust

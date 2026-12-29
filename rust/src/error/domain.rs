@@ -102,12 +102,6 @@ pub enum KernelError {
         message: String,
         expr: Option<Expr>,
     },
-
-    // BuilderError family
-    BuilderError {
-        message: String,
-        target: Option<String>,
-    },
 }
 
 impl KernelError {
@@ -140,8 +134,6 @@ impl KernelError {
             | Self::UnknownConstant { .. }
             | Self::InvalidUniverseArity { .. }
             | Self::KernelValueError { .. } => ErrorCategory::KernelValueError,
-
-            Self::BuilderError { .. } => ErrorCategory::BuilderError,
         }
     }
 }
@@ -273,5 +265,51 @@ impl From<KernelError> for ElaborationError {
 impl From<StateError> for ElaborationError {
     fn from(err: StateError) -> Self {
         Self::StateError(err)
+    }
+}
+
+/// Domain error of the builder layer, returned by environment assembly
+/// (`register_entry`, `register_primitive_bundle`).
+///
+/// The builder's own judgments (a primitive bundle declaration conflicting
+/// with an existing declaration, an unknown bundle name) are the
+/// `BuilderError` variant. Failures judged by a lower layer while
+/// registering a bundle entry are only wrapped: `ElaborationError` for
+/// elaborator judgments, `KernelError` for kernel judgments. The Python
+/// and Rust interfaces stay separate — builders return this domain type,
+/// never `PyResult` — and conversion into the Python `BuilderError`
+/// exception happens only at the public entry boundary, through
+/// `crate::error::handler`, chaining a wrapped failure as `__cause__`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BuilderError {
+    /// Builder-judged failure; surfaces as `BuilderError`.
+    BuilderError {
+        message: String,
+        target: Option<String>,
+    },
+    /// Failure judged by the elaborator, wrapped unchanged; surfaces as
+    /// `BuilderError` with the elaboration exception as `__cause__`.
+    ElaborationError(Box<ElaborationError>),
+    /// Failure judged by the kernel, wrapped unchanged; surfaces as
+    /// `BuilderError` with the kernel exception as `__cause__`.
+    KernelError(Box<KernelError>),
+}
+
+impl BuilderError {
+    /// Return which leaf `CoreError` subclass this error maps to at the Python boundary.
+    pub const fn category(&self) -> ErrorCategory {
+        ErrorCategory::BuilderError
+    }
+}
+
+impl From<ElaborationError> for BuilderError {
+    fn from(err: ElaborationError) -> Self {
+        Self::ElaborationError(Box::new(err))
+    }
+}
+
+impl From<KernelError> for BuilderError {
+    fn from(err: KernelError) -> Self {
+        Self::KernelError(Box::new(err))
     }
 }
