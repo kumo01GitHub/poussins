@@ -17,11 +17,9 @@ PyFloat) PyException``: a non-negative exponent gives the exact
 ``PyInt`` power, a negative exponent the correctly rounded
 ``PyFloat`` reciprocal power, and a zero base at a negative
 exponent the zero-division error. It needs ``Sum`` and the
-``Float`` declarations, so it does not accompany the Int
-bundle; the standard environment registers ``PY_INT_POW_SPEC``
-as an ordinary specification, and a custom environment
-enabling the Int and Float bundles with ``Sum`` can add it the
-same way. ``PyInt.toInt`` / ``PyInt.ofInt`` are the
+``Float`` declarations, so it accompanies the Float bundle
+rather than the Int bundle, where its dependencies are
+complete. ``PyInt.toInt`` / ``PyInt.ofInt`` are the
 bridges to and from the mathematical side. The framework
 wrapper is ``PyInt`` in ``poussins.framework.inductive_types``.
 """

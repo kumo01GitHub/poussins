@@ -33,13 +33,11 @@
 //! `Float.reciprocalNat`, and `Float.neg` for the sign; no
 //! general `Float` power is used. Because the definition
 //! needs `Sum`, `PyFloat`, and the `Float` declarations, it
-//! does not accompany the Int bundle (the bundle dependency
-//! order runs Int, then String,
-//! then Float, so the Int bundle cannot bring the Float
-//! declarations in): the standard environment registers it
-//! as an ordinary specification where those dependencies
-//! meet, and a custom environment enabling the Int and Float
-//! bundles with `Sum` can add `PY_INT_POW_SPEC` the same way.
+//! accompanies the Float bundle rather than the Int bundle:
+//! the bundle dependency order runs Int, then String, then
+//! Float, and the Float bundle is where those dependencies
+//! are complete (it builds on the String bundle, which
+//! brings `PyInt` in).
 //! The bridges to the mathematical side are `PyInt.toInt` and
 //! `PyInt.ofInt`.
 

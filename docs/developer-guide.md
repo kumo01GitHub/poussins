@@ -371,9 +371,8 @@ limit in the subnormal range, and its evaluator mirrors its
 definition (the rounding stage at scale one) on every input;
 because `PyInt.pow` needs `Sum`
 and the `Float` declarations, which sit above the Int bundle
-in the bundle dependency order, it accompanies no single
-bundle and the standard environment registers
-`PY_INT_POW_SPEC` as an ordinary specification), the
+in the bundle dependency order, it accompanies the Float
+bundle, where its dependencies are complete), the
 zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
 `PyFloat.mod` / `PyFloat.divmod` (the pair as
 `Result (Prod PyFloat PyFloat) PyException`) (floor division and modulo following the Python
@@ -408,7 +407,7 @@ definitions.
 |---|---|
 | Bundle definitions | `rust/src/builders/primitive/` (one file per bundle) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
-| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py` |
+| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py`, `src/poussins/library/sum.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Arbitrary-precision integer payload values | `rust/src/ast/bigint.rs` |

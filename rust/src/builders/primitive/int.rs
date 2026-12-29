@@ -19,11 +19,10 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// `PyInt.pow` is the exception: its negative-exponent side
 /// returns a `PyFloat`, so it needs the `Float` declarations
 /// and `Sum`, which sit above this bundle in the dependency
-/// order (Int, then String, then Float). It is registered
-/// where those dependencies meet -- the standard environment
-/// adds `PY_INT_POW_SPEC` as an ordinary specification -- not
-/// here, so naming this bundle does not silently make `Float`
-/// primitive.
+/// order (Int, then String, then Float). It accompanies the
+/// Float bundle, where those dependencies are complete, not
+/// this bundle, so naming this bundle does not silently make
+/// `Float` primitive.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),

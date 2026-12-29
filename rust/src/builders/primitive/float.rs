@@ -1,6 +1,6 @@
 //! The Float primitive bundle.
 
-use crate::builders::preset::{bool_, float, py_exception, py_float, result};
+use crate::builders::preset::{bool_, float, py_exception, py_float, py_int, result, sum};
 use crate::builders::primitive::string;
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
@@ -16,7 +16,12 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// `PyFloat` (`PyFloat.mk (value : Float)`) with its operations:
 /// software wraps mathematics, so `PyFloat` is its own
 /// declaration, not primitive, peeling to the primitive `Float`
-/// operations underneath.
+/// operations underneath. `Sum` accompanies as an ordinary
+/// declaration, and `PyInt.pow` closes the bundle: its
+/// negative-exponent side returns a `PyFloat`, so it needs
+/// `Sum`, `PyFloat`, and `Float.reciprocalNat` on top of the
+/// `PyInt` the String bundle already brought in, and this
+/// bundle is where those dependencies are complete.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     let mut entries = string::bundle();
     entries.push(inductive(bool_::BOOL_SPEC.clone(), false));
@@ -97,5 +102,7 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(py_float::PY_FLOAT_FLOOR_DIV_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_MOD_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_DIVMOD_SPEC.clone(), false));
+    entries.push(inductive(sum::SUM_SPEC.clone(), false));
+    entries.push(definition(py_int::PY_INT_POW_SPEC.clone(), false));
     entries
 }

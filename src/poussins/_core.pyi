@@ -374,6 +374,7 @@ STRING_SPEC: Final[DefinitionSpec]
 STRING_APPEND_SPEC: Final[DefinitionSpec]
 STRING_LENGTH_SPEC: Final[DefinitionSpec]
 RESULT_SPEC: Final[InductiveSpec]
+SUM_SPEC: Final[InductiveSpec]
 PY_EXCEPTION_SPEC: Final[InductiveSpec]
 INT_SPEC: Final[InductiveSpec]
 INT_ADD_SPEC: Final[DefinitionSpec]
@@ -693,6 +694,7 @@ __all__ = [
     "STRING_APPEND_SPEC",
     "STRING_LENGTH_SPEC",
     "RESULT_SPEC",
+    "SUM_SPEC",
     "PY_EXCEPTION_SPEC",
     "INT_SPEC",
     "INT_ADD_SPEC",
