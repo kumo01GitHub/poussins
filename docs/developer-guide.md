@@ -478,13 +478,14 @@ A transaction node holds a working snapshot that is not on the proof
 history: transitions inside the tactic rewrite only that working snapshot,
 however many manager transitions the tactic performs internally (for
 example `obtain` runs `have`, `exact`, and `rcases`). Commit appends the
-final state as exactly one history entry, one `undo()` reverts the whole
+final state as one history entry, one `undo()` reverts the whole
 tactic, and a tactic that fails midway discards its node, leaving the proof
 state exactly as it was. Nested tactic method calls branch child nodes off
 the current node: an inner commit folds into the parent node's working
 snapshot, an inner failure rolls back only the inner segment if the outer
 tactic catches it, and the outermost commit still appends one history
-entry. A tactic that performs no transition appends no history entry.
+entry. A tactic that performs no transition appends no history entry, so an
+`undo()` right after it reverts the previous tactic instead.
 `undo()` reverts committed history only, so open transaction nodes do not
 block it; branches based on the reverted line become invalid and are
 pruned, descendants included, at that undo.

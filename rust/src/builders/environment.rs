@@ -75,21 +75,23 @@ fn conflict(name: &str) -> KernelError {
     }
 }
 
-fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), KernelError> {
+fn register_entry(env: &mut Environment, entry: BundleEntry) -> PyResult<()> {
     match entry {
         BundleEntry::Definition { spec, is_prim } => {
             let decl = elaborate_definition(&spec, is_prim);
             match env.get(&decl.name) {
-                None => register_definition(env, decl),
+                None => Ok(register_definition(env, decl)?),
                 Some(Declaration::Definition(existing)) if *existing == decl => Ok(()),
-                Some(_) => Err(conflict(&decl.name)),
+                Some(_) => Err(conflict(&decl.name).into()),
             }
         }
         BundleEntry::Inductive { spec, is_prim } => {
             let (ind_decl, ctor_decls, rec_decls, aux_defs) =
                 elaborate_inductive(env, &spec, is_prim)?;
             if env.get(&ind_decl.name).is_none() {
-                return register_inductive_with_aux(env, ind_decl, ctor_decls, rec_decls, aux_defs);
+                return Ok(register_inductive_with_aux(
+                    env, ind_decl, ctor_decls, rec_decls, aux_defs,
+                )?);
             }
             // Deduplicate only an exact match of the inductive and
             // its constructors, with every generated declaration
@@ -117,7 +119,7 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
             if exact {
                 Ok(())
             } else {
-                Err(conflict(&ind_decl.name))
+                Err(conflict(&ind_decl.name).into())
             }
         }
     }
@@ -130,12 +132,13 @@ fn register_entry(env: &mut Environment, entry: BundleEntry) -> Result<(), Kerne
 /// error, never a silent overwrite or upgrade. The bundle is
 /// selected by name so `environment` can keep primitive bundles
 /// structurally separate from specs.
-fn register_primitive_bundle(env: &mut Environment, name: &str) -> Result<(), KernelError> {
+fn register_primitive_bundle(env: &mut Environment, name: &str) -> PyResult<()> {
     let Some(entries) = bundle(name) else {
         return Err(KernelError::BuilderError {
             message: format!("unknown primitive bundle '{name}'; it is not supported"),
             target: Some(name.to_string()),
-        });
+        }
+        .into());
     };
     for entry in entries {
         register_entry(env, entry)?;
