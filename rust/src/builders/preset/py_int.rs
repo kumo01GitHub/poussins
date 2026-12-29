@@ -21,20 +21,35 @@
 //! `Int` operation underneath. There are no Python-semantics
 //! operations on `Int`; primitive operations live only on the
 //! canonical side.
-//! `PyInt.pow` takes a `Nat` exponent: Python `**` with a
-//! negative exponent returns a `float`, so it does not stay
-//! inside `PyInt`. The bridges to the mathematical side are
-//! `PyInt.toInt` and `PyInt.ofInt`.
+//! `PyInt.pow` is the one operation crossing to `PyFloat`:
+//! Python `**` takes a `PyInt` exponent, a non-negative
+//! exponent stays an exact `PyInt`, and a negative exponent
+//! returns a `float`, so the result is
+//! `Result (Sum PyInt PyFloat) PyException`, with the
+//! zero base at a negative exponent the
+//! `PyException.zeroDivisionError` result. The negative side
+//! is the exact rational `1 / |a| ^ |b|` rounded to binary64
+//! nearest even, composed from the canonical `Nat.pow`,
+//! `Float.reciprocalNat`, and `Float.neg` for the sign; no
+//! general `Float` power is used. Because the definition
+//! needs `Sum`, `PyFloat`, and the `Float` declarations, it
+//! accompanies the Float bundle rather than the Int bundle:
+//! the bundle dependency order runs Int, then String, then
+//! Float, and the Float bundle is where those dependencies
+//! are complete (it builds on the String bundle, which
+//! brings `PyInt` in).
+//! The bridges to the mathematical side are `PyInt.toInt` and
+//! `PyInt.ofInt`.
 
 use pyo3::prelude::*;
 
 use std::sync::LazyLock;
 
-use super::helper::{def_spec, result_ok};
+use super::helper::{bool_const, def_spec, nat_op, result_ok};
 use crate::ast::expr::{Expr, Literal};
 use crate::builders::expr::spec_expr::{
-    app, bool_cases_on_to, bool_ty, const_, const_at, fvar, int_cases_on_to, int_ty, lam, nat_ty,
-    pi, sort_type, type_level,
+    app, bool_cases_on_to, bool_ty, const_, const_at, float_ty, fvar, int_cases_on_to, int_ty, lam,
+    nat_succ, nat_ty, pi, sort_type, type_level,
 };
 use crate::elaborator::declaration::cases_on_name;
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
@@ -62,6 +77,42 @@ fn result_prod_py_int_exception_ty() -> Expr {
         const_at("Result", vec![type_level(), type_level()]),
         vec![prod_py_int_ty(), const_("PyException")],
     )
+}
+
+fn py_float_ty() -> Expr {
+    const_("PyFloat")
+}
+
+fn sum_py_int_py_float_ty() -> Expr {
+    app(
+        const_at("Sum", vec![type_level(), type_level()]),
+        vec![py_int_ty(), py_float_ty()],
+    )
+}
+
+fn result_sum_py_int_py_float_exception_ty() -> Expr {
+    app(
+        const_at("Result", vec![type_level(), type_level()]),
+        vec![sum_py_int_py_float_ty(), const_("PyException")],
+    )
+}
+
+fn sum_inl(value: Expr) -> Expr {
+    app(
+        const_at("Sum.inl", vec![type_level(), type_level()]),
+        vec![py_int_ty(), py_float_ty(), value],
+    )
+}
+
+fn sum_inr(value: Expr) -> Expr {
+    app(
+        const_at("Sum.inr", vec![type_level(), type_level()]),
+        vec![py_int_ty(), py_float_ty(), value],
+    )
+}
+
+fn nat_lit(value: u64) -> Expr {
+    Expr::lit(Literal::Nat(value.into()))
 }
 
 pub(crate) static PY_INT_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| InductiveSpec {
@@ -332,19 +383,130 @@ pub(crate) static PY_INT_LOR_SPEC: LazyLock<DefinitionSpec> =
 pub(crate) static PY_INT_XOR_SPEC: LazyLock<DefinitionSpec> =
     LazyLock::new(|| def_spec("PyInt.xor", binary_ty(), binary_wrap("Int.xor")));
 
+/// The `Float` value of the exact rational
+/// `1 / mag ^ k` with the given sign, rounded to binary64
+/// nearest even (subnormal results and underflow to a signed
+/// zero included), for `mag >= 1` and `k >= 1`. The rounding
+/// is the canonical `Float.reciprocalNat` over `Nat.pow`,
+/// with `Float.neg` carrying the sign; both accelerate
+/// underneath on literals. When `mag >= 2` and `k >= 1075`
+/// the exact value is at most `2 ^ -1075`, half the smallest
+/// subnormal, so it rounds to a signed zero (the halfway
+/// case `2 ^ -1075` itself rounds to the even zero); stating
+/// that case directly keeps a huge exponent from
+/// materializing `mag ^ k` only to underflow.
+fn reciprocal_pow_float(sign: Expr, mag: Expr, k: Expr) -> Expr {
+    let underflows = app(
+        const_("Bool.and"),
+        vec![
+            nat_op("Nat.leb", nat_lit(1075), k.clone()),
+            nat_op("Nat.leb", nat_lit(2), mag.clone()),
+        ],
+    );
+    let signed_zero = app(
+        const_("Float.mk"),
+        vec![sign.clone(), const_("Nat.zero"), const_("Nat.zero")],
+    );
+    let reciprocal = app(
+        const_("Float.reciprocalNat"),
+        vec![nat_op("Nat.pow", mag, k)],
+    );
+    let signed = bool_cases_on_to(
+        float_ty(),
+        sign,
+        app(const_("Float.neg"), vec![reciprocal.clone()]),
+        reciprocal,
+    );
+    bool_cases_on_to(float_ty(), underflows, signed_zero, signed)
+}
+
+/// `fun a b => match b.value with | Int.ofNat n =>
+/// ok (Sum.inl (PyInt.mk (Int.pow a.value n)))
+/// | Int.negSucc m => match a.value with
+///   | Int.ofNat 0 => error
+///   | Int.ofNat mag => ok (Sum.inr (PyFloat.mk (1 / mag ^ (m + 1))))
+///   | Int.negSucc magPred =>
+///     ok (Sum.inr (PyFloat.mk (-(1 / (magPred + 1) ^ (m + 1))
+///       when m + 1 is odd)))`, returning
+/// `Result (Sum PyInt PyFloat) PyException`: Python `**`.
+/// The non-negative side is the exact mathematical power; the
+/// negative side is the exact reciprocal power rounded to
+/// binary64, as `reciprocal_pow_float` states.
+fn pow_value() -> Expr {
+    let result_ty = result_sum_py_int_py_float_exception_ty();
+    let k = || nat_succ(fvar("m"));
+    let negative = int_cases_on_to(
+        result_ty.clone(),
+        fvar("x"),
+        lam(
+            vec![("mag", nat_ty())],
+            bool_cases_on_to(
+                result_ty.clone(),
+                nat_op("Nat.eqb", fvar("mag"), const_("Nat.zero")),
+                result_error(
+                    sum_py_int_py_float_ty(),
+                    "PyException.zeroDivisionError",
+                    "0.0 cannot be raised to a negative power",
+                ),
+                result_ok(
+                    sum_py_int_py_float_ty(),
+                    sum_inr(app(
+                        const_("PyFloat.mk"),
+                        vec![reciprocal_pow_float(bool_const(false), fvar("mag"), k())],
+                    )),
+                ),
+            ),
+        ),
+        lam(
+            vec![("magPred", nat_ty())],
+            result_ok(
+                sum_py_int_py_float_ty(),
+                sum_inr(app(
+                    const_("PyFloat.mk"),
+                    vec![reciprocal_pow_float(
+                        nat_op("Nat.eqb", nat_op("Nat.mod", k(), nat_lit(2)), nat_lit(1)),
+                        nat_succ(fvar("magPred")),
+                        k(),
+                    )],
+                )),
+            ),
+        ),
+    );
+    lam(
+        vec![("a", py_int_ty()), ("b", py_int_ty())],
+        peel(
+            result_ty.clone(),
+            fvar("a"),
+            "x",
+            peel(
+                result_ty.clone(),
+                fvar("b"),
+                "y",
+                int_cases_on_to(
+                    result_ty.clone(),
+                    fvar("y"),
+                    lam(
+                        vec![("n", nat_ty())],
+                        result_ok(
+                            sum_py_int_py_float_ty(),
+                            sum_inl(wrap(int_op("Int.pow", fvar("x"), fvar("n")))),
+                        ),
+                    ),
+                    lam(vec![("m", nat_ty())], negative),
+                ),
+            ),
+        ),
+    )
+}
+
 pub(crate) static PY_INT_POW_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
     def_spec(
         "PyInt.pow",
-        pi(vec![("a", py_int_ty()), ("n", nat_ty())], py_int_ty()),
-        lam(
-            vec![("a", py_int_ty()), ("n", nat_ty())],
-            peel(
-                py_int_ty(),
-                fvar("a"),
-                "value",
-                wrap(int_op("Int.pow", fvar("value"), fvar("n"))),
-            ),
+        pi(
+            vec![("a", py_int_ty()), ("b", py_int_ty())],
+            result_sum_py_int_py_float_exception_ty(),
         ),
+        pow_value(),
     )
 });
 

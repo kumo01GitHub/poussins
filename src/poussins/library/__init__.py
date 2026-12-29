@@ -25,6 +25,7 @@ from .float import (
     FLOAT_MUL_SPEC,
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
+    FLOAT_RECIPROCAL_NAT_SPEC,
     FLOAT_REM_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
@@ -249,6 +250,7 @@ __all__ = [
     "FLOAT_LEB_SPEC",
     "FLOAT_LTB_SPEC",
     "FLOAT_MOD_SPEC",
+    "FLOAT_RECIPROCAL_NAT_SPEC",
     # Quotient declarations
     "QUOT_SPEC",
     "QUOT_LIFT_SPEC",

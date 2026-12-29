@@ -26,6 +26,7 @@ pub(crate) mod py_int;
 pub(crate) mod py_string;
 pub(crate) mod result;
 pub(crate) mod string;
+pub(crate) mod sum;
 
 use pyo3::prelude::*;
 
@@ -48,5 +49,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     py_int::register(m)?;
     py_float::register(m)?;
     py_string::register(m)?;
+    sum::register(m)?;
     Ok(())
 }

@@ -12,7 +12,14 @@ declarations, and acceleration fires underneath on the wrapped
 ``PyInt.div`` / ``PyInt.mod`` / ``PyInt.divmod`` (the pair,
 ``Result (Prod PyInt PyInt) PyException``) / ``PyInt.shiftLeft`` /
 ``PyInt.shiftRight`` return ``Result PyInt PyException``,
-following Python. ``PyInt.toInt`` / ``PyInt.ofInt`` are the
+following Python. ``PyInt.pow`` returns ``Result (Sum PyInt
+PyFloat) PyException``: a non-negative exponent gives the exact
+``PyInt`` power, a negative exponent the correctly rounded
+``PyFloat`` reciprocal power, and a zero base at a negative
+exponent the zero-division error. It needs ``Sum`` and the
+``Float`` declarations, so it accompanies the Float bundle
+rather than the Int bundle, where its dependencies are
+complete. ``PyInt.toInt`` / ``PyInt.ofInt`` are the
 bridges to and from the mathematical side. The framework
 wrapper is ``PyInt`` in ``poussins.framework.inductive_types``.
 """
