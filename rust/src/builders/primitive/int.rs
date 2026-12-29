@@ -16,6 +16,13 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// (`PyInt.mk (value : Int)`) with its operations: software wraps
 /// mathematics, so `PyInt` is its own declaration, not primitive,
 /// peeling to the primitive `Int` operations underneath.
+/// `PyInt.pow` is the exception: its negative-exponent side
+/// returns a `PyFloat`, so it needs the `Float` declarations
+/// and `Sum`, which sit above this bundle in the dependency
+/// order (Int, then String, then Float). It accompanies the
+/// Float bundle, where those dependencies are complete, not
+/// this bundle, so naming this bundle does not silently make
+/// `Float` primitive.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
@@ -93,7 +100,6 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(py_int::PY_INT_LAND_SPEC.clone(), false),
         definition(py_int::PY_INT_LOR_SPEC.clone(), false),
         definition(py_int::PY_INT_XOR_SPEC.clone(), false),
-        definition(py_int::PY_INT_POW_SPEC.clone(), false),
         definition(py_int::PY_INT_NEG_SPEC.clone(), false),
         definition(py_int::PY_INT_ABS_SPEC.clone(), false),
         definition(py_int::PY_INT_DIV_SPEC.clone(), false),

@@ -7,8 +7,10 @@ surface is the usual one -- ``PyInt(3)``, ``PyInt(Int(3))``,
 ``PyInt.lit(3)`` -- while inside, every operation peels the
 wrapper, calls the ``Int`` operation, and wraps the result
 back. Where the Python reading differs -- division, modulo,
-and shifts -- the definitions go through the Python-semantics
-bridges and return ``Result PyInt PyException``. The method
+and shifts -- the definitions return ``Result PyInt
+PyException``. ``PyInt.pow`` crosses to ``PyFloat`` at a
+negative exponent and returns ``Result (Sum PyInt PyFloat)
+PyException``. The method
 names carry no ``py`` prefix: the class name already says
 which reading is meant. ``PyInt.of_float`` is Python
 ``int(float)`` and ``to_float`` is Python ``float(int)``,
@@ -206,14 +208,18 @@ class PyInt(Inductive):
         return cls._binary(PY_INT_DIVMOD_SPEC.name, a, b)
 
     @classmethod
-    def pow(cls, a: PyInt | Expr, n: Nat | Expr) -> Self:
-        """Construct PyInt.pow a n, with a Nat exponent.
+    def pow(cls, a: PyInt | Expr, b: PyInt | Expr) -> Expr:
+        """Construct PyInt.pow a b, Python ``a ** b``.
 
-        Python ``**`` with a negative exponent returns a
-        ``float``, so there is no Python-reading power inside
-        ``PyInt``; the exponent stays a ``Nat``.
+        Returns a ``Result (Sum PyInt PyFloat) PyException``
+        expression: a non-negative exponent gives the exact
+        ``PyInt`` power as ``Sum.inl``, a negative exponent
+        gives the correctly rounded ``PyFloat`` reciprocal
+        power as ``Sum.inr``, and a zero base at a negative
+        exponent gives the ``PyException.zeroDivisionError``
+        result.
         """
-        return cls(cls._binary(PY_INT_POW_SPEC.name, a, n))
+        return cls._binary(PY_INT_POW_SPEC.name, a, b)
 
     @classmethod
     def eqb(cls, a: PyInt | Expr, b: PyInt | Expr) -> Bool:
@@ -332,8 +338,8 @@ class PyInt(Inductive):
         """Allow `a % b` syntax (PyInt.mod, a Result expression)."""
         return PyInt.mod(self, other)
 
-    def __pow__(self, other: Nat | Expr) -> PyInt:
-        """Allow `a ** n` syntax, with a Nat exponent."""
+    def __pow__(self, other: PyInt | Expr) -> Expr:
+        """Allow `a ** b` syntax (PyInt.pow, a Result expression)."""
         return PyInt.pow(self, other)
 
     def __neg__(self) -> PyInt:

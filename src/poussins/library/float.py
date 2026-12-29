@@ -18,7 +18,9 @@ rounds toward negative infinity. There is no canonical
 floor division, modulo, or truncated remainder: those are
 not IEEE operations. ``Float.ofInt`` converts an integer
 to binary64, nearest even, with a signed infinity when the
-magnitude is too large. The Python readings live on
+magnitude is too large. ``Float.reciprocalNat`` is the exact
+reciprocal ``1 / n`` of a ``Nat`` rounded to binary64
+(positive infinity at ``n = 0``). The Python readings live on
 ``PyFloat`` as ordinary definitions composing these
 operations. Comparisons
 (``Float.eqb`` / ``Float.leb`` / ``Float.ltb`` / ``Float.geb`` /
@@ -41,6 +43,7 @@ from .._core import (
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
     FLOAT_OF_INT_SPEC,
+    FLOAT_RECIPROCAL_NAT_SPEC,
     FLOAT_REMAINDER_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
@@ -63,4 +66,5 @@ __all__ = [
     "FLOAT_LEB_SPEC",
     "FLOAT_LTB_SPEC",
     "FLOAT_OF_INT_SPEC",
+    "FLOAT_RECIPROCAL_NAT_SPEC",
 ]

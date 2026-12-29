@@ -1,6 +1,6 @@
 //! The Float primitive bundle.
 
-use crate::builders::preset::{bool_, float, int, py_exception, py_float, py_int, result};
+use crate::builders::preset::{bool_, float, int, py_exception, py_float, py_int, result, sum};
 use crate::builders::primitive::string;
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
@@ -16,11 +16,15 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// `PyFloat` (`PyFloat.mk (value : Float)`) with its operations:
 /// software wraps mathematics, so `PyFloat` is its own
 /// declaration, not primitive, peeling to the primitive `Float`
-/// operations underneath. The Int/Float conversions
+/// operations underneath. `Sum` accompanies as an ordinary
+/// declaration, and `PyInt.pow` needs `Sum`, `PyFloat`, and
+/// `Float.reciprocalNat` on top of the `PyInt` the String
+/// bundle already brought in. The Int/Float conversions
 /// (`Float.ofInt` / `Int.ofFloat`, primitive, and the Python
-/// readings `PyFloat.ofInt` / `PyInt.ofFloat`) close the
-/// bundle, since they need both the `Int` side this bundle
-/// brings in and the `Float` side.
+/// readings `PyFloat.ofInt` / `PyInt.ofFloat`) also close
+/// the bundle, since they need both the `Int` side this
+/// bundle brings in and the `Float` side; this bundle is
+/// where those dependencies are complete.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     let mut entries = string::bundle();
     entries.push(inductive(bool_::BOOL_SPEC.clone(), false));
@@ -75,6 +79,11 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     // acceleration firing through the unfolding.
     entries.push(definition(float::FLOAT_REMAINDER_SPEC.clone(), true));
     entries.push(definition(float::FLOAT_FLOOR_SPEC.clone(), true));
+    // The exact reciprocal of a `Nat`, primitive for the
+    // reason its specification states: unfolding the rounding
+    // stage on a literal denominator recurses past the kernel
+    // WHNF depth limit in the subnormal range.
+    entries.push(definition(float::FLOAT_RECIPROCAL_NAT_SPEC.clone(), true));
     entries.push(inductive(py_float::PY_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_TO_FLOAT_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_OF_FLOAT_SPEC.clone(), false));
@@ -93,6 +102,8 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     entries.push(definition(py_float::PY_FLOAT_FLOOR_DIV_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_MOD_SPEC.clone(), false));
     entries.push(definition(py_float::PY_FLOAT_DIVMOD_SPEC.clone(), false));
+    entries.push(inductive(sum::SUM_SPEC.clone(), false));
+    entries.push(definition(py_int::PY_INT_POW_SPEC.clone(), false));
     // The Int/Float conversions close the bundle: they need
     // both sides, and this bundle already brings the Int
     // bundle in through the String bundle. The canonical

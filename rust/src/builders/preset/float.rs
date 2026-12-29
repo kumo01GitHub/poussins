@@ -26,6 +26,10 @@
 //! `Float.ofInt` converts an integer to binary64, nearest
 //! even, with a signed infinity when the magnitude is too
 //! large; the Python reading on `PyFloat` raises instead.
+//! `Float.reciprocalNat` is the exact reciprocal `1 / n` of
+//! a `Nat` rounded to binary64 (positive infinity at
+//! `n = 0`), the canonical operation the negative-exponent
+//! side of `PyInt.pow` composes.
 //! `PyFloat.floorDiv` reproduces the Python computation step
 //! by step (the truncated remainder recovered from
 //! `Float.remainder`, rounded quotient, sign adjustment,
@@ -1261,6 +1265,41 @@ pub(crate) static FLOAT_FLOOR_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| 
     unary_op("Float.floor", body)
 });
 
+/// `Float.reciprocalNat`: the exact rational `1 / n` rounded
+/// to binary64 nearest even, closed as division is: `n = 0`
+/// gives positive infinity, and a large `n` gives a subnormal
+/// result or positive zero by underflow. This is the
+/// canonical operation the negative-exponent side of
+/// `PyInt.pow` composes (over `Nat.pow`, with `Float.neg`
+/// for the sign); it is not a general `Float` power and not
+/// a general integer-to-`Float` conversion. The definition
+/// is the reference model's rounding stage at scale one,
+/// `Float.roundRational Bool.false 1 n 2148`. It is
+/// primitive, with an evaluator mirroring this definition,
+/// because unfolding the rounding stage on a literal
+/// denominator recurses through the bit-length and power-of-
+/// two stages to a depth past the kernel WHNF limit in the
+/// subnormal range, where the accelerated operations on
+/// `Float` literals never unfold their definitions.
+pub(crate) static FLOAT_RECIPROCAL_NAT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    def_spec(
+        "Float.reciprocalNat",
+        pi(vec![("n", nat_ty())], float_ty()),
+        lam(
+            vec![("n", nat_ty())],
+            if_bool(
+                float_ty(),
+                nat_eqb(v("n"), nat_lit(0)),
+                mk(bool_const(false), nat_lit(EXPONENT_MAX), nat_lit(0)),
+                call(
+                    "Float.roundRational",
+                    vec![bool_const(false), nat_lit(1), v("n"), nat_lit(2148)],
+                ),
+            ),
+        ),
+    )
+});
+
 /// A comparison definition: destructure both operands, then
 /// evaluate `body` with the decoded bindings in scope.
 fn compare_op(name: &str, body: Expr) -> DefinitionSpec {
@@ -1514,6 +1553,10 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("FLOAT_DIV_SPEC", FLOAT_DIV_SPEC.clone())?;
     m.add("FLOAT_REMAINDER_SPEC", FLOAT_REMAINDER_SPEC.clone())?;
     m.add("FLOAT_FLOOR_SPEC", FLOAT_FLOOR_SPEC.clone())?;
+    m.add(
+        "FLOAT_RECIPROCAL_NAT_SPEC",
+        FLOAT_RECIPROCAL_NAT_SPEC.clone(),
+    )?;
     m.add("FLOAT_EQB_SPEC", FLOAT_EQB_SPEC.clone())?;
     m.add("FLOAT_LEB_SPEC", FLOAT_LEB_SPEC.clone())?;
     m.add("FLOAT_LTB_SPEC", FLOAT_LTB_SPEC.clone())?;

@@ -10,7 +10,8 @@
 //! rounds toward negative infinity. There is no canonical
 //! floor division, modulo, or truncated remainder; those are
 //! Python readings on `PyFloat`, composed from these
-//! operations. The Python
+//! operations. `Float.reciprocalNat` is the exact reciprocal
+//! `1 / n` of a `Nat` rounded to binary64. The Python
 //! deviations live on `PyFloat` as ordinary definitions
 //! composing these operations; acceleration fires through the
 //! unfolding underneath. Each evaluator mirrors the bundle
@@ -255,6 +256,69 @@ fn floor(values: &[Literal]) -> Option<Arc<Expr>> {
     }
 }
 
+/// Round the exact quotient `2 ^ scale / n` to the nearest
+/// integer, ties to even, for non-zero `n`. The quotient and
+/// remainder come from one exact division, so the rounding
+/// decision compares twice the remainder with `n` exactly.
+fn round_scaled_reciprocal(scale: u64, n: &NatValue) -> NatValue {
+    let numerator = NatValue::from(1u64)
+        .shift_left(&NatValue::from(scale))
+        .expect("scale fits u64");
+    let quotient = numerator.div(n);
+    let remainder = numerator.sub(&quotient.mul(n));
+    let twice_remainder = remainder.mul(&NatValue::from(2u64));
+    let round_up = twice_remainder > *n
+        || (twice_remainder == *n && !quotient.rem(&NatValue::from(2u64)).is_zero());
+    if round_up { quotient.succ() } else { quotient }
+}
+
+/// `Float.reciprocalNat`: the exact rational `1 / n` rounded
+/// to binary64 nearest even, mirroring the bundle definition
+/// (`Float.roundRational Bool.false 1 n 2148`, positive
+/// infinity at `n = 0`). For a normal result the significand
+/// is `round(2 ^ (bits + 52) / n)`, a 53-bit integer at
+/// exponent `-bits` (stepping to `2 ^ 52` at the next
+/// exponent when the rounding reaches `2 ^ 53`); below the
+/// normal range the result is a count of smallest-subnormal
+/// units, `round(2 ^ 1074 / n)`, which underflows to zero
+/// past the halfway denominator `2 ^ 1075`. The definition's
+/// bit-length fuel caps at 2200, past which its rounding
+/// stage also yields zero for a numerator of one, so the
+/// evaluator agrees with the definition at every `n`.
+fn reciprocal_nat(values: &[Literal]) -> Option<Arc<Expr>> {
+    match values {
+        [Literal::Nat(n)] => {
+            if n.is_zero() {
+                return Some(lit_expr(0x7ff0_0000_0000_0000));
+            }
+            let bits = n.bits();
+            let result = if bits <= 1022 {
+                let mut significand = round_scaled_reciprocal(bits + 52, n)
+                    .to_u64()
+                    .expect("53-bit significand");
+                let mut exponent = -(bits as i64);
+                if significand == 1 << 53 {
+                    significand >>= 1;
+                    exponent += 1;
+                }
+                ((exponent + 1023) as u64) << 52 | (significand - (1 << 52))
+            } else {
+                let units = round_scaled_reciprocal(1074, n)
+                    .to_u64()
+                    .expect("at most 2^52 subnormal units");
+                if units == 1 << 52 {
+                    // Rounded up to the smallest normal.
+                    1 << 52
+                } else {
+                    units
+                }
+            };
+            Some(lit_expr(result))
+        }
+        _ => None,
+    }
+}
+
 fn bool_expr(value: bool) -> Arc<Expr> {
     Arc::new(Expr::const_(
         if value { "Bool.true" } else { "Bool.false" },
@@ -354,6 +418,10 @@ pub(crate) const OPS: &[PrimOp] = &[
     PrimOp {
         name: "Float.floor",
         eval: floor,
+    },
+    PrimOp {
+        name: "Float.reciprocalNat",
+        eval: reciprocal_nat,
     },
     PrimOp {
         name: "Float.eqb",

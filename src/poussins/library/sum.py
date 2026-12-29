@@ -1,39 +1,16 @@
-"""Sum-type declarations."""
-from __future__ import annotations
+"""Sum-type declarations.
 
-from ..core import InductiveSpec, app, const_, pi, sort, univ_level_max
+The specification is held in Rust and re-exported here. A
+specification carries no primitive information; ``Sum``
+accompanies the Float bundle as an ordinary declaration,
+where ``PyInt.pow`` needs it for its
+``Result (Sum PyInt PyFloat) PyException`` result, and a
+custom environment can also register ``SUM_SPEC`` directly
+as an ordinary specification.
+"""
 
-SUM_SPEC = InductiveSpec(
-    name="Sum",
-    ty=pi(
-        (
-            ("A", sort("u")),
-            ("B", sort("v")),
-        ),
-        sort(univ_level_max("u", "v")),
-    ),
-    constructors=(
-        (
-            "Sum.inl",
-            pi(
-                (
-                    ("A", sort("u")),
-                    ("B", sort("v")),
-                    ("value", "A"),
-                ),
-                app(const_("Sum", univ_levels=("u", "v")), "A", "B"),
-            )
-        ),
-        (
-            "Sum.inr",
-            pi(
-                (
-                    ("A", sort("u")),
-                    ("B", sort("v")),
-                    ("value", "B"),
-                ),
-                app(const_("Sum", univ_levels=("u", "v")), "A", "B"),
-            )
-        ),
-    )
-)
+from .._core import SUM_SPEC
+
+__all__ = [
+    "SUM_SPEC",
+]

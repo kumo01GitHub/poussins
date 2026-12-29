@@ -11,7 +11,9 @@ live only on ``PyFloat``. ``Float.of_int`` converts an
 ``Int`` to binary64, nearest even, with a signed infinity when the
 magnitude is too large; ``to_int`` truncates toward zero
 as an ``Option Int`` expression, ``Option.none`` for an
-infinity or a NaN. ``PyFloat`` in ``py_float.py`` is the
+infinity or a NaN. ``Float.reciprocal_nat`` is the exact
+reciprocal ``1 / n`` of a ``Nat`` rounded to binary64.
+``PyFloat`` in ``py_float.py`` is the
 Python-reading counterpart, a separate class that does not
 reference this one.
 """
@@ -35,6 +37,7 @@ from ...library import (
     FLOAT_NEG_SPEC,
     FLOAT_NEQB_SPEC,
     FLOAT_OF_INT_SPEC,
+    FLOAT_RECIPROCAL_NAT_SPEC,
     FLOAT_REMAINDER_SPEC,
     FLOAT_SPEC,
     FLOAT_SUB_SPEC,
@@ -172,6 +175,16 @@ class Float(Inductive):
     def floor(cls, a: Float | Expr) -> Self:
         """Construct Float.floor a (rounding toward negative infinity)."""
         return cls(cls._unary(FLOAT_FLOOR_SPEC.name, a))
+
+    @classmethod
+    def reciprocal_nat(cls, n: Nat | Expr) -> Self:
+        """Construct Float.reciprocalNat n, the exact 1 / n rounded.
+
+        Closed as division is: ``n = 0`` gives positive
+        infinity, and a large ``n`` underflows to a subnormal
+        result or positive zero.
+        """
+        return cls(cls._unary(FLOAT_RECIPROCAL_NAT_SPEC.name, n))
 
     @classmethod
     def eqb(cls, a: Float | Expr, b: Float | Expr) -> Bool:
