@@ -39,7 +39,10 @@
 //! are complete (it builds on the String bundle, which
 //! brings `PyInt` in).
 //! The bridges to the mathematical side are `PyInt.toInt` and
-//! `PyInt.ofInt`.
+//! `PyInt.ofInt`. `PyInt.ofFloat` is Python `int(float)`: it
+//! composes the canonical `Int.ofFloat`, turning an infinity
+//! into the `overflowError` result and a NaN into the
+//! `valueError` result Python raises.
 
 use pyo3::prelude::*;
 
@@ -585,6 +588,68 @@ pub(crate) static PY_INT_SHIFT_RIGHT_SPEC: LazyLock<DefinitionSpec> = LazyLock::
     )
 });
 
+/// Peel a `PyFloat` with `PyFloat.casesOn`, binding the
+/// wrapped `Float` as `binder` in `body`.
+fn peel_py_float(result: Expr, major: Expr, binder: &str, body: Expr) -> Expr {
+    app(
+        const_at(&cases_on_name("PyFloat"), vec![type_level()]),
+        vec![
+            lam(vec![("_", py_float_ty())], result),
+            major,
+            lam(vec![(binder, float_ty())], body),
+        ],
+    )
+}
+
+/// Python `int(float)`: truncation toward zero through the
+/// canonical `Int.ofFloat`. Its `Option.none` covers both an
+/// infinity and a NaN, which Python raises as different
+/// exceptions, so the NaN case is checked first with
+/// `Float.neqb` (true exactly for a NaN operand); a remaining
+/// `Option.none` is an infinity and becomes the
+/// `overflowError` result. An ordinary definition composing
+/// the canonical conversion; acceleration fires through the
+/// unfolding on `Int.ofFloat` underneath.
+pub(crate) static PY_INT_OF_FLOAT_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
+    let result_ty = result_py_int_exception_ty();
+    let option_int_ty = app(const_at("Option", vec![type_level()]), vec![int_ty()]);
+    let converted = app(
+        const_at(&cases_on_name("Option"), vec![type_level(), type_level()]),
+        vec![
+            int_ty(),
+            lam(vec![("_", option_int_ty)], result_ty.clone()),
+            app(const_("Int.ofFloat"), vec![fvar("value")]),
+            result_error(
+                py_int_ty(),
+                "PyException.overflowError",
+                "cannot convert float infinity to integer",
+            ),
+            lam(
+                vec![("truncated", int_ty())],
+                result_ok(py_int_ty(), wrap(fvar("truncated"))),
+            ),
+        ],
+    );
+    let checked = bool_cases_on_to(
+        result_ty.clone(),
+        app(const_("Float.neqb"), vec![fvar("value"), fvar("value")]),
+        result_error(
+            py_int_ty(),
+            "PyException.valueError",
+            "cannot convert float NaN to integer",
+        ),
+        converted,
+    );
+    def_spec(
+        "PyInt.ofFloat",
+        pi(vec![("a", py_float_ty())], result_ty.clone()),
+        lam(
+            vec![("a", py_float_ty())],
+            peel_py_float(result_ty, fvar("a"), "value", checked),
+        ),
+    )
+});
+
 /// Register this module's specifications with Python. The
 /// specifications are public and re-exported from the Python
 /// library; a specification carries no primitive information.
@@ -613,5 +678,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PY_INT_DIVMOD_SPEC", PY_INT_DIVMOD_SPEC.clone())?;
     m.add("PY_INT_SHIFT_LEFT_SPEC", PY_INT_SHIFT_LEFT_SPEC.clone())?;
     m.add("PY_INT_SHIFT_RIGHT_SPEC", PY_INT_SHIFT_RIGHT_SPEC.clone())?;
+    m.add("PY_INT_OF_FLOAT_SPEC", PY_INT_OF_FLOAT_SPEC.clone())?;
     Ok(())
 }

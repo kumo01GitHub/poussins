@@ -29,6 +29,10 @@ pub(crate) static PY_EXCEPTION_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| 
             "PyException.indexError".to_string(),
             pi(vec![("message", string_ty())], const_("PyException")),
         ),
+        (
+            "PyException.overflowError".to_string(),
+            pi(vec![("message", string_ty())], const_("PyException")),
+        ),
     ],
 });
 

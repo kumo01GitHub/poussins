@@ -248,17 +248,22 @@ Definitional equality also includes:
   canonical side (mathematics, IEEE 754, Unicode): the accelerated
   operations (the `Nat` and `Int` arithmetic, power, bitwise,
   shift, and Boolean comparison operations, `String.append/length`,
-  and the `Float` arithmetic, floor division, modulo, truncated
-  remainder, floor, reciprocal of a `Nat`, and Boolean
-  comparison operations) compute
+  and the `Float` arithmetic, IEEE remainder, floor,
+  reciprocal of a `Nat`, and Boolean comparison operations,
+  and the `Float.ofInt` / `Int.ofFloat` conversions) compute
   directly on literals, agreeing with their bundle definitions on
   every input (including `Nat.div n 0 = n`, `Nat.mod n 0 = 0`,
   floor division for `Int.div` / `Int.mod` with a zero denominator
   giving `0`, and `Float.div` giving a signed infinity (NaN for
-  `0.0 / 0.0`), `Float.floorDiv` the exact floor of the quotient,
-  `Float.mod` the exact remainder with the sign of the
-  denominator, and `Float.rem` the truncated remainder, all
-  closed as IEEE 754 specifies; Boolean
+  `0.0 / 0.0`), `Float.remainder` the IEEE remainder (exact,
+  quotient rounded to nearest even), and `Float.ofInt`
+  converting an integer to binary64 with a signed infinity
+  when the magnitude is too large and `Int.ofFloat`
+  truncating toward zero as an `Option Int` (`Option.none`
+  for an infinity or a NaN), all closed as IEEE 754
+  specifies; there is no canonical floor division, modulo,
+  or truncated remainder, since those are not IEEE
+  operations. Boolean
   comparisons on the numeric
   types carry a `b` suffix (`eqb` / `leb` / `ltb` / `geb` / `gtb` /
   `neqb`), with `Float`
@@ -376,10 +381,14 @@ bundle, where its dependencies are complete), the
 zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
 `PyFloat.mod` / `PyFloat.divmod` (the pair as
 `Result (Prod PyFloat PyFloat) PyException`) (floor division and modulo following the Python
-computation step by step over `Float.rem` / `Float.div` /
-`Float.sub` / `Float.add` / `Float.floor`, which can differ in
-the last bit from the exact `Float.floorDiv` / `Float.mod`
-rounded), and
+computation step by step over `Float.remainder` (from which
+the truncated remainder is recovered) / `Float.div` /
+`Float.sub` / `Float.add` / `Float.floor`, which can differ
+in the last bit from the exact floor or modulo rounded), the
+conversion checks in `PyFloat.ofInt` / `PyInt.ofFloat` over
+`Float.ofInt` / `Int.ofFloat` (an oversized magnitude and an
+infinity are the `overflowError` result, a NaN the
+`valueError` result), and
 indexing / slicing / repetition on `PyString`
 (`PyString.getItem` / `PyString.slice` return
 `Result PyString PyException`). Acceleration still fires underneath:
