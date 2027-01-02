@@ -1,6 +1,6 @@
 //! The Int primitive bundle.
 
-use crate::builders::preset::{bool_, eq, exists, int, list, nat, prod, string};
+use crate::builders::preset::{bool_, eq, exists, int, list, nat, string};
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
 
@@ -49,7 +49,6 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(string::STRING_SPEC.clone(), true),
         definition(string::STRING_APPEND_SPEC.clone(), true),
         definition(string::STRING_LENGTH_SPEC.clone(), true),
-        inductive(prod::PROD_SPEC.clone(), false),
         inductive(int::INT_SPEC.clone(), true),
         definition(int::INT_ADD_SPEC.clone(), true),
         definition(int::INT_SUB_SPEC.clone(), true),

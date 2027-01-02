@@ -336,10 +336,12 @@ bundle without being primitive;
 `Float` bundle (`FLOAT_PRIMITIVE`) are part of the standard
 environment, alongside the `Nat` and `String` bundles; they also
 bring the `Nat` / `String` declarations they depend on.
-`Result`, a general success/failure type, is defined in the
-Python library (`src/poussins/library/result.py`) and enters the
-standard environment as an ordinary specification; it is not a
-preset and not primitive.
+`Prod`, `Sum`, and `Result`, general pair, disjoint-union, and
+success/failure types, are defined in the Python library
+(`src/poussins/library/prod.py`, `src/poussins/library/sum.py`,
+`src/poussins/library/result.py`) and enter the standard
+environment as ordinary specifications; they are not presets
+and not primitive.
 Software wraps the base type: `PyBool`, `PyInt`, `PyFloat`, and `PyString`
 are their own inductive declarations, `PyInt.mk (value : Int)`,
 `PyFloat.mk (value : Float)`, and `PyString.mk (value : String)`,
@@ -369,7 +371,8 @@ the zero-denominator and negative-shift checks in `PyInt.div` /
 `PyInt.shiftRight` over `Int.div` / `Int.mod` /
 `Int.shiftLeft` / `Int.shiftRight` (`PyInt.divmod` returns the
 quotient/remainder pair as `Result (Prod PyInt PyInt)
-PyException`; `Prod` accompanies the Int bundle), the
+PyException`; `Prod` enters the software environment as an
+ordinary specification from the Python library), the
 negative-exponent crossing in `PyInt.pow`
 (`Result (Sum PyInt PyFloat) PyException`: the exact `PyInt`
 power at a non-negative exponent, the exact reciprocal power
@@ -423,7 +426,7 @@ definitions.
 |---|---|
 | Bundle definitions | `rust/src/builders/primitive/` (one file per bundle) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
-| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py`, `src/poussins/library/sum.py` |
+| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py` |
 | Python-defined specifications (`Result`, `PyException`, `PyBool`, `PyInt`, `PyFloat`, `PyString`) | `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/py_bool.py`, `src/poussins/library/py_int.py`, `src/poussins/library/py_float.py`, `src/poussins/library/py_string.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
@@ -467,7 +470,7 @@ uv run maturin develop --no-default-features --features gmp
 `src/poussins/library/` contains Python definitions that construct
 declaration specifications, and re-exports the preset specifications
 (`Eq`, `Exists`, `List`, and the `Nat` / `String` / `Int` / `Float`
-bundles) held in Rust. `Result` and the Python-semantics
+bundles) held in Rust. `Prod`, `Sum`, `Result`, and the Python-semantics
 declarations (`PyException`, `PyInt`, `PyFloat`, `PyString`) are
 defined in Python here, not held in Rust. These definitions
 initialize standard environments with logic, equality, inductive

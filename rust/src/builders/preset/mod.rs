@@ -19,9 +19,7 @@ pub(crate) mod int;
 pub(crate) mod list;
 pub(crate) mod nat;
 pub(crate) mod option;
-pub(crate) mod prod;
 pub(crate) mod string;
-pub(crate) mod sum;
 
 use pyo3::prelude::*;
 
@@ -35,10 +33,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     list::register(m)?;
     nat::register(m)?;
     option::register(m)?;
-    prod::register(m)?;
     string::register(m)?;
     int::register(m)?;
     float::register(m)?;
-    sum::register(m)?;
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! The Float primitive bundle.
 
-use crate::builders::preset::{bool_, float, int, sum};
+use crate::builders::preset::{bool_, float, int};
 use crate::builders::primitive::string;
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
@@ -8,8 +8,8 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// `Float` (IEEE 754 binary64, all operations closed) and its
 /// accelerated operations are primitive. The bundle builds on
 /// the String bundle (which brings the Nat bundle; the reference
-/// model computes with `Nat` arithmetic) and adds `Bool` and
-/// `Sum` as ordinary declarations. The reference-model helper
+/// model computes with `Nat` arithmetic) and adds `Bool` as an
+/// ordinary declaration. The reference-model helper
 /// definitions accompany as ordinary declarations. The software
 /// wrapper `PyFloat` is not part of this bundle: its
 /// specifications are defined in the Python library and enter
@@ -73,7 +73,6 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     // stage on a literal denominator recurses past the kernel
     // WHNF depth limit in the subnormal range.
     entries.push(definition(float::FLOAT_RECIPROCAL_NAT_SPEC.clone(), true));
-    entries.push(inductive(sum::SUM_SPEC.clone(), false));
     // The Int/Float conversions close the bundle: they need
     // both sides, and this bundle already brings the Int
     // bundle in through the String bundle. The canonical

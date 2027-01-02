@@ -16,6 +16,7 @@ from ..library import (
     FIN_SPEC,
     NOT_SPEC,
     OR_SPEC,
+    PROD_SPEC,
     PY_BOOL_AND_SPEC,
     PY_BOOL_EQB_PY_INT_SPEC,
     PY_BOOL_NOT_SPEC,
@@ -84,6 +85,7 @@ from ..library import (
     QUOT_SPEC,
     RESULT_SPEC,
     SIGMA_SPEC,
+    SUM_SPEC,
     TRUE_SPEC,
     UNIT_SPEC,
     VECTOR_SPEC,
@@ -117,8 +119,9 @@ _PRIMITIVES = [
 ]
 
 # Ordinary specifications of the standard environment, in
-# dependency order. ``Result`` is a general type, defined in the
-# Python library, and stays in the standard environment.
+# dependency order. ``Prod``, ``Sum``, and ``Result`` are
+# general types, defined in the Python library, and stay in
+# the standard environment.
 _STANDARD_SPECS = [
     # Logic
     TRUE_SPEC,
@@ -136,7 +139,9 @@ _STANDARD_SPECS = [
     FIN_SPEC,
     # Sigma
     SIGMA_SPEC,
-    # Result
+    # Prod / Sum / Result
+    PROD_SPEC,
+    SUM_SPEC,
     RESULT_SPEC,
     # Quotient
     QUOT_SPEC,
@@ -147,16 +152,18 @@ _STANDARD_SPECS = [
 # Standard-side specifications the software declarations depend
 # on, beyond what the primitive bundles bring. The software
 # declarations reference ``Bool``, ``Nat``, ``Int``, ``Float``,
-# ``String`` (with ``UnicodeCodePoint``), ``List``, ``Option``,
-# ``Prod``, and ``Sum`` with their operations, which enter as
-# sets through the primitive bundles, and ``Result``, which
-# enters as an ordinary specification. Standard declarations
+# ``String`` (with ``UnicodeCodePoint``), ``List``, and
+# ``Option`` with their operations, which enter as sets
+# through the primitive bundles, and ``Prod``, ``Sum``, and
+# ``Result``, which enter as ordinary specifications. Standard declarations
 # nothing on the software side references -- the logic
 # connectives, ``Empty``, ``Unit``, ``Vector``, ``Fin``,
 # ``Sigma``, and ``Quot`` -- do not enter the software
 # environment: it is not an extension of the standard
 # environment.
 _SOFTWARE_DEPENDENCY_SPECS = [
+    PROD_SPEC,
+    SUM_SPEC,
     RESULT_SPEC,
 ]
 
@@ -257,8 +264,8 @@ def create_standard_environment() -> Environment:
     ``Nat``, ``String``, ``Int``, and ``Float`` enter as primitive
     bundles, named separately from the ordinary specifications.
     The bundles also provide ``Eq``, ``Exists``, ``Bool``,
-    ``List``, ``Option``, ``Prod``, and ``Sum``; ``Result`` enters
-    as an ordinary specification from the Python library. The
+    ``List``, and ``Option``; ``Prod``, ``Sum``, and ``Result``
+    enter as ordinary specifications from the Python library. The
     software wrappers ``PyBool``, ``PyInt``, ``PyFloat``, and ``PyString``
     are not included: use ``create_software_environment`` for
     Python-semantics declarations.
