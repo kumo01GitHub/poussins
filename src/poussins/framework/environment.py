@@ -16,6 +16,16 @@ from ..library import (
     FIN_SPEC,
     NOT_SPEC,
     OR_SPEC,
+    PY_BOOL_AND_SPEC,
+    PY_BOOL_EQB_PY_INT_SPEC,
+    PY_BOOL_NOT_SPEC,
+    PY_BOOL_OF_BOOL_SPEC,
+    PY_BOOL_OF_PY_INT_SPEC,
+    PY_BOOL_OR_SPEC,
+    PY_BOOL_SPEC,
+    PY_BOOL_TO_BOOL_SPEC,
+    PY_BOOL_TO_PY_INT_SPEC,
+    PY_BOOL_XOR_SPEC,
     PY_EXCEPTION_SPEC,
     PY_FLOAT_ABS_SPEC,
     PY_FLOAT_ADD_SPEC,
@@ -165,6 +175,17 @@ _SOFTWARE_SPECS = [
     PY_INT_XOR_SPEC,
     PY_INT_SHIFT_LEFT_SPEC,
     PY_INT_SHIFT_RIGHT_SPEC,
+    # PyBool (needs PyInt for the int bridges)
+    PY_BOOL_SPEC,
+    PY_BOOL_TO_BOOL_SPEC,
+    PY_BOOL_OF_BOOL_SPEC,
+    PY_BOOL_TO_PY_INT_SPEC,
+    PY_BOOL_OF_PY_INT_SPEC,
+    PY_BOOL_AND_SPEC,
+    PY_BOOL_OR_SPEC,
+    PY_BOOL_XOR_SPEC,
+    PY_BOOL_NOT_SPEC,
+    PY_BOOL_EQB_PY_INT_SPEC,
     # PyString (auxiliary definitions first)
     PY_STRING_SPEC,
     PY_STRING_NTH_AUX_SPEC,
@@ -222,7 +243,7 @@ def create_standard_environment() -> Environment:
     The bundles also provide ``Eq``, ``Exists``, ``Bool``,
     ``List``, ``Option``, ``Prod``, and ``Sum``; ``Result`` enters
     as an ordinary specification from the Python library. The
-    software wrappers ``PyInt``, ``PyFloat``, and ``PyString``
+    software wrappers ``PyBool``, ``PyInt``, ``PyFloat``, and ``PyString``
     are not included: use ``create_software_environment`` for
     Python-semantics declarations.
     """
@@ -236,7 +257,7 @@ def create_software_environment() -> Environment:
 
     The standard environment plus the Python-semantics
     declarations: ``PyException`` and the software wrappers
-    ``PyInt``, ``PyFloat``, and ``PyString`` with their
+    ``PyBool``, ``PyInt``, ``PyFloat``, and ``PyString`` with their
     operations, defined in the Python library as ordinary,
     non-primitive declarations wrapping the canonical types.
     """

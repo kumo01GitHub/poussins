@@ -340,7 +340,7 @@ bring the `Nat` / `String` declarations they depend on.
 Python library (`src/poussins/library/result.py`) and enters the
 standard environment as an ordinary specification; it is not a
 preset and not primitive.
-Software wraps the base type: `PyInt`, `PyFloat`, and `PyString`
+Software wraps the base type: `PyBool`, `PyInt`, `PyFloat`, and `PyString`
 are their own inductive declarations, `PyInt.mk (value : Int)`,
 `PyFloat.mk (value : Float)`, and `PyString.mk (value : String)`,
 wrapping the mathematical `Int`, the IEEE 754 binary64 `Float`,
@@ -355,7 +355,7 @@ wrapper operations are ordinary definitions composing the
 canonical operations. The wrappers are not presets and not part
 of the bundles or the standard environment: their specifications
 are defined in the Python library
-(`src/poussins/library/py_int.py`, `py_float.py`, `py_string.py`,
+(`src/poussins/library/py_bool.py`, `py_int.py`, `py_float.py`, `py_string.py`,
 and `py_exception.py`) and enter the software environment
 (`create_software_environment()`, the standard environment plus
 the Python-semantics declarations) as ordinary, non-primitive
@@ -423,7 +423,7 @@ definitions.
 | Bundle definitions | `rust/src/builders/primitive/` (one file per bundle) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
 | Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py`, `src/poussins/library/sum.py` |
-| Python-defined specifications (`Result`, `PyException`, `PyInt`, `PyFloat`, `PyString`) | `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/py_int.py`, `src/poussins/library/py_float.py`, `src/poussins/library/py_string.py`, helpers in `src/poussins/library/_spec_helpers.py` |
+| Python-defined specifications (`Result`, `PyException`, `PyBool`, `PyInt`, `PyFloat`, `PyString`) | `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/py_bool.py`, `src/poussins/library/py_int.py`, `src/poussins/library/py_float.py`, `src/poussins/library/py_string.py`, helpers in `src/poussins/library/_spec_helpers.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Arbitrary-precision integer payload values | `rust/src/ast/bigint.rs` |
