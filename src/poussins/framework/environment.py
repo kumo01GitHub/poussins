@@ -144,6 +144,22 @@ _STANDARD_SPECS = [
     QUOT_SOUND_SPEC,
 ]
 
+# Standard-side specifications the software declarations depend
+# on, beyond what the primitive bundles bring. The software
+# declarations reference ``Bool``, ``Nat``, ``Int``, ``Float``,
+# ``String`` (with ``UnicodeCodePoint``), ``List``, ``Option``,
+# ``Prod``, and ``Sum`` with their operations, which enter as
+# sets through the primitive bundles, and ``Result``, which
+# enters as an ordinary specification. Standard declarations
+# nothing on the software side references -- the logic
+# connectives, ``Empty``, ``Unit``, ``Vector``, ``Fin``,
+# ``Sigma``, and ``Quot`` -- do not enter the software
+# environment: it is not an extension of the standard
+# environment.
+_SOFTWARE_DEPENDENCY_SPECS = [
+    RESULT_SPEC,
+]
+
 # Software (Python-semantics) specifications, in dependency
 # order. They are defined in the Python library and enter only
 # the software environment, not the standard environment.
@@ -255,15 +271,22 @@ def create_standard_environment() -> Environment:
 def create_software_environment() -> Environment:
     """Create a software environment and make it the current one.
 
-    The standard environment plus the Python-semantics
-    declarations: ``PyException`` and the software wrappers
-    ``PyBool``, ``PyInt``, ``PyFloat``, and ``PyString`` with their
-    operations, defined in the Python library as ordinary,
-    non-primitive declarations wrapping the canonical types.
+    The Python-semantics declarations -- ``PyException`` and the
+    software wrappers ``PyBool``, ``PyInt``, ``PyFloat``, and
+    ``PyString`` with their operations, defined in the Python
+    library as ordinary, non-primitive declarations wrapping the
+    canonical types -- plus the standard-side declarations they
+    depend on. It is not an extension of the standard
+    environment: standard declarations nothing on the software
+    side references (the logic connectives, ``Empty``, ``Unit``,
+    ``Vector``, ``Fin``, ``Sigma``, ``Quot``) are not included.
+    All four primitive bundles are needed, since the wrappers
+    wrap ``Bool``/``Nat``/``Int``/``Float``/``String`` values and
+    compose their operations.
     """
     env = environment(
         primitives=_PRIMITIVES,
-        specs=[*_STANDARD_SPECS, *_SOFTWARE_SPECS],
+        specs=[*_SOFTWARE_DEPENDENCY_SPECS, *_SOFTWARE_SPECS],
     )
     _current_env.set(env)
     return env

@@ -357,8 +357,9 @@ of the bundles or the standard environment: their specifications
 are defined in the Python library
 (`src/poussins/library/py_bool.py`, `py_int.py`, `py_float.py`, `py_string.py`,
 and `py_exception.py`) and enter the software environment
-(`create_software_environment()`, the standard environment plus
-the Python-semantics declarations) as ordinary, non-primitive
+(`create_software_environment()`, the Python-semantics
+declarations plus the standard-side declarations they depend
+on, not an extension of the standard environment) as ordinary, non-primitive
 declarations; every wrapper operation peels,
 calls the base operation, and wraps the result back. Where the
 Python reading differs, the wrapper definition carries the
@@ -471,8 +472,9 @@ declarations (`PyException`, `PyInt`, `PyFloat`, `PyString`) are
 defined in Python here, not held in Rust. These definitions
 initialize standard environments with logic, equality, inductive
 types, arithmetic, and quotient declarations; the software
-environment additionally includes the Python-semantics
-declarations.
+environment includes the Python-semantics declarations and
+the standard-side declarations they depend on, not the whole
+standard environment.
 
 Add new standard library declarations beside the relevant module and re-export
 their specification constants from `src/poussins/library/__init__.py`.
