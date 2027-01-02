@@ -33,7 +33,7 @@ from ...library import (
     PY_STRING_SPEC,
     PY_STRING_TO_STRING_SPEC,
 )
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 from ..standard.nat import Nat
 from ..standard.option import Option
@@ -97,7 +97,7 @@ class PyString(Inductive):
     def _binary(cls, name: str, a: Inductive | Expr, b: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
             cls.to_expr(b),
         )
@@ -106,7 +106,7 @@ class PyString(Inductive):
     def _unary(cls, name: str, a: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
         )
 
@@ -118,7 +118,7 @@ class PyString(Inductive):
             app(
                 const_(
                     cls.constructor_name(cls.MK_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(value),
             )
@@ -181,7 +181,7 @@ class PyString(Inductive):
         return app(
             const_(
                 PY_STRING_SLICE_SPEC.name,
-                env=env if env is not None else STANDARD_ENV,
+                env=env if env is not None else _current_env.get(),
             ),
             cls.to_expr(s),
             cls._bound(start),

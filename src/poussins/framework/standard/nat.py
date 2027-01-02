@@ -31,7 +31,7 @@ from ...library import (
     NAT_SUB_SPEC,
     NAT_XOR_SPEC,
 )
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 from .bool import Bool
 
@@ -85,7 +85,7 @@ class Nat(Inductive):
         return cls(
             const_(
                 cls.constructor_name(cls.ZERO_IDX),
-                env=env if env is not None else STANDARD_ENV,
+                env=env if env is not None else _current_env.get(),
             )
         )
 
@@ -97,7 +97,7 @@ class Nat(Inductive):
             app(
                 const_(
                     cls.constructor_name(cls.SUCC_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
             )
@@ -111,7 +111,7 @@ class Nat(Inductive):
             app(
                 const_(
                     NAT_ADD_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -126,7 +126,7 @@ class Nat(Inductive):
             app(
                 const_(
                     NAT_SUB_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -141,7 +141,7 @@ class Nat(Inductive):
             app(
                 const_(
                     NAT_MUL_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -156,7 +156,7 @@ class Nat(Inductive):
             app(
                 const_(
                     NAT_DIV_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -171,7 +171,7 @@ class Nat(Inductive):
             app(
                 const_(
                     NAT_MOD_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
                 cls.to_expr(m),
@@ -182,7 +182,7 @@ class Nat(Inductive):
     def _binary(cls, name: str, n: Nat | Expr, m: Nat | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(n),
             cls.to_expr(m),
         )
@@ -230,7 +230,7 @@ class Nat(Inductive):
             app(
                 const_(
                     NAT_PRED_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
             )

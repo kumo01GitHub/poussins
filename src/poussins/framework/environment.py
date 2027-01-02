@@ -1,4 +1,6 @@
 """Environment factories."""
+from contextvars import ContextVar
+
 from ..core import (
     FLOAT_PRIMITIVE,
     INT_PRIMITIVE,
@@ -24,9 +26,47 @@ from ..library import (
 )
 
 
+class _CurrentEnv:
+    """The current environment, held implicitly for framework wrappers.
+
+    Wraps a ``ContextVar`` so that reading it before any environment
+    is created explains what to do, instead of failing obscurely.
+    Set when an environment is created (``create_environment`` /
+    ``create_standard_environment``), and on a Spark worker when the
+    broadcast environment is received and the worker environment is
+    created from it. Internal: users do not touch this directly;
+    framework wrappers read it when no ``env`` is passed.
+    """
+
+    def __init__(self) -> None:
+        self._var: ContextVar[Environment | None] = ContextVar(
+            "_current_env", default=None
+        )
+
+    def get(self) -> Environment:
+        """Return the current environment, or explain that none is set."""
+        env = self._var.get()
+        if env is None:
+            raise RuntimeError(
+                "no current environment: call create_standard_environment() "
+                "(or create_environment()) before using framework wrappers, "
+                "or pass env= explicitly"
+            )
+        return env
+
+    def set(self, env: Environment) -> None:
+        """Make ``env`` the current environment in this context."""
+        self._var.set(env)
+
+
+_current_env = _CurrentEnv()
+
+
 def create_environment() -> Environment:
-    """Create an empty environment."""
-    return environment()
+    """Create an empty environment and make it the current one."""
+    env = environment()
+    _current_env.set(env)
+    return env
 
 
 def create_standard_environment() -> Environment:
@@ -41,7 +81,7 @@ def create_standard_environment() -> Environment:
     to ``PyFloat`` at a negative exponent, accompanies the
     Float bundle, where its dependencies are complete.
     """
-    return environment(
+    env = environment(
         primitives=[
             NAT_PRIMITIVE,
             STRING_PRIMITIVE,
@@ -75,6 +115,5 @@ def create_standard_environment() -> Environment:
             QUOT_SOUND_SPEC,
         ],
     )
-
-
-STANDARD_ENV = create_standard_environment()
+    _current_env.set(env)
+    return env

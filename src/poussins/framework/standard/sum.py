@@ -6,7 +6,7 @@ from typing import ClassVar, override
 
 from ...core import Expr, app, const_
 from ...library import SUM_SPEC
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 
 
@@ -45,7 +45,7 @@ class Sum(Inductive):
                 return app(
                     const_(
                         SUM_SPEC.name,
-                        env=env if env is not None else STANDARD_ENV,
+                        env=env if env is not None else _current_env.get(),
                         univ_levels=universe_levels,
                     ),
                     left_expr,
@@ -59,7 +59,7 @@ class Sum(Inductive):
                     app(
                         const_(
                             cls.constructor_name(cls.INL_IDX),
-                            env=env if env is not None else STANDARD_ENV,
+                            env=env if env is not None else _current_env.get(),
                             univ_levels=universe_levels,
                         ),
                         left_expr,
@@ -75,7 +75,7 @@ class Sum(Inductive):
                     app(
                         const_(
                             cls.constructor_name(cls.INR_IDX),
-                            env=env if env is not None else STANDARD_ENV,
+                            env=env if env is not None else _current_env.get(),
                             univ_levels=universe_levels,
                         ),
                         left_expr,

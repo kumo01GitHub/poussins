@@ -7,6 +7,7 @@ from typing import Self
 from pyspark.sql import SparkSession
 
 from ...core import Environment, environment
+from ...framework.environment import _current_env
 from .orchestrator import ProofOrchestrator
 from .registry import ProofTaskRegistry
 
@@ -36,7 +37,10 @@ class ProofRunner:
         main_theorem_name: str = "main_theorem",
     ) -> Environment:
         """Execute all proof tasks in the DAG."""
-        current_env = env if env is not None else environment()
+        if env is None:
+            env = environment()
+            _current_env.set(env)
+        current_env = env
         dag = registry.build_dag()
 
         orchestrator = ProofOrchestrator(spark=self.spark, env=current_env)

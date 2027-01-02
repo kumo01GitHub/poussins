@@ -55,7 +55,7 @@ from ...library import (
     PY_INT_TO_INT_SPEC,
     PY_INT_XOR_SPEC,
 )
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 from ..standard.bool import Bool
 from ..standard.int import Int
@@ -121,7 +121,7 @@ class PyInt(Inductive):
     def _binary(cls, name: str, a: Inductive | Expr, b: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
             cls.to_expr(b),
         )
@@ -130,7 +130,7 @@ class PyInt(Inductive):
     def _unary(cls, name: str, a: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
         )
 
@@ -142,7 +142,7 @@ class PyInt(Inductive):
             app(
                 const_(
                     cls.constructor_name(cls.MK_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(value),
             )

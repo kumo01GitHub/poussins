@@ -5,6 +5,7 @@ from typing import TypedDict
 
 from ...core import Environment, Expr, ProofManager, environment
 from ...errors import SparkIntegrationError
+from ...framework.environment import _current_env
 from ...framework.tactic_mixin import TacticMixin
 from ...utils.logging import get_logger
 from ..tactic import TacticPlan
@@ -26,6 +27,7 @@ class ProofTaskExecutor(TacticMixin):
     def __init__(self, task: ProofTaskNode, env: Environment) -> None:
         """Initialize worker-local proof state for a single task execution."""
         worker_env = environment(base=env)
+        _current_env.set(worker_env)
         logger = get_logger(__name__)
         TacticMixin.__init__(
             self,

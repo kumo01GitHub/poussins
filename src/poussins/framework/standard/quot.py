@@ -27,7 +27,7 @@ from ...library.quot import (
 )
 from ..bound_var import BindableMixin
 from ..definition import Definition
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive
 
 
@@ -64,7 +64,7 @@ class Quot(BindableMixin):
         env = cls.env
         return const_(
             QUOT_SPEC.name,
-            env=env if env is not None else STANDARD_ENV,
+            env=env if env is not None else _current_env.get(),
             univ_levels=(SORT_TYPE.level,),
         )
 
@@ -186,7 +186,7 @@ class Quot(BindableMixin):
                 expr = app(
                     const_(
                         QUOT_SPEC.constructors[0][0],
-                        env=env if env is not None else STANDARD_ENV,
+                        env=env if env is not None else _current_env.get(),
                         univ_levels=(SORT_TYPE.level,),
                     ),
                     BoundQuot.TYPE_A,
@@ -203,7 +203,7 @@ class Quot(BindableMixin):
                 return app(
                     const_(
                         QUOT_SPEC.name,
-                        env=env if env is not None else STANDARD_ENV,
+                        env=env if env is not None else _current_env.get(),
                         univ_levels=(SORT_TYPE.level,),
                     ),
                     BoundQuot.TYPE_A,
@@ -233,7 +233,7 @@ class Quot(BindableMixin):
                 env = cls.env
                 fn = const_(
                     QUOT_SOUND_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                     univ_levels=(SORT_TYPE.level,),
                 )
                 if h is None:
@@ -268,7 +268,7 @@ class Quot(BindableMixin):
                 return app(
                     const_(
                         QUOT_LIFT_SPEC.name,
-                        env=env if env is not None else STANDARD_ENV,
+                        env=env if env is not None else _current_env.get(),
                         univ_levels=(SORT_TYPE.level, SORT_TYPE.level),
                     ),
                     type_a,
@@ -292,7 +292,7 @@ class Quot(BindableMixin):
                 return app(
                     const_(
                         ind_rec_name("Quot"),
-                        env=env if env is not None else STANDARD_ENV,
+                        env=env if env is not None else _current_env.get(),
                         univ_levels=(SORT_TYPE.level,),
                     ),
                     type_a,
@@ -314,7 +314,7 @@ class Quot(BindableMixin):
                 return app(
                     const_(
                         EQ_SPEC.name,
-                        env=env if env is not None else STANDARD_ENV,
+                        env=env if env is not None else _current_env.get(),
                         univ_levels=(SORT_TYPE.level,),
                     ),
                     cls.type_ref(),

@@ -30,7 +30,7 @@ from ...library import (
     UNICODE_CODE_POINT_SPEC,
 )
 from ...library.string import UNICODE_CODE_POINT_MAX
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 from .nat import Nat
 
@@ -159,7 +159,7 @@ class UnicodeCodePoint(Inductive):
             app(
                 const_(
                     self.constructor_name(self.MK_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 value_expr,
                 proof_expr,
@@ -203,7 +203,7 @@ class String(Inductive):
         env = cls.env()
         return const_(
             STRING_SPEC.name,
-            env=env if env is not None else STANDARD_ENV,
+            env=env if env is not None else _current_env.get(),
         )
 
     @classmethod
@@ -229,7 +229,7 @@ class String(Inductive):
             app(
                 const_(
                     STRING_APPEND_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(a),
                 cls.to_expr(b),
@@ -248,7 +248,7 @@ class String(Inductive):
             app(
                 const_(
                     STRING_LENGTH_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(s),
             )

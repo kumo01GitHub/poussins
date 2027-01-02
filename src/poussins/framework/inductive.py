@@ -24,7 +24,7 @@ from ..core import (
 from ..errors import FrameworkError
 from ..library import EQ_SPEC
 from .bound_var import BindableMixin
-from .environment import STANDARD_ENV
+from .environment import _current_env
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,7 @@ class Inductive(BindableMixin, ABC):
         env = cls.env()
         return const_(
             cls.spec().name,
-            env=env if env is not None else STANDARD_ENV,
+            env=env if env is not None else _current_env.get(),
         )
 
     @classmethod
@@ -99,7 +99,7 @@ class Inductive(BindableMixin, ABC):
             )
 
         head, _ = decompose_app(cls.type_ref())
-        env = cls.env() or STANDARD_ENV
+        env = cls.env() or _current_env.get()
         decl = env.get(head.name) if isinstance(head, EConst) else None
         if not isinstance(decl, InductiveDecl):
             raise TypeError(f"Cannot resolve inductive universe for '{cls.__name__}'.")
@@ -146,7 +146,7 @@ class Inductive(BindableMixin, ABC):
         return app(
             const_(
                 EQ_SPEC.name,
-                env=env if env is not None else STANDARD_ENV,
+                env=env if env is not None else _current_env.get(),
                 univ_levels=eq_levels,
             ),
             cls.type_ref(),

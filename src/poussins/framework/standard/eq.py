@@ -7,7 +7,7 @@ from ...core import SORT_PROP, Expr, app, const_, lam, pi
 from ...library import EQ_SPEC
 from ..bound_var import BoundVarLike, normalize_bound_vars
 from ..definition import Definition
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive
 
 
@@ -43,7 +43,7 @@ class Eq(Definition):
                 app(
                     const_(
                         EQ_SPEC.name,
-                        env=STANDARD_ENV,
+                        env=_current_env.get(),
                         univ_levels=eq_levels,
                     ),
                     type_expr,

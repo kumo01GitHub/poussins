@@ -28,7 +28,7 @@ from ..library import (
     TRUE_SPEC,
 )
 from .bound_var import BindableMixin, BoundVarLike, normalize_bound_vars
-from .environment import STANDARD_ENV
+from .environment import _current_env
 
 
 @dataclass(frozen=True)
@@ -80,12 +80,12 @@ class Prop(BindableMixin):
     @classmethod
     def top(cls) -> Prop:
         """⊤ (True)."""
-        return cls(const_(TRUE_SPEC.name, env=STANDARD_ENV))
+        return cls(const_(TRUE_SPEC.name, env=_current_env.get()))
 
     @classmethod
     def bottom(cls) -> Prop:
         """⊥ (False)."""
-        return cls(const_(FALSE_SPEC.name, env=STANDARD_ENV))
+        return cls(const_(FALSE_SPEC.name, env=_current_env.get()))
 
     @classmethod
     def forall(cls, bound_vars: BoundVarLike, body: Prop | Expr | None) -> Prop:
@@ -115,7 +115,7 @@ class Prop(BindableMixin):
             expr = app(
                 const_(
                     EXISTS_SPEC.name,
-                    env=STANDARD_ENV,
+                    env=_current_env.get(),
                     univ_levels=(SORT_TYPE.level,),
                 ),
                 type_,
@@ -135,7 +135,7 @@ class Prop(BindableMixin):
         """P & Q  →  P ∧ Q  (conjunction)."""
         return Prop(
             app(
-                const_(AND_SPEC.name, env=STANDARD_ENV),
+                const_(AND_SPEC.name, env=_current_env.get()),
                 self.statement,
                 self.to_expr(other),
             )
@@ -145,7 +145,7 @@ class Prop(BindableMixin):
         """P | Q  →  P ∨ Q  (disjunction)."""
         return Prop(
             app(
-                const_(OR_SPEC.name, env=STANDARD_ENV),
+                const_(OR_SPEC.name, env=_current_env.get()),
                 self.statement,
                 self.to_expr(other),
             )
