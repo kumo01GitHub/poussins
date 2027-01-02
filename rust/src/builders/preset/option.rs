@@ -4,23 +4,40 @@ use std::sync::LazyLock;
 
 use pyo3::prelude::*;
 
-use crate::builders::expr::spec_expr::{app, const_at, fvar, level_u, pi, sort_u};
+use crate::ast::expr::Expr;
+use crate::ast::univ_level::UnivLevel;
+
+use crate::builders::expr::spec_expr::{app, const_at, fvar, pi};
 
 use crate::elaborator::spec::InductiveSpec;
 
 pub(crate) static OPTION_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| {
-    let option_a = || app(const_at("Option", level_u()), vec![fvar("A")]);
+    let option_a = || {
+        app(
+            const_at("Option", vec![UnivLevel::param("u")]),
+            vec![fvar("A")],
+        )
+    };
     InductiveSpec {
         name: "Option".to_string(),
-        ty: pi(vec![("A", sort_u())], sort_u()),
+        ty: pi(
+            vec![("A", Expr::sort(UnivLevel::param("u")))],
+            Expr::sort(UnivLevel::param("u")),
+        ),
         constructors: vec![
             (
                 "Option.none".to_string(),
-                pi(vec![("A", sort_u())], option_a()),
+                pi(vec![("A", Expr::sort(UnivLevel::param("u")))], option_a()),
             ),
             (
                 "Option.some".to_string(),
-                pi(vec![("A", sort_u()), ("value", fvar("A"))], option_a()),
+                pi(
+                    vec![
+                        ("A", Expr::sort(UnivLevel::param("u"))),
+                        ("value", fvar("A")),
+                    ],
+                    option_a(),
+                ),
             ),
         ],
     }
