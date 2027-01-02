@@ -86,6 +86,18 @@ from .nat import (
 )
 from .option import OPTION_SPEC
 from .prod import PROD_SPEC
+from .py_bool import (
+    PY_BOOL_AND_SPEC,
+    PY_BOOL_EQB_PY_INT_SPEC,
+    PY_BOOL_NOT_SPEC,
+    PY_BOOL_OF_BOOL_SPEC,
+    PY_BOOL_OF_PY_INT_SPEC,
+    PY_BOOL_OR_SPEC,
+    PY_BOOL_SPEC,
+    PY_BOOL_TO_BOOL_SPEC,
+    PY_BOOL_TO_PY_INT_SPEC,
+    PY_BOOL_XOR_SPEC,
+)
 from .py_exception import PY_EXCEPTION_SPEC
 from .py_float import (
     PY_FLOAT_ABS_SPEC,
@@ -309,4 +321,14 @@ __all__ = [
     "PY_STRING_GET_ITEM_SPEC",
     "PY_STRING_SLICE_SPEC",
     "PY_STRING_REPEAT_SPEC",
+    "PY_BOOL_SPEC",
+    "PY_BOOL_TO_BOOL_SPEC",
+    "PY_BOOL_OF_BOOL_SPEC",
+    "PY_BOOL_TO_PY_INT_SPEC",
+    "PY_BOOL_OF_PY_INT_SPEC",
+    "PY_BOOL_AND_SPEC",
+    "PY_BOOL_OR_SPEC",
+    "PY_BOOL_XOR_SPEC",
+    "PY_BOOL_NOT_SPEC",
+    "PY_BOOL_EQB_PY_INT_SPEC",
 ]

@@ -33,12 +33,12 @@ from ...library import (
     PY_STRING_SPEC,
     PY_STRING_TO_STRING_SPEC,
 )
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
-from .nat import Nat
-from .option import Option
+from ..standard.nat import Nat
+from ..standard.option import Option
+from ..standard.string import String
 from .py_int import PyInt
-from .string import String
 
 
 @dataclass(frozen=True, init=False)
@@ -89,15 +89,16 @@ class PyString(Inductive):
 
     # ``declare`` is inherited from ``Inductive``: it registers
     # the ordinary ``PyString`` wrapper from ``PY_STRING_SPEC``.
-    # The wrapper accompanies the String bundle; it is not
-    # primitive, and a specification carries no primitive
+    # The wrapper is defined in the Python library and enters
+    # the software environment; it is not primitive, and a
+    # specification carries no primitive
     # information.
 
     @classmethod
     def _binary(cls, name: str, a: Inductive | Expr, b: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
             cls.to_expr(b),
         )
@@ -106,7 +107,7 @@ class PyString(Inductive):
     def _unary(cls, name: str, a: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
         )
 
@@ -118,7 +119,7 @@ class PyString(Inductive):
             app(
                 const_(
                     cls.constructor_name(cls.MK_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(value),
             )
@@ -181,7 +182,7 @@ class PyString(Inductive):
         return app(
             const_(
                 PY_STRING_SLICE_SPEC.name,
-                env=env if env is not None else STANDARD_ENV,
+                env=env if env is not None else _current_env.get(),
             ),
             cls.to_expr(s),
             cls._bound(start),

@@ -6,7 +6,7 @@ from typing import ClassVar, override
 
 from ...core import Expr, app, const_
 from ...library import FIN_SPEC
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 
 
@@ -36,7 +36,7 @@ class Fin(Inductive):
                     app(
                         const_(
                             cls.constructor_name(cls.ZERO_IDX),
-                            env=env if env is not None else STANDARD_ENV,
+                            env=env if env is not None else _current_env.get(),
                         ),
                         index_expr,
                     )
@@ -49,7 +49,7 @@ class Fin(Inductive):
                     app(
                         const_(
                             cls.constructor_name(cls.SUCC_IDX),
-                            env=env if env is not None else STANDARD_ENV,
+                            env=env if env is not None else _current_env.get(),
                         ),
                         index_expr,
                         cls.to_expr(value),

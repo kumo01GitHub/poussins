@@ -7,7 +7,8 @@ use std::sync::LazyLock;
 use pyo3::prelude::*;
 
 use crate::ast::expr::Expr;
-use crate::builders::expr::spec_expr::{app, const_at, fvar, lam, level_u, pi, sort_prop, sort_u};
+use crate::ast::univ_level::UnivLevel;
+use crate::builders::expr::spec_expr::{app, const_at, fvar, lam, pi, sort_prop};
 use crate::elaborator::declaration::ind_rec_name;
 use crate::elaborator::spec::{DefinitionSpec, InductiveSpec};
 
@@ -16,15 +17,19 @@ use super::helper::def_spec;
 pub(crate) static EQ_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| InductiveSpec {
     name: "Eq".to_string(),
     ty: pi(
-        vec![("A", sort_u()), ("x", fvar("A")), ("y", fvar("A"))],
+        vec![
+            ("A", Expr::sort(UnivLevel::param("u"))),
+            ("x", fvar("A")),
+            ("y", fvar("A")),
+        ],
         sort_prop(),
     ),
     constructors: vec![(
         "Eq.refl".to_string(),
         pi(
-            vec![("A", sort_u()), ("x", fvar("A"))],
+            vec![("A", Expr::sort(UnivLevel::param("u"))), ("x", fvar("A"))],
             app(
-                const_at("Eq", level_u()),
+                const_at("Eq", vec![UnivLevel::param("u")]),
                 vec![fvar("A"), fvar("x"), fvar("x")],
             ),
         ),
@@ -33,7 +38,10 @@ pub(crate) static EQ_SPEC: LazyLock<InductiveSpec> = LazyLock::new(|| InductiveS
 
 /// `Eq A x y` at universe level `u`.
 fn eq_ty(x: &str, y: &str) -> Expr {
-    app(const_at("Eq", level_u()), vec![fvar("A"), fvar(x), fvar(y)])
+    app(
+        const_at("Eq", vec![UnivLevel::param("u")]),
+        vec![fvar("A"), fvar(x), fvar(y)],
+    )
 }
 
 pub(crate) static EQ_SYMM_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
@@ -41,7 +49,7 @@ pub(crate) static EQ_SYMM_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         "Eq.symm",
         pi(
             vec![
-                ("A", sort_u()),
+                ("A", Expr::sort(UnivLevel::param("u"))),
                 ("x", fvar("A")),
                 ("y", fvar("A")),
                 ("h", eq_ty("x", "y")),
@@ -50,13 +58,13 @@ pub(crate) static EQ_SYMM_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         ),
         lam(
             vec![
-                ("A", sort_u()),
+                ("A", Expr::sort(UnivLevel::param("u"))),
                 ("x", fvar("A")),
                 ("y", fvar("A")),
                 ("h", eq_ty("x", "y")),
             ],
             app(
-                const_at(&ind_rec_name("Eq"), level_u()),
+                const_at(&ind_rec_name("Eq"), vec![UnivLevel::param("u")]),
                 vec![
                     fvar("A"),
                     fvar("x"),
@@ -64,7 +72,10 @@ pub(crate) static EQ_SYMM_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                         vec![("z", fvar("A")), ("_", eq_ty("x", "z"))],
                         eq_ty("z", "x"),
                     ),
-                    app(const_at("Eq.refl", level_u()), vec![fvar("A"), fvar("x")]),
+                    app(
+                        const_at("Eq.refl", vec![UnivLevel::param("u")]),
+                        vec![fvar("A"), fvar("x")],
+                    ),
                     fvar("y"),
                     fvar("h"),
                 ],
@@ -78,7 +89,7 @@ pub(crate) static EQ_TRANS_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         "Eq.trans",
         pi(
             vec![
-                ("A", sort_u()),
+                ("A", Expr::sort(UnivLevel::param("u"))),
                 ("x", fvar("A")),
                 ("y", fvar("A")),
                 ("z", fvar("A")),
@@ -89,7 +100,7 @@ pub(crate) static EQ_TRANS_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
         ),
         lam(
             vec![
-                ("A", sort_u()),
+                ("A", Expr::sort(UnivLevel::param("u"))),
                 ("x", fvar("A")),
                 ("y", fvar("A")),
                 ("z", fvar("A")),
@@ -97,7 +108,7 @@ pub(crate) static EQ_TRANS_SPEC: LazyLock<DefinitionSpec> = LazyLock::new(|| {
                 ("h2", eq_ty("y", "z")),
             ],
             app(
-                const_at(&ind_rec_name("Eq"), level_u()),
+                const_at(&ind_rec_name("Eq"), vec![UnivLevel::param("u")]),
                 vec![
                     fvar("A"),
                     fvar("y"),

@@ -7,7 +7,7 @@ declaration. Only naming the bundle separately,
 ``environment(primitives=[FLOAT_PRIMITIVE])``, marks ``Float`` and
 its operations primitive. The bundle is part of the standard
 environment; the framework wrappers are ``Float`` and
-``PyFloat`` in ``poussins.framework.inductive_types``.
+``PyFloat`` in ``poussins.framework.software``.
 
 ``Float`` is IEEE 754 binary64 pure: arithmetic rounds to
 nearest even and every operation is closed, so ``Float.div``

@@ -329,16 +329,20 @@ operations `is_prim`. Bundles register before `specs`,
 overlapping entries deduplicate, and a conflicting same-name
 declaration is an error. The String bundle depends on the Nat
 bundle: naming `STRING_PRIMITIVE` also brings the whole Int bundle
-(and with it the Nat bundle) in as primitive, because the
-`PyString` wrapper operations take `PyInt` indices and counts.
-`List`, `UnicodeCodePoint`, `Option`, and `PyString` with its
-operations accompany the String bundle without being primitive;
+(and with it the Nat bundle) in as primitive.
+`List`, `UnicodeCodePoint`, and `Option` accompany the String
+bundle without being primitive;
 `String` itself, a definition, is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) and the
 `Float` bundle (`FLOAT_PRIMITIVE`) are part of the standard
 environment, alongside the `Nat` and `String` bundles; they also
-bring the `Nat` / `String` declarations they depend on, with
-`Result` and `PyException` accompanying as ordinary declarations.
-Software wraps the base type: `PyInt`, `PyFloat`, and `PyString`
+bring the `Nat` / `String` declarations they depend on.
+`Prod`, `Sum`, and `Result`, general pair, disjoint-union, and
+success/failure types, are defined in the Python library
+(`src/poussins/library/prod.py`, `src/poussins/library/sum.py`,
+`src/poussins/library/result.py`) and enter the standard
+environment as ordinary specifications; they are not presets
+and not primitive.
+Software wraps the base type: `PyBool`, `PyInt`, `PyFloat`, and `PyString`
 are their own inductive declarations, `PyInt.mk (value : Int)`,
 `PyFloat.mk (value : Float)`, and `PyString.mk (value : String)`,
 wrapping the mathematical `Int`, the IEEE 754 binary64 `Float`,
@@ -350,10 +354,15 @@ itself is split. Primitive declarations live only on the
 canonical side (mathematics, IEEE 754, Unicode); there are no
 `py`-prefixed operations on the mathematical types, and the
 wrapper operations are ordinary definitions composing the
-canonical operations. The wrappers accompany the Int / Float / String
-bundles as ordinary, non-primitive declarations (preset
-specifications in `rust/src/builders/preset/py_int.rs`,
-`py_float.rs`, and `py_string.rs`); every wrapper operation peels,
+canonical operations. The wrappers are not presets and not part
+of the bundles or the standard environment: their specifications
+are defined in the Python library
+(`src/poussins/library/py_bool.py`, `py_int.py`, `py_float.py`, `py_string.py`,
+and `py_exception.py`) and enter the software environment
+(`create_software_environment()`, the Python-semantics
+declarations plus the standard-side declarations they depend
+on, not an extension of the standard environment) as ordinary, non-primitive
+declarations; every wrapper operation peels,
 calls the base operation, and wraps the result back. Where the
 Python reading differs, the wrapper definition carries the
 deviation, composing the canonical operations underneath:
@@ -362,7 +371,8 @@ the zero-denominator and negative-shift checks in `PyInt.div` /
 `PyInt.shiftRight` over `Int.div` / `Int.mod` /
 `Int.shiftLeft` / `Int.shiftRight` (`PyInt.divmod` returns the
 quotient/remainder pair as `Result (Prod PyInt PyInt)
-PyException`; `Prod` accompanies the Int bundle), the
+PyException`; `Prod` enters the software environment as an
+ordinary specification from the Python library), the
 negative-exponent crossing in `PyInt.pow`
 (`Result (Sum PyInt PyFloat) PyException`: the exact `PyInt`
 power at a non-negative exponent, the exact reciprocal power
@@ -375,9 +385,8 @@ literal denominator recurses past the kernel WHNF depth
 limit in the subnormal range, and its evaluator mirrors its
 definition (the rounding stage at scale one) on every input;
 because `PyInt.pow` needs `Sum`
-and the `Float` declarations, which sit above the Int bundle
-in the bundle dependency order, it accompanies the Float
-bundle, where its dependencies are complete), the
+and the `Float` declarations, it is registered after them in
+the software environment, where its dependencies are complete), the
 zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
 `PyFloat.mod` / `PyFloat.divmod` (the pair as
 `Result (Prod PyFloat PyFloat) PyException`) (floor division and modulo following the Python
@@ -396,8 +405,9 @@ unfolding and peeling reach the primitive operations on the
 wrapped literals, so normalization and definitional equality
 accelerate, although `whnf` does not evaluate inside the
 constructor argument. The framework classes
-(`src/poussins/framework/inductive_types/int.py`, `py_int.py`,
-`float.py`, `py_float.py`, `string.py`, and `py_string.py`) are
+(`src/poussins/framework/standard/int.py`, `software/py_int.py`,
+`standard/float.py`, `software/py_float.py`, `standard/string.py`, and
+`software/py_string.py`) are
 separate classes, not subclasses; the construction surface is the
 usual one (`PyInt(3)`, `PyInt(Int(3))`, `PyInt.lit(3)`,
 `PyString("s")` a variable, `PyString.lit("abc")` the literal),
@@ -416,7 +426,8 @@ definitions.
 |---|---|
 | Bundle definitions | `rust/src/builders/primitive/` (one file per bundle) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
-| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py`, `src/poussins/library/sum.py` |
+| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py` |
+| Python-defined specifications (`Result`, `PyException`, `PyBool`, `PyInt`, `PyFloat`, `PyString`) | `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/py_bool.py`, `src/poussins/library/py_int.py`, `src/poussins/library/py_float.py`, `src/poussins/library/py_string.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Arbitrary-precision integer payload values | `rust/src/ast/bigint.rs` |
@@ -456,17 +467,23 @@ uv run maturin develop --no-default-features --features gmp
 
 ### Python Library Specs
 
-`src/poussins/library/` contains Python definitions that construct Rust-backed
+`src/poussins/library/` contains Python definitions that construct
 declaration specifications, and re-exports the preset specifications
-(`Eq`, `Exists`, `List`, and the `Nat` / `String` / `Int` bundles)
-held in Rust. These definitions initialize standard
-environments with logic, equality, inductive types, arithmetic, and
-quotient declarations.
+(`Eq`, `Exists`, `List`, and the `Nat` / `String` / `Int` / `Float`
+bundles) held in Rust. `Prod`, `Sum`, `Result`, and the Python-semantics
+declarations (`PyException`, `PyInt`, `PyFloat`, `PyString`) are
+defined in Python here, not held in Rust. These definitions
+initialize standard environments with logic, equality, inductive
+types, arithmetic, and quotient declarations; the software
+environment includes the Python-semantics declarations and
+the standard-side declarations they depend on, not the whole
+standard environment.
 
 Add new standard library declarations beside the relevant module and re-export
 their specification constants from `src/poussins/library/__init__.py`.
 `create_standard_environment()` in `src/poussins/framework/environment.py`
-must explicitly include any declaration that should be present by default.
+must explicitly include any declaration that should be present by default;
+Python-semantics declarations go in `create_software_environment()`.
 
 ### Python Framework
 
@@ -476,7 +493,9 @@ must explicitly include any declaration that should be present by default.
 - `Example` and `Theorem` create Rust `ProofManager` sessions;
 - `TacticMixin` exposes method-style tactic calls;
 - `Inductive`, `Quot`, `Axiom`, and `Definition` provide declaration wrappers;
-- `inductive_types/` and `definitions/` contain built-in DSL wrappers.
+- `standard/` contains canonical built-in DSL wrappers;
+  `software/` contains the Python-semantics wrappers (`PyInt`, `PyFloat`,
+  `PyString`) that wrap them.
 
 The framework should convert DSL objects to Rust expressions, but it should not
 own proof-state mutation or kernel validation. Proof state belongs to
@@ -711,7 +730,9 @@ tables directly.
 3. Define constructors that call `cls.declare(env)` and construct wrapped
    expressions.
 4. For a built-in type, add the specification under `src/poussins/library/`,
-   the wrapper under `src/poussins/framework/inductive_types/`, and re-export
+   the wrapper under `src/poussins/framework/standard/` (or
+   `src/poussins/framework/software/` for a Python-semantics wrapper), and
+   re-export
    both public surfaces.
 5. Add it to `create_standard_environment()` only when it should be built in.
 6. Test construction, `cases`, `induction`, reduction, and registration.
@@ -758,8 +779,8 @@ and `app` for the exact expression-building signature.
 ## Public Import Policy
 
 - `poussins.framework`: proof-authoring DSL and environment factories.
-- `poussins.framework.inductive_types`: built-in inductive wrappers.
-- `poussins.framework.definitions`: predefined definition wrappers.
+- `poussins.framework.standard`: canonical built-in type and definition wrappers.
+- `poussins.framework.software`: Python-semantics wrapper types.
 - `poussins.framework.inductive`: base `Inductive` and `@inductive_type`.
 - `poussins.tactics`: functional tactics.
 - `poussins.core`: Rust-backed low-level expressions and kernel APIs.

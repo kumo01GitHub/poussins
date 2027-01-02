@@ -41,7 +41,7 @@ from ...library import (
     INT_SUB_SPEC,
     INT_XOR_SPEC,
 )
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 from .bool import Bool
 from .float import Float
@@ -105,7 +105,7 @@ class Int(Inductive):
     def _binary(cls, name: str, a: Inductive | Expr, b: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
             cls.to_expr(b),
         )
@@ -114,7 +114,7 @@ class Int(Inductive):
     def _unary(cls, name: str, a: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
         )
 
@@ -126,7 +126,7 @@ class Int(Inductive):
             app(
                 const_(
                     cls.constructor_name(cls.OF_NAT_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
             )
@@ -140,7 +140,7 @@ class Int(Inductive):
             app(
                 const_(
                     cls.constructor_name(cls.NEG_SUCC_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(n),
             )

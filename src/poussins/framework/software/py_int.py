@@ -55,11 +55,11 @@ from ...library import (
     PY_INT_TO_INT_SPEC,
     PY_INT_XOR_SPEC,
 )
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
-from .bool import Bool
-from .int import Int
-from .nat import Nat
+from ..standard.bool import Bool
+from ..standard.int import Int
+from ..standard.nat import Nat
 from .py_float import PyFloat
 
 
@@ -114,14 +114,15 @@ class PyInt(Inductive):
 
     # ``declare`` is inherited from ``Inductive``: it registers
     # the ordinary ``PyInt`` wrapper from ``PY_INT_SPEC``. The
-    # wrapper accompanies the Int bundle; it is not primitive,
+    # wrapper is defined in the Python library and enters the
+    # software environment; it is not primitive,
     # and a specification carries no primitive information.
 
     @classmethod
     def _binary(cls, name: str, a: Inductive | Expr, b: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
             cls.to_expr(b),
         )
@@ -130,7 +131,7 @@ class PyInt(Inductive):
     def _unary(cls, name: str, a: Inductive | Expr) -> Expr:
         env = cls.env()
         return app(
-            const_(name, env=env if env is not None else STANDARD_ENV),
+            const_(name, env=env if env is not None else _current_env.get()),
             cls.to_expr(a),
         )
 
@@ -142,7 +143,7 @@ class PyInt(Inductive):
             app(
                 const_(
                     cls.constructor_name(cls.MK_IDX),
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(value),
             )

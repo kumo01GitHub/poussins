@@ -6,7 +6,7 @@ from typing import ClassVar
 
 from ...core import const_
 from ...library import UNIT_SPEC
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 
 
@@ -24,6 +24,6 @@ class Unit(Inductive):
         return cls(
             const_(
                 cls.constructor_name(cls.UNIT_IDX),
-                env=env if env is not None else STANDARD_ENV,
+                env=env if env is not None else _current_env.get(),
             )
         )

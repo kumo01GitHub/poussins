@@ -254,29 +254,6 @@ pub(crate) mod spec_expr {
         abstract_lam_telescope(&binders, body)
     }
 
-    pub(crate) fn sort_u() -> Expr {
-        Expr::sort(UnivLevel::param("u"))
-    }
-
-    pub(crate) fn level_u() -> Vec<UnivLevel> {
-        vec![UnivLevel::param("u")]
-    }
-
-    pub(crate) fn sort_v() -> Expr {
-        Expr::sort(UnivLevel::param("v"))
-    }
-
-    pub(crate) fn level_uv() -> Vec<UnivLevel> {
-        vec![UnivLevel::param("u"), UnivLevel::param("v")]
-    }
-
-    pub(crate) fn univ_max_u_v() -> UnivLevel {
-        UnivLevel::max(
-            Arc::new(UnivLevel::param("u")),
-            Arc::new(UnivLevel::param("v")),
-        )
-    }
-
     pub(crate) fn nat_ty() -> Expr {
         const_("Nat")
     }
@@ -285,14 +262,15 @@ pub(crate) mod spec_expr {
         pi(vec![("n", nat_ty()), ("m", nat_ty())], nat_ty())
     }
 
-    pub(crate) fn nat_motive() -> Expr {
-        lam(vec![("_", nat_ty())], nat_ty())
-    }
-
     pub(crate) fn nat_rec(zero_case: Expr, succ_case: Expr, major: Expr) -> Expr {
         app(
             const_at(&rec_name("Nat"), vec![type_level()]),
-            vec![nat_motive(), zero_case, succ_case, major],
+            vec![
+                lam(vec![("_", nat_ty())], nat_ty()),
+                zero_case,
+                succ_case,
+                major,
+            ],
         )
     }
 

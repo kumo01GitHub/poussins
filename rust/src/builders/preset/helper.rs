@@ -7,7 +7,7 @@
 //! construction boilerplate into each bundle file.
 
 use crate::ast::expr::Expr;
-use crate::builders::expr::spec_expr::{app, bool_ty, const_, const_at, nat_ty, pi, type_level};
+use crate::builders::expr::spec_expr::{app, bool_ty, const_, nat_ty, pi};
 use crate::elaborator::spec::DefinitionSpec;
 
 /// Build a non-opaque definition specification.
@@ -33,12 +33,4 @@ pub(crate) fn nat_op(name: &str, a: Expr, b: Expr) -> Expr {
 /// `Nat -> Nat -> Bool`.
 pub(crate) fn nat_binary_bool_ty() -> Expr {
     pi(vec![("n", nat_ty()), ("m", nat_ty())], bool_ty())
-}
-
-/// `Result.ok` at `Result ty PyException`.
-pub(crate) fn result_ok(ty: Expr, value: Expr) -> Expr {
-    app(
-        const_at("Result.ok", vec![type_level(), type_level()]),
-        vec![ty, const_("PyException"), value],
-    )
 }

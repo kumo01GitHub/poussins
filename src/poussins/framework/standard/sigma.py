@@ -1,28 +1,27 @@
-"""Sum: public-facing sum-type DSL."""
+"""Sigma: public-facing dependent-pair DSL."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import ClassVar, override
 
 from ...core import Expr, app, const_
-from ...library import SUM_SPEC
-from ..environment import STANDARD_ENV
+from ...library import SIGMA_SPEC
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 
 
 @dataclass(frozen=True, init=False)
-@inductive_type(spec=SUM_SPEC)
-class Sum(Inductive):
-    """Immutable wrapper for sum-type expressions."""
+@inductive_type(spec=SIGMA_SPEC)
+class Sigma(Inductive):
+    """Immutable wrapper for dependent-pair expressions."""
 
-    INL_IDX: ClassVar[int] = 0
-    INR_IDX: ClassVar[int] = 1
+    MK_IDX: ClassVar[int] = 0
 
     def __class_getitem__(
         cls,
         item: tuple[type[Inductive] | Expr, type[Inductive] | Expr],
-    ) -> type[Sum]:
-        """Return a new class representing a sum of two types."""
+    ) -> type[Sigma]:
+        """Return a new class representing a dependent pair type."""
         left_item, right_item = item
         left_expr = (
             left_item.type_ref()
@@ -37,15 +36,15 @@ class Sum(Inductive):
         universe_levels = Inductive.universe_levels_for((left_item, right_item))
 
         @dataclass(frozen=True, init=False)
-        class BoundSum(cls):
+        class BoundSigma(cls):
             @override
             @classmethod
             def type_ref(cls) -> Expr:
                 env = cls.env()
                 return app(
                     const_(
-                        SUM_SPEC.name,
-                        env=env if env is not None else STANDARD_ENV,
+                        SIGMA_SPEC.name,
+                        env=env if env is not None else _current_env.get(),
                         univ_levels=universe_levels,
                     ),
                     left_expr,
@@ -53,35 +52,24 @@ class Sum(Inductive):
                 )
 
             @classmethod
-            def inl(cls, value: Inductive | Expr) -> BoundSum:
+            def mk(
+                cls,
+                left: Inductive | Expr,
+                right: Inductive | Expr,
+            ) -> BoundSigma:
                 env = cls.env()
                 return cls(
                     app(
                         const_(
-                            cls.constructor_name(cls.INL_IDX),
-                            env=env if env is not None else STANDARD_ENV,
+                            cls.constructor_name(cls.MK_IDX),
+                            env=env if env is not None else _current_env.get(),
                             univ_levels=universe_levels,
                         ),
                         left_expr,
                         right_expr,
-                        cls.to_expr(value),
+                        cls.to_expr(left),
+                        cls.to_expr(right),
                     )
                 )
 
-            @classmethod
-            def inr(cls, value: Inductive | Expr) -> BoundSum:
-                env = cls.env()
-                return cls(
-                    app(
-                        const_(
-                            cls.constructor_name(cls.INR_IDX),
-                            env=env if env is not None else STANDARD_ENV,
-                            univ_levels=universe_levels,
-                        ),
-                        left_expr,
-                        right_expr,
-                        cls.to_expr(value),
-                    )
-                )
-
-        return BoundSum
+        return BoundSigma

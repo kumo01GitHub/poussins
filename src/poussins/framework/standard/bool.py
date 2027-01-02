@@ -25,7 +25,7 @@ from ...library import (
     BOOL_SPEC,
     BOOL_XOR_SPEC,
 )
-from ..environment import STANDARD_ENV
+from ..environment import _current_env
 from ..inductive import Inductive, inductive_type
 
 
@@ -44,7 +44,7 @@ class Bool(Inductive):
         return cls(
             const_(
                 cls.constructor_name(cls.TRUE_IDX),
-                env=env if env is not None else STANDARD_ENV,
+                env=env if env is not None else _current_env.get(),
             )
         )
 
@@ -55,7 +55,7 @@ class Bool(Inductive):
         return cls(
             const_(
                 cls.constructor_name(cls.FALSE_IDX),
-                env=env if env is not None else STANDARD_ENV,
+                env=env if env is not None else _current_env.get(),
             )
         )
 
@@ -64,7 +64,7 @@ class Bool(Inductive):
         env = cls.env()
         return cls(
             app(
-                const_(name, env=env if env is not None else STANDARD_ENV),
+                const_(name, env=env if env is not None else _current_env.get()),
                 cls.to_expr(a),
                 cls.to_expr(b),
             )
@@ -88,7 +88,7 @@ class Bool(Inductive):
             app(
                 const_(
                     BOOL_NOT_SPEC.name,
-                    env=env if env is not None else STANDARD_ENV,
+                    env=env if env is not None else _current_env.get(),
                 ),
                 cls.to_expr(a),
             )
