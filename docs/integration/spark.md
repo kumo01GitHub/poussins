@@ -263,7 +263,7 @@ from __future__ import annotations
 
 from pyspark.sql import SparkSession
 from poussins.framework import Prop, create_standard_environment
-from poussins.framework.inductive_types import Nat
+from poussins.framework.standard import Nat
 from poussins.integration.spark import ProofRunner, ProofTaskRegistry
 
 def main() -> None:

@@ -230,7 +230,7 @@ ex.qed()
 
 ```python
 from poussins.framework import Example, Prop, create_standard_environment
-from poussins.framework.inductive_types import Nat
+from poussins.framework.standard import Nat
 
 env = create_standard_environment()
 n = Nat("n")
@@ -250,8 +250,8 @@ Goal: prove that $7 \equiv 4 \pmod 3$ implies $[7] = [4]$ in $\mathbb{N}/\sim_3$
 
 ```python
 from poussins.framework import Example, Quot, create_standard_environment
-from poussins.framework.definitions import Eq
-from poussins.framework.inductive_types import Nat
+from poussins.framework.standard import Eq
+from poussins.framework.standard import Nat
 
 env = create_standard_environment()
 x, y = Nat("x"), Nat("y")
@@ -274,7 +274,7 @@ example.qed()
 
 ```python
 from poussins.framework import Example, Prop, create_standard_environment
-from poussins.framework.inductive_types import Nat
+from poussins.framework.standard import Nat
 
 env = create_standard_environment()
 n = Nat("n")
@@ -347,8 +347,8 @@ Prefer importing from the subpackage that owns the API. The root package `poussi
 
 - Use `poussins.framework` for proof DSL objects: `Prop`, `Type`, `Example`, `Theorem` (and aliases `Lemma`, `Proposition`, `Corollary`, `Fact`, `Remark`, `Property`), `Axiom`, `Definition`, `Inductive`, `Quot`, environment creators (`create_environment`, `create_standard_environment`), and declaration helpers (`declare_axiom`, `declare_admitted`, `declare_definition`, `declare_theorem`, `declare_inductive`, `declare_quot`).
 - Use `poussins.framework.inductive` for `Inductive` and `@inductive_type`.
-- Use `poussins.framework.inductive_types` for built-in types (`Nat`, `Int`, `PyInt`, `Float`, `PyFloat`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`, `UnicodeCodePoint`, `String`, `PyString`).
-- Use `poussins.framework.definitions` for predefined definition helpers such as `Eq`.
+- Use `poussins.framework.standard` for canonical built-in types and definition helpers (`Nat`, `Int`, `Float`, `Bool`, `List`, `Vector`, `Fin`, `Prod`, `Sigma`, `Sum`, `Option`, `Unit`, `Empty`, `UnicodeCodePoint`, `String`, `Eq`, `Quot`).
+- Use `poussins.framework.software` for Python-semantics wrapper types (`PyInt`, `PyFloat`, `PyString`).
 - Use `poussins.tactics` when you want function-style tactics.
 - Use `poussins.core` only when intentionally using low-level APIs.
 

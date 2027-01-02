@@ -20,7 +20,7 @@ bridges to and from the base side. ``PyFloat.ofInt`` is Python
 ``float(int)``, returning ``Result PyFloat PyException``: an
 oversized magnitude is the ``overflowError`` result instead of
 the signed infinity ``Float.ofInt`` returns. The framework wrapper is
-``PyFloat`` in ``poussins.framework.inductive_types``.
+``PyFloat`` in ``poussins.framework.software``.
 """
 
 from .._core import (

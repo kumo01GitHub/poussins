@@ -4,8 +4,7 @@ from poussins.framework import (
     Quot,
     create_standard_environment,
 )
-from poussins.framework.definitions import Eq
-from poussins.framework.inductive_types import Nat
+from poussins.framework.standard import Eq, Nat
 
 env = create_standard_environment()
 

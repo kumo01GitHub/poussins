@@ -4,7 +4,7 @@ from .definition import Definition
 from .environment import create_environment, create_standard_environment
 from .inductive import Inductive, inductive_type
 from .prop import Prop
-from .quot import Quot
+from .standard.quot import Quot
 from .theorem import (
     Corollary,
     Example,

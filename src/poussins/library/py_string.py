@@ -18,7 +18,7 @@ out-of-range index is an ``indexError`` result and a zero slice
 step is a ``valueError`` result. ``PyString.toString`` /
 ``PyString.ofString`` are the bridges to and from the base
 side. The framework wrapper is ``PyString`` in
-``poussins.framework.inductive_types``.
+``poussins.framework.software``.
 """
 
 from .._core import (

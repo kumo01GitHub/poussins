@@ -7,7 +7,8 @@ declaration. Only naming the bundle separately,
 ``environment(primitives=[INT_PRIMITIVE])``, marks ``Int`` and its
 operations primitive. The bundle is part of the standard
 environment; the framework wrappers are ``Int`` and ``PyInt``
-in ``poussins.framework.inductive_types``.
+in ``poussins.framework.standard`` and
+``poussins.framework.software`` respectively.
 
 ``Int.div`` / ``Int.mod`` are the mathematical floor-division
 operations (``Int.div a 0 = 0``, ``Int.mod a 0 = 0``). There are

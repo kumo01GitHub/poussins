@@ -396,8 +396,9 @@ unfolding and peeling reach the primitive operations on the
 wrapped literals, so normalization and definitional equality
 accelerate, although `whnf` does not evaluate inside the
 constructor argument. The framework classes
-(`src/poussins/framework/inductive_types/int.py`, `py_int.py`,
-`float.py`, `py_float.py`, `string.py`, and `py_string.py`) are
+(`src/poussins/framework/standard/int.py`, `software/py_int.py`,
+`standard/float.py`, `software/py_float.py`, `standard/string.py`, and
+`software/py_string.py`) are
 separate classes, not subclasses; the construction surface is the
 usual one (`PyInt(3)`, `PyInt(Int(3))`, `PyInt.lit(3)`,
 `PyString("s")` a variable, `PyString.lit("abc")` the literal),
@@ -476,7 +477,9 @@ must explicitly include any declaration that should be present by default.
 - `Example` and `Theorem` create Rust `ProofManager` sessions;
 - `TacticMixin` exposes method-style tactic calls;
 - `Inductive`, `Quot`, `Axiom`, and `Definition` provide declaration wrappers;
-- `inductive_types/` and `definitions/` contain built-in DSL wrappers.
+- `standard/` contains canonical built-in DSL wrappers;
+  `software/` contains the Python-semantics wrappers (`PyInt`, `PyFloat`,
+  `PyString`) that wrap them.
 
 The framework should convert DSL objects to Rust expressions, but it should not
 own proof-state mutation or kernel validation. Proof state belongs to
@@ -711,7 +714,9 @@ tables directly.
 3. Define constructors that call `cls.declare(env)` and construct wrapped
    expressions.
 4. For a built-in type, add the specification under `src/poussins/library/`,
-   the wrapper under `src/poussins/framework/inductive_types/`, and re-export
+   the wrapper under `src/poussins/framework/standard/` (or
+   `src/poussins/framework/software/` for a Python-semantics wrapper), and
+   re-export
    both public surfaces.
 5. Add it to `create_standard_environment()` only when it should be built in.
 6. Test construction, `cases`, `induction`, reduction, and registration.
@@ -758,8 +763,8 @@ and `app` for the exact expression-building signature.
 ## Public Import Policy
 
 - `poussins.framework`: proof-authoring DSL and environment factories.
-- `poussins.framework.inductive_types`: built-in inductive wrappers.
-- `poussins.framework.definitions`: predefined definition wrappers.
+- `poussins.framework.standard`: canonical built-in type and definition wrappers.
+- `poussins.framework.software`: Python-semantics wrapper types.
 - `poussins.framework.inductive`: base `Inductive` and `@inductive_type`.
 - `poussins.tactics`: functional tactics.
 - `poussins.core`: Rust-backed low-level expressions and kernel APIs.

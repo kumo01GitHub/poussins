@@ -25,7 +25,7 @@ is Python ``int(float)``, returning ``Result PyInt
 PyException``: truncation toward zero, with an infinity the
 ``overflowError`` result and a NaN the ``valueError`` result;
 it accompanies the Float bundle. The framework
-wrapper is ``PyInt`` in ``poussins.framework.inductive_types``.
+wrapper is ``PyInt`` in ``poussins.framework.software``.
 """
 
 from .._core import (

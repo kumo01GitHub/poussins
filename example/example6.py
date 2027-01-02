@@ -1,6 +1,6 @@
 """Example 6: Demonstrates the use of equality in Poussins."""
 from poussins.framework import Example, Prop, create_standard_environment
-from poussins.framework.inductive_types import Nat
+from poussins.framework.standard import Nat
 
 env = create_standard_environment()
 n, m, k = Nat("n"), Nat("m"), Nat("k")
