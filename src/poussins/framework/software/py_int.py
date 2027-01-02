@@ -114,7 +114,8 @@ class PyInt(Inductive):
 
     # ``declare`` is inherited from ``Inductive``: it registers
     # the ordinary ``PyInt`` wrapper from ``PY_INT_SPEC``. The
-    # wrapper accompanies the Int bundle; it is not primitive,
+    # wrapper is defined in the Python library and enters the
+    # software environment; it is not primitive,
     # and a specification carries no primitive information.
 
     @classmethod

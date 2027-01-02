@@ -329,15 +329,17 @@ operations `is_prim`. Bundles register before `specs`,
 overlapping entries deduplicate, and a conflicting same-name
 declaration is an error. The String bundle depends on the Nat
 bundle: naming `STRING_PRIMITIVE` also brings the whole Int bundle
-(and with it the Nat bundle) in as primitive, because the
-`PyString` wrapper operations take `PyInt` indices and counts.
-`List`, `UnicodeCodePoint`, `Option`, and `PyString` with its
-operations accompany the String bundle without being primitive;
+(and with it the Nat bundle) in as primitive.
+`List`, `UnicodeCodePoint`, and `Option` accompany the String
+bundle without being primitive;
 `String` itself, a definition, is the primitive subject. The `Int` bundle (`INT_PRIMITIVE`) and the
 `Float` bundle (`FLOAT_PRIMITIVE`) are part of the standard
 environment, alongside the `Nat` and `String` bundles; they also
-bring the `Nat` / `String` declarations they depend on, with
-`Result` and `PyException` accompanying as ordinary declarations.
+bring the `Nat` / `String` declarations they depend on.
+`Result`, a general success/failure type, is defined in the
+Python library (`src/poussins/library/result.py`) and enters the
+standard environment as an ordinary specification; it is not a
+preset and not primitive.
 Software wraps the base type: `PyInt`, `PyFloat`, and `PyString`
 are their own inductive declarations, `PyInt.mk (value : Int)`,
 `PyFloat.mk (value : Float)`, and `PyString.mk (value : String)`,
@@ -350,10 +352,14 @@ itself is split. Primitive declarations live only on the
 canonical side (mathematics, IEEE 754, Unicode); there are no
 `py`-prefixed operations on the mathematical types, and the
 wrapper operations are ordinary definitions composing the
-canonical operations. The wrappers accompany the Int / Float / String
-bundles as ordinary, non-primitive declarations (preset
-specifications in `rust/src/builders/preset/py_int.rs`,
-`py_float.rs`, and `py_string.rs`); every wrapper operation peels,
+canonical operations. The wrappers are not presets and not part
+of the bundles or the standard environment: their specifications
+are defined in the Python library
+(`src/poussins/library/py_int.py`, `py_float.py`, `py_string.py`,
+and `py_exception.py`) and enter the software environment
+(`create_software_environment()`, the standard environment plus
+the Python-semantics declarations) as ordinary, non-primitive
+declarations; every wrapper operation peels,
 calls the base operation, and wraps the result back. Where the
 Python reading differs, the wrapper definition carries the
 deviation, composing the canonical operations underneath:
@@ -375,9 +381,8 @@ literal denominator recurses past the kernel WHNF depth
 limit in the subnormal range, and its evaluator mirrors its
 definition (the rounding stage at scale one) on every input;
 because `PyInt.pow` needs `Sum`
-and the `Float` declarations, which sit above the Int bundle
-in the bundle dependency order, it accompanies the Float
-bundle, where its dependencies are complete), the
+and the `Float` declarations, it is registered after them in
+the software environment, where its dependencies are complete), the
 zero-denominator check in `PyFloat.div` / `PyFloat.floorDiv` /
 `PyFloat.mod` / `PyFloat.divmod` (the pair as
 `Result (Prod PyFloat PyFloat) PyException`) (floor division and modulo following the Python
@@ -417,7 +422,8 @@ definitions.
 |---|---|
 | Bundle definitions | `rust/src/builders/primitive/` (one file per bundle) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
-| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py`, `src/poussins/library/sum.py` |
+| Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py`, `src/poussins/library/sum.py` |
+| Python-defined specifications (`Result`, `PyException`, `PyInt`, `PyFloat`, `PyString`) | `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/py_int.py`, `src/poussins/library/py_float.py`, `src/poussins/library/py_string.py`, helpers in `src/poussins/library/_spec_helpers.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Arbitrary-precision integer payload values | `rust/src/ast/bigint.rs` |
@@ -457,17 +463,22 @@ uv run maturin develop --no-default-features --features gmp
 
 ### Python Library Specs
 
-`src/poussins/library/` contains Python definitions that construct Rust-backed
+`src/poussins/library/` contains Python definitions that construct
 declaration specifications, and re-exports the preset specifications
-(`Eq`, `Exists`, `List`, and the `Nat` / `String` / `Int` bundles)
-held in Rust. These definitions initialize standard
-environments with logic, equality, inductive types, arithmetic, and
-quotient declarations.
+(`Eq`, `Exists`, `List`, and the `Nat` / `String` / `Int` / `Float`
+bundles) held in Rust. `Result` and the Python-semantics
+declarations (`PyException`, `PyInt`, `PyFloat`, `PyString`) are
+defined in Python here, not held in Rust. These definitions
+initialize standard environments with logic, equality, inductive
+types, arithmetic, and quotient declarations; the software
+environment additionally includes the Python-semantics
+declarations.
 
 Add new standard library declarations beside the relevant module and re-export
 their specification constants from `src/poussins/library/__init__.py`.
 `create_standard_environment()` in `src/poussins/framework/environment.py`
-must explicitly include any declaration that should be present by default.
+must explicitly include any declaration that should be present by default;
+Python-semantics declarations go in `create_software_environment()`.
 
 ### Python Framework
 

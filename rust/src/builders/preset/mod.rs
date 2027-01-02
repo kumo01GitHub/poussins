@@ -20,11 +20,6 @@ pub(crate) mod list;
 pub(crate) mod nat;
 pub(crate) mod option;
 pub(crate) mod prod;
-pub(crate) mod py_exception;
-pub(crate) mod py_float;
-pub(crate) mod py_int;
-pub(crate) mod py_string;
-pub(crate) mod result;
 pub(crate) mod string;
 pub(crate) mod sum;
 
@@ -42,13 +37,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     option::register(m)?;
     prod::register(m)?;
     string::register(m)?;
-    result::register(m)?;
-    py_exception::register(m)?;
     int::register(m)?;
     float::register(m)?;
-    py_int::register(m)?;
-    py_float::register(m)?;
-    py_string::register(m)?;
     sum::register(m)?;
     Ok(())
 }

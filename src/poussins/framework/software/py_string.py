@@ -89,8 +89,9 @@ class PyString(Inductive):
 
     # ``declare`` is inherited from ``Inductive``: it registers
     # the ordinary ``PyString`` wrapper from ``PY_STRING_SPEC``.
-    # The wrapper accompanies the String bundle; it is not
-    # primitive, and a specification carries no primitive
+    # The wrapper is defined in the Python library and enters
+    # the software environment; it is not primitive, and a
+    # specification carries no primitive
     # information.
 
     @classmethod

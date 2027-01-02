@@ -1,8 +1,6 @@
 //! The Int primitive bundle.
 
-use crate::builders::preset::{
-    bool_, eq, exists, int, list, nat, prod, py_exception, py_int, result, string,
-};
+use crate::builders::preset::{bool_, eq, exists, int, list, nat, prod, string};
 
 use crate::builders::environment::{BundleEntry, definition, inductive};
 
@@ -10,19 +8,10 @@ use crate::builders::environment::{BundleEntry, definition, inductive};
 /// are no Python-semantics operations on `Int`. The
 /// Nat and String declarations they depend on enter with the same
 /// primitive marks as in their own bundles: `Int` constructors carry
-/// `Nat` magnitudes, and the zero-division error carries a `String`
-/// literal message. `Result` and `PyException` accompany as ordinary
-/// declarations, as does the software wrapper `PyInt`
-/// (`PyInt.mk (value : Int)`) with its operations: software wraps
-/// mathematics, so `PyInt` is its own declaration, not primitive,
-/// peeling to the primitive `Int` operations underneath.
-/// `PyInt.pow` is the exception: its negative-exponent side
-/// returns a `PyFloat`, so it needs the `Float` declarations
-/// and `Sum`, which sit above this bundle in the dependency
-/// order (Int, then String, then Float). It accompanies the
-/// Float bundle, where those dependencies are complete, not
-/// this bundle, so naming this bundle does not silently make
-/// `Float` primitive.
+/// `Nat` magnitudes. The software wrapper `PyInt` is not part of
+/// this bundle: its specifications are defined in the Python
+/// library and enter the software environment as ordinary
+/// declarations.
 pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
     vec![
         inductive(eq::EQ_SPEC.clone(), false),
@@ -61,8 +50,6 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(string::STRING_APPEND_SPEC.clone(), true),
         definition(string::STRING_LENGTH_SPEC.clone(), true),
         inductive(prod::PROD_SPEC.clone(), false),
-        inductive(result::RESULT_SPEC.clone(), false),
-        inductive(py_exception::PY_EXCEPTION_SPEC.clone(), false),
         inductive(int::INT_SPEC.clone(), true),
         definition(int::INT_ADD_SPEC.clone(), true),
         definition(int::INT_SUB_SPEC.clone(), true),
@@ -84,28 +71,5 @@ pub(in crate::builders) fn bundle() -> Vec<BundleEntry> {
         definition(int::INT_XOR_SPEC.clone(), true),
         definition(int::INT_SHIFT_LEFT_SPEC.clone(), true),
         definition(int::INT_SHIFT_RIGHT_SPEC.clone(), true),
-        inductive(py_int::PY_INT_SPEC.clone(), false),
-        definition(py_int::PY_INT_TO_INT_SPEC.clone(), false),
-        definition(py_int::PY_INT_OF_INT_SPEC.clone(), false),
-        definition(py_int::PY_INT_ADD_SPEC.clone(), false),
-        definition(py_int::PY_INT_SUB_SPEC.clone(), false),
-        definition(py_int::PY_INT_MUL_SPEC.clone(), false),
-        definition(py_int::PY_INT_EQB_SPEC.clone(), false),
-        definition(py_int::PY_INT_LEB_SPEC.clone(), false),
-        definition(py_int::PY_INT_LTB_SPEC.clone(), false),
-        definition(py_int::PY_INT_GEB_SPEC.clone(), false),
-        definition(py_int::PY_INT_GTB_SPEC.clone(), false),
-        definition(py_int::PY_INT_NEQB_SPEC.clone(), false),
-        definition(py_int::PY_INT_GCD_SPEC.clone(), false),
-        definition(py_int::PY_INT_LAND_SPEC.clone(), false),
-        definition(py_int::PY_INT_LOR_SPEC.clone(), false),
-        definition(py_int::PY_INT_XOR_SPEC.clone(), false),
-        definition(py_int::PY_INT_NEG_SPEC.clone(), false),
-        definition(py_int::PY_INT_ABS_SPEC.clone(), false),
-        definition(py_int::PY_INT_DIV_SPEC.clone(), false),
-        definition(py_int::PY_INT_MOD_SPEC.clone(), false),
-        definition(py_int::PY_INT_DIVMOD_SPEC.clone(), false),
-        definition(py_int::PY_INT_SHIFT_LEFT_SPEC.clone(), false),
-        definition(py_int::PY_INT_SHIFT_RIGHT_SPEC.clone(), false),
     ]
 }

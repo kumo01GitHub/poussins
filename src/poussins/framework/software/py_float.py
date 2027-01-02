@@ -114,8 +114,9 @@ class PyFloat(Inductive):
 
     # ``declare`` is inherited from ``Inductive``: it registers
     # the ordinary ``PyFloat`` wrapper from ``PY_FLOAT_SPEC``.
-    # The wrapper accompanies the Float bundle; it is not
-    # primitive, and a specification carries no primitive
+    # The wrapper is defined in the Python library and enters
+    # the software environment; it is not primitive, and a
+    # specification carries no primitive
     # information.
 
     @classmethod
