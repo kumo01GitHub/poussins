@@ -25,41 +25,16 @@ from ..library import (
     VECTOR_SPEC,
 )
 
-
-class _CurrentEnv:
-    """The current environment, held implicitly for framework wrappers.
-
-    Wraps a ``ContextVar`` so that reading it before any environment
-    is created explains what to do, instead of failing obscurely.
-    Set when an environment is created (``create_environment`` /
-    ``create_standard_environment``), and on a Spark worker when the
-    broadcast environment is received and the worker environment is
-    created from it. Internal: users do not touch this directly;
-    framework wrappers read it when no ``env`` is passed.
-    """
-
-    def __init__(self) -> None:
-        self._var: ContextVar[Environment | None] = ContextVar(
-            "_current_env", default=None
-        )
-
-    def get(self) -> Environment:
-        """Return the current environment, or explain that none is set."""
-        env = self._var.get()
-        if env is None:
-            raise RuntimeError(
-                "no current environment: call create_standard_environment() "
-                "(or create_environment()) before using framework wrappers, "
-                "or pass env= explicitly"
-            )
-        return env
-
-    def set(self, env: Environment) -> None:
-        """Make ``env`` the current environment in this context."""
-        self._var.set(env)
-
-
-_current_env = _CurrentEnv()
+# The current environment, held implicitly for framework wrappers.
+# Set when an environment is created (``create_environment`` /
+# ``create_standard_environment``), and on a Spark worker when the
+# broadcast environment is received and the worker environment is
+# created from it. ``None`` until an environment is created.
+# Internal: users do not touch this directly; framework wrappers
+# read it when no ``env`` is passed.
+_current_env: ContextVar[Environment | None] = ContextVar(
+    "_current_env", default=None
+)
 
 
 def create_environment() -> Environment:
