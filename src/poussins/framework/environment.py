@@ -155,13 +155,24 @@ _STANDARD_SPECS = [
 # ``String`` (with ``UnicodeCodePoint``), ``List``, and
 # ``Option`` with their operations, which enter as sets
 # through the primitive bundles, and ``Prod``, ``Sum``, and
-# ``Result``, which enter as ordinary specifications. Standard declarations
-# nothing on the software side references -- the logic
-# connectives, ``Empty``, ``Unit``, ``Vector``, ``Fin``,
+# ``Result``, which enter as ordinary specifications. The
+# logic connectives (``True``, ``False``, ``And``, ``Or``,
+# ``Not``) also enter as ordinary specifications: no software
+# declaration references them, but stating a property as a
+# compound proposition needs them. Standard declarations
+# nothing on the software side references and properties do
+# not need -- ``Empty``, ``Unit``, ``Vector``, ``Fin``,
 # ``Sigma``, and ``Quot`` -- do not enter the software
 # environment: it is not an extension of the standard
 # environment.
 _SOFTWARE_DEPENDENCY_SPECS = [
+    # Logic
+    TRUE_SPEC,
+    FALSE_SPEC,
+    AND_SPEC,
+    OR_SPEC,
+    NOT_SPEC,
+    # Prod / Sum / Result
     PROD_SPEC,
     SUM_SPEC,
     RESULT_SPEC,
