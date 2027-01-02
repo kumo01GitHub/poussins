@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from ..core import (
     SORT_TYPE,
+    DefinitionSpec,
     InductiveSpec,
     app,
     cases_on_name,
@@ -33,11 +34,24 @@ from ..core import (
     lit,
     pi,
 )
-from ._spec_helpers import (
-    _bool_cases_on_to,
-    _bool_ty,
-    _def_spec,
-)
+
+
+def _def_spec(name, ty, value):
+    return DefinitionSpec(name=name, ty=ty, value=value)
+
+
+def _bool_ty():
+    return const_("Bool")
+
+
+def _bool_cases_on_to(result, major, true_case, false_case):
+    return app(
+        const_(cases_on_name("Bool"), univ_levels=(1,)),
+        lam((("_", _bool_ty()),), result),
+        major,
+        true_case,
+        false_case,
+    )
 
 
 def _py_bool_ty():

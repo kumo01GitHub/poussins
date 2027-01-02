@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from ..core import (
     SORT_TYPE,
+    DefinitionSpec,
     InductiveSpec,
     app,
     cases_on_name,
@@ -32,22 +33,100 @@ from ..core import (
     let_,
     lit,
     pi,
+    rec_name,
 )
-from ._spec_helpers import (
-    _bool_cases_on_to,
-    _code_point_ty,
-    _def_spec,
-    _int_cases_on_to,
-    _int_ty,
-    _list_code_point_ty,
-    _list_rec,
-    _nat_cases_on_to,
-    _nat_rec_to,
-    _nat_succ,
-    _nat_ty,
-    _result_ok,
-    _string_ty,
-)
+
+
+def _def_spec(name, ty, value):
+    return DefinitionSpec(name=name, ty=ty, value=value)
+
+
+def _result_ok(ty, value):
+    return app(
+        const_("Result.ok", univ_levels=(1, 1)),
+        ty,
+        const_("PyException"),
+        value,
+    )
+
+
+def _nat_ty():
+    return const_("Nat")
+
+
+def _int_ty():
+    return const_("Int")
+
+
+def _bool_ty():
+    return const_("Bool")
+
+
+def _string_ty():
+    return const_("String")
+
+
+def _code_point_ty():
+    return const_("UnicodeCodePoint")
+
+
+def _list_code_point_ty():
+    return app(const_("List", univ_levels=(1,)), _code_point_ty())
+
+
+def _nat_succ(expr):
+    return app(const_("Nat.succ"), expr)
+
+
+def _nat_cases_on_to(result, major, zero_case, succ_case):
+    return app(
+        const_(cases_on_name("Nat"), univ_levels=(1,)),
+        lam((("_", _nat_ty()),), result),
+        major,
+        zero_case,
+        succ_case,
+    )
+
+
+def _int_cases_on_to(result, major, of_nat_case, neg_succ_case):
+    return app(
+        const_(cases_on_name("Int"), univ_levels=(1,)),
+        lam((("_", _int_ty()),), result),
+        major,
+        of_nat_case,
+        neg_succ_case,
+    )
+
+
+def _bool_cases_on_to(result, major, true_case, false_case):
+    return app(
+        const_(cases_on_name("Bool"), univ_levels=(1,)),
+        lam((("_", _bool_ty()),), result),
+        major,
+        true_case,
+        false_case,
+    )
+
+
+def _list_rec(motive_result, nil_case, cons_case, major):
+    return app(
+        const_(rec_name("List"), univ_levels=(1, 1)),
+        _code_point_ty(),
+        lam((("_", _list_code_point_ty()),), motive_result),
+        nil_case,
+        cons_case,
+        major,
+    )
+
+
+def _nat_rec_to(motive, zero_case, succ_case, major):
+    return app(
+        const_(rec_name("Nat"), univ_levels=(1,)),
+        motive,
+        zero_case,
+        succ_case,
+        major,
+    )
 
 
 def _py_string_ty():

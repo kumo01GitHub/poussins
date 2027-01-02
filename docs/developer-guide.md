@@ -423,7 +423,7 @@ definitions.
 | Bundle definitions | `rust/src/builders/primitive/` (one file per bundle) |
 | Bundle registration into an environment | `rust/src/builders/environment.rs` |
 | Bundle specifications (Rust `LazyLock` statics only, re-exported from the Python library) | `rust/src/builders/preset/`, `src/poussins/library/equality.py`, `src/poussins/library/logic.py`, `src/poussins/library/list.py`, `src/poussins/library/nat.py`, `src/poussins/library/string.py`, `src/poussins/library/int.py`, `src/poussins/library/bool.py`, `src/poussins/library/float.py`, `src/poussins/library/sum.py` |
-| Python-defined specifications (`Result`, `PyException`, `PyBool`, `PyInt`, `PyFloat`, `PyString`) | `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/py_bool.py`, `src/poussins/library/py_int.py`, `src/poussins/library/py_float.py`, `src/poussins/library/py_string.py`, helpers in `src/poussins/library/_spec_helpers.py` |
+| Python-defined specifications (`Result`, `PyException`, `PyBool`, `PyInt`, `PyFloat`, `PyString`) | `src/poussins/library/result.py`, `src/poussins/library/py_exception.py`, `src/poussins/library/py_bool.py`, `src/poussins/library/py_int.py`, `src/poussins/library/py_float.py`, `src/poussins/library/py_string.py` |
 | Expression-construction helpers for those specifications | `rust/src/builders/expr.rs` (`spec_expr`) |
 | Literal payload (`Literal`, `ELit`), `lit()` builder | `rust/src/ast/expr.rs`, `rust/src/builders/expr.rs` |
 | Arbitrary-precision integer payload values | `rust/src/ast/bigint.rs` |

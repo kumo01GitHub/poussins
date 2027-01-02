@@ -13,9 +13,6 @@ from ..core import (
     const_,
     pi,
 )
-from ._spec_helpers import (
-    _string_ty,
-)
 
 PY_EXCEPTION_SPEC = InductiveSpec(
     name="PyException",
@@ -23,19 +20,19 @@ PY_EXCEPTION_SPEC = InductiveSpec(
     constructors=(
         (
             "PyException.zeroDivisionError",
-            pi((("message", _string_ty()),), const_("PyException")),
+            pi((("message", const_("String")),), const_("PyException")),
         ),
         (
             "PyException.valueError",
-            pi((("message", _string_ty()),), const_("PyException")),
+            pi((("message", const_("String")),), const_("PyException")),
         ),
         (
             "PyException.indexError",
-            pi((("message", _string_ty()),), const_("PyException")),
+            pi((("message", const_("String")),), const_("PyException")),
         ),
         (
             "PyException.overflowError",
-            pi((("message", _string_ty()),), const_("PyException")),
+            pi((("message", const_("String")),), const_("PyException")),
         ),
     ),
 )

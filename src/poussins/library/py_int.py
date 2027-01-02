@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from ..core import (
     SORT_TYPE,
+    DefinitionSpec,
     InductiveSpec,
     app,
     cases_on_name,
@@ -39,19 +40,67 @@ from ..core import (
     lit,
     pi,
 )
-from ._spec_helpers import (
-    _bool_cases_on_to,
-    _bool_const,
-    _bool_ty,
-    _def_spec,
-    _float_ty,
-    _int_cases_on_to,
-    _int_ty,
-    _nat_op,
-    _nat_succ,
-    _nat_ty,
-    _result_ok,
-)
+
+
+def _def_spec(name, ty, value):
+    return DefinitionSpec(name=name, ty=ty, value=value)
+
+
+def _bool_const(value):
+    return const_("Bool.true" if value else "Bool.false")
+
+
+def _nat_op(name, a, b):
+    return app(const_(name), a, b)
+
+
+def _result_ok(ty, value):
+    return app(
+        const_("Result.ok", univ_levels=(1, 1)),
+        ty,
+        const_("PyException"),
+        value,
+    )
+
+
+def _nat_ty():
+    return const_("Nat")
+
+
+def _int_ty():
+    return const_("Int")
+
+
+def _bool_ty():
+    return const_("Bool")
+
+
+def _float_ty():
+    return const_("Float")
+
+
+def _nat_succ(expr):
+    return app(const_("Nat.succ"), expr)
+
+
+def _int_cases_on_to(result, major, of_nat_case, neg_succ_case):
+    return app(
+        const_(cases_on_name("Int"), univ_levels=(1,)),
+        lam((("_", _int_ty()),), result),
+        major,
+        of_nat_case,
+        neg_succ_case,
+    )
+
+
+def _bool_cases_on_to(result, major, true_case, false_case):
+    return app(
+        const_(cases_on_name("Bool"), univ_levels=(1,)),
+        lam((("_", _bool_ty()),), result),
+        major,
+        true_case,
+        false_case,
+    )
 
 
 def _py_int_ty():
